@@ -177,16 +177,14 @@ export const config = {
   // <= ~60 s if you want stable surface behaviour.
   alertsPollIntervalMs: num(process.env.ALERTS_POLL_INTERVAL_MS, 60_000),
   // Master kill-switch for the polyline-comparator background loop.
-  // When false (the new default), the comparator never starts — no
-  // proactive info.stb polyline fetches, no `is_deviated` updates,
-  // no fresh-polyline detection. /shape still works fine: the
-  // block-on-stale on-demand path in polylineSync refreshes polylines
-  // when a user actually requests them. The sweep was the single
-  // largest source of info.stb 412 throttling (it burns the per-token
-  // budget walking every route every cycle), so it's off by default;
-  // operators who want continuous geometry-deviation tracking can
-  // re-enable with `POLYLINE_SWEEP_ENABLED=true`.
-  polylineSweepEnabled: process.env.POLYLINE_SWEEP_ENABLED === 'true',
+  // On by default — one sweep refreshes polylines, stops, and the
+  // is_deviated flag in a single pass, so disabling it leaves
+  // deviated routes serving stale geometry until someone requests
+  // /shape or /stops and trips the on-demand block-on-stale path.
+  // Set to `false` to stop proactive info.stb traffic (the sweep is
+  // the dominant source of 412 throttling) at the cost of slower
+  // deviation detection.
+  polylineSweepEnabled: process.env.POLYLINE_SWEEP_ENABLED !== 'false',
   // Minimum interval (ms) between consecutive pair fetches inside a
   // single comparator sweep. Comparator-only — INFO_STB_WORKER_INTERVAL_MS
   // applies to all info.stb traffic; this one caps the sweep on top.
