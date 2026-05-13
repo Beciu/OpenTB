@@ -1,0 +1,224 @@
+// Wire types — kept in sync with the backend's REST surface.
+// The shapes here must mirror what /api/* actually returns; if a backend
+// response shape changes, this file is the single seam to update.
+
+export type VehicleClass = 'tram' | 'trolleybus' | 'bus' | 'metro' | 'rail' | 'unknown';
+
+// AC verdict for one vehicle. See backend `vehicles.ts` for the
+// full decision tree.
+//   equipped             → model has AC, no user report; presumed working
+//   reported_functional  → user confirmed AC works on this specific vehicle
+//   reported_broken      → user reported AC broken on this specific vehicle
+//   not_equipped         → model spec: no AC at all
+//   unknown              → model unrecognised / out of policy
+export type AcStatus =
+  | 'equipped'
+  | 'reported_functional'
+  | 'reported_broken'
+  | 'not_equipped'
+  | 'unknown';
+
+// Generic equipment presence (no user-report flow). Used by features
+// like passenger-count sensor and wheelchair access where the
+// surface is just "vehicle has it / doesn't / we don't know."
+export type EquipmentStatus = 'equipped' | 'not_equipped' | 'unknown';
+
+// Per-line capability flags. Tells the UI what's even possible for this
+// route's class — e.g. metros never have live vehicles, so live_vehicles
+// is always false. Independent of whether *this particular* response
+// actually carried live data; for that, look at `is_live`.
+export type Capabilities = {
+  live_vehicles: boolean;
+  live_eta: boolean;
+  passenger_count: boolean;
+  ac_tracking: boolean;
+};
+
+/* ---------- Stops ---------- */
+
+export type Stop = {
+  stop_id: string;
+  stop_name: string;
+  stop_desc?: string;
+  stop_lat: number;
+  stop_lon: number;
+  location_type?: string;
+  parent_station?: string;
+  platform_code?: string | null;
+  level_id?: string | null;
+  // Vehicle classes the stop is served by. Backend derives this from
+  // stop_times → trips → routes; parent stations inherit from their
+  // platform children. Used by the map's vehicle-type filter.
+  // Optional for endpoints that don't surface it (e.g. inline stops on
+  // a route response) — treat absence as "unknown, show always".
+  classes?: VehicleClass[];
+};
+
+/* ---------- Routes ---------- */
+
+// Combined deviation verdict for a route, derived server-side from the
+// geometry comparator (authoritative when available) and the alert
+// classifier (fallback when geometry is unknown or stale).
+//
+//   - `confirmed_deviated` — geometry shows info.stb's polyline diverges
+//     from GTFS beyond threshold. High confidence.
+//   - `likely_deviated`    — geometry verdict unavailable, but the alert
+//     classifier says a deviation alert is active.
+//   - `confirmed_normal`   — geometry shows polyline matches GTFS.
+//   - `likely_normal`      — geometry unavailable; alerts suggest the
+//     line is operating normally (or no alerts at all).
+//   - `unknown`            — neither signal can decide.
+export type DeviationStatus =
+  | 'confirmed_deviated'
+  | 'likely_deviated'
+  | 'confirmed_normal'
+  | 'likely_normal'
+  | 'unknown';
+
+export type Route = {
+  route_id: string;
+  route_short_name: string;
+  route_long_name: string;
+  route_color: string;
+  route_type: string;
+  class: VehicleClass;
+  operator: string | null;
+  // Additional names STB alerts might use when referring to this route.
+  // Empty for non-split routes; populated for split branches (e.g.
+  // M5 → Râul Doamnei carries `["M5"]` so its detail page surfaces alerts
+  // tagged simply "M5").
+  alert_aliases: string[];
+  capabilities: Capabilities;
+  deviation_status: DeviationStatus;
+};
+
+/* ---------- Stop arrivals ---------- */
+
+export type UpcomingEntry = {
+  // Seconds until arrival.
+  arriving_time: number;
+  // True ⇔ ETA from live AVL. False ⇔ from schedule (info.stb.ro fallback
+  // OR our own GTFS computation).
+  is_live: boolean;
+  // Live entries carry per-vehicle metadata; schedule entries don't.
+  fleet?: string;
+  model?: string;
+  passenger_sensor?: EquipmentStatus;
+  on_board?: number | null;
+  ac?: AcStatus;
+  // Vehicle position — present only on live entries when the caller
+  // passed `with_positions=true` to /arrivals. Used by the map overlay
+  // to render approaching vehicles; the side panel ignores them.
+  lat?: number;
+  lon?: number;
+};
+
+export type ArrivalLine = {
+  // GTFS route_id. Stays opaque to the UI — only used to navigate to
+  // /api/routes/{id}. Lines info.stb publishes that don't map to a
+  // known route_id are dropped server-side, so this is always set.
+  id: string;
+  name: string;
+  class: VehicleClass;
+  color: string;
+  direction: number | null;
+  direction_name: string | null;
+  has_disability: boolean | null;
+  operator: string | null;
+  capabilities: Capabilities;
+  // Up to ~12 upcoming arrivals — live first (sorted by ETA ascending),
+  // then schedule entries for what comes after the latest live one. The
+  // UI takes a user-configurable slice (default 4).
+  vehicles_upcoming: UpcomingEntry[];
+};
+
+export type StopArrivalsSource = 'live' | 'schedule' | 'both';
+
+export type StopArrivalsResponse = {
+  stop: Pick<Stop, 'stop_id' | 'stop_name' | 'stop_desc' | 'stop_lat' | 'stop_lon'>;
+  source: StopArrivalsSource;
+  lines: ArrivalLine[];
+};
+
+/* ---------- Live vehicles per route ---------- */
+
+export type RouteVehicle = {
+  // Stable per-vehicle id. For info.stb-sourced vehicles (mode-A) this
+  // is info.stb's opaque internal id; for mo-bi-sourced vehicles
+  // (mode-B) it's the fleet number (th_id). Different namespaces, but
+  // both are stable across polls — usable as a render key.
+  id: number;
+  fleet: string;
+  lat: number;
+  lon: number;
+  direction: 0 | 1;
+  // Resolved per our DB CSVs ("V3A-93", "M-Benz Citaro EURO 4", "Unknown").
+  model: string;
+  class: VehicleClass;
+  // Whether the vehicle's class carries the mo-bi passenger sensor.
+  // Use this to disambiguate `on_board === null`:
+  //   equipped + on_board=N    → live reading is N
+  //   equipped + on_board=null → sensor present, no current data
+  //   not_equipped             → no sensor at all
+  //   unknown                  → can't tell (unknown model)
+  passenger_sensor: EquipmentStatus;
+  on_board: number | null;
+  ac: AcStatus;
+};
+
+// `vehicles: null` ⇔ the route's class doesn't support live vehicles
+// (metro/rail/unknown). For surface classes the array may be empty
+// (nothing in motion right now or upstream miss) but is never null.
+// `source` discloses which upstream produced the list:
+//   - 'info_stb' — mode-A (info.stb-mapped routes)
+//   - 'mobi'     — mode-B fallback (info.stb doesn't carry this route)
+//   - null       — same case as vehicles: null
+export type RouteVehiclesResponse = {
+  route: Route;
+  source: 'info_stb' | 'mobi' | null;
+  vehicles: RouteVehicle[] | null;
+};
+
+/* ---------- Route shape + stops ---------- */
+
+export type LatLon = [number, number];
+
+export type RouteShapeResponse = {
+  tour: LatLon[];
+  retour: LatLon[];
+  source: 'gtfs' | 'info_stb';
+  // True when the backend served stale/empty info.stb polyline data
+  // because the upstream is sick. tour/retour may be empty in this
+  // case; render the map without a route line. Absent on GTFS-sourced
+  // responses (GTFS is in-process and never degrades this way).
+  degraded?: boolean;
+  deviation_status: DeviationStatus;
+};
+
+export type RouteStopsResponse =
+  | { source: 'gtfs' | 'info_stb'; stops: Stop[] }                     // ?dir=0|1
+  | { source: 'gtfs' | 'info_stb'; tour: Stop[]; retour: Stop[] };     // no dir
+
+/* ---------- Alerts ---------- */
+
+export type AlertLine = { name: string; color: string };
+export type Alert = {
+  id: number;
+  title?: string;
+  message?: string;
+  created_at?: number;
+  lines?: AlertLine[];
+};
+export type AlertsResponse = {
+  notifications?: Alert[];
+};
+
+/* ---------- AC reports ---------- */
+
+export type AcReportStatus = 'functional' | 'broken';
+
+export type AcReportsResponse = {
+  functional: string[];
+  broken: string[];
+};
+

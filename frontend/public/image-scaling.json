@@ -1,0 +1,6 @@
+{
+  "_comment": "Per-image rendered-size scaling. Keys are paths relative to /public; values are percentages (100 = the consuming feature's default size). Loaded once on app boot. Add an entry here to nudge a particular image without touching code.",
+
+  "vehicles/v3a-93m.png": 267,
+  "vehicles/v3a-93m-2000.png": 267
+}

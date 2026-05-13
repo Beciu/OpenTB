@@ -1,0 +1,839 @@
+openapi: 3.1.0
+info:
+  title: NaTB API
+  version: 1.0.0
+  description: |
+    Public REST API over Bucharest's public-transport data. Merges TPBI's
+    GTFS feed with info.stb.ro's live AVL stream and mo-bi.ro passenger
+    counts, and exposes a few community-data endpoints (AC condition reports).
+
+    Self-hostable, open, no auth. CORS defaults to `*`. Rate limiting is on
+    per-IP (configurable via env).
+
+    ### Identifier namespaces
+
+    All `stop_id` and `route_id` values are GTFS-native (strings like
+    `14739`, `14742R`, `968`, `PV1_406`). Metro, rail, and surface
+    stops share a single id space sourced from TPBI's GTFS feed.
+    Treat ids as opaque strings.
+
+    ### Data sources, hidden but disclosed
+
+    Endpoints don't expose an upstream choice as a request parameter —
+    the backend decides per-route based on whether info.stb publishes a
+    schedule for it (mode-A) or not (mode-B; today the three regional
+    PV1 lines). Responses do disclose the chosen source (e.g.
+    `source: "info_stb"` on `/shape`, `source: "mobi"` on `/vehicles`
+    for mode-B routes) so debug overlays and operators can see the
+    routing, but callers shouldn't make decisions on it.
+
+    ### Time values
+
+    All absolute times use **UNIX seconds** (not milliseconds).
+    Time-of-day query parameters (`?from`, `?to` on `/arrivals`) use
+    **`HH:MM` or `HH:MM:SS`** strings, anchored to today in
+    Europe/Bucharest. Inclusive on both ends. Past-of-today windows are
+    allowed (returns scheduled-only entries; live ETAs drop out when
+    the window is fully past). The forward `?horizon=<seconds>` mode
+    caps at 24 h.
+  license:
+    name: MIT
+  contact:
+    url: https://github.com/yourorg/natb
+
+servers:
+  - url: /
+    description: Same-origin (relative to wherever the backend is hosted)
+
+tags:
+  - name: stops
+    description: Stop catalog and live + scheduled arrivals
+  - name: routes
+    description: Route catalog, shapes, stops, live vehicles
+  - name: alerts
+    description: STB service notifications
+  - name: ac-reports
+    description: Community air-conditioning reports per vehicle
+  - name: ops
+    description: Operator-facing endpoints (upstream health, etc.)
+
+paths:
+  /api/v1/stops:
+    get:
+      tags: [stops]
+      summary: List stops
+      description: |
+        Returns the full GTFS stop catalog by default. Combine filters
+        with AND.
+      parameters:
+        - name: bbox
+          in: query
+          required: false
+          description: Bounding box `west,south,east,north` (decimal degrees).
+          schema:
+            type: string
+            example: "26.0,44.4,26.2,44.5"
+        - name: near
+          in: query
+          required: false
+          description: Center point `lat,lon` for a radius search. Requires `radius`.
+          schema:
+            type: string
+            example: "44.4268,26.1025"
+        - name: radius
+          in: query
+          required: false
+          description: Search radius in metres (max 100000). Requires `near`.
+          schema: { type: integer, minimum: 1, maximum: 100000 }
+        - name: class
+          in: query
+          required: false
+          description: Comma-separated `tram,trolleybus,bus,metro,rail,unknown`.
+          schema: { type: string, example: "tram,trolleybus" }
+      responses:
+        '200':
+          description: Stop catalog (filtered if params provided).
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Stop' }
+        '400':
+          $ref: '#/components/responses/InvalidFilter'
+
+  /api/v1/stops/{stopId}:
+    get:
+      tags: [stops]
+      summary: One stop
+      parameters:
+        - $ref: '#/components/parameters/StopIdPath'
+      responses:
+        '200':
+          description: Stop record.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Stop' }
+        '404':
+          $ref: '#/components/responses/StopNotFound'
+
+  /api/v1/stops/{stopId}/arrivals:
+    get:
+      tags: [stops]
+      summary: Arrivals at a stop
+      description: |
+        Merges live ETAs with scheduled entries per `(route, direction)`.
+        Two time-selection modes:
+
+        - **Horizon mode** (default): `?horizon=<seconds>` — next N
+          seconds from now. Capped at 86400 (24 h).
+        - **Window mode**: `?from=HH:MM&?to=HH:MM` — today's slice in
+          Europe/Bucharest. Inclusive on both ends; `to <= from`
+          rejected (no cross-midnight). Seconds suffix is optional
+          (`HH:MM:SS`). Past-of-today windows are accepted; live ETAs
+          drop out when the window doesn't include "now."
+
+        Mixing `?horizon` and `?from`/`?to` returns 400.
+
+        Upstream sourcing is transparent: mode-A routes (info.stb
+        publishes their schedule) use info.stb for both live and
+        scheduled entries; mode-B routes (info.stb doesn't carry them)
+        use mo-bi nextArrivals for live and GTFS for schedule. Callers
+        get the same shape either way.
+      parameters:
+        - $ref: '#/components/parameters/StopIdPath'
+        - name: source
+          in: query
+          description: |
+            `live` returns only live AVL ETAs, `schedule` only scheduled
+            entries, `both` merges (default).
+          schema:
+            type: string
+            enum: [live, schedule, both]
+            default: both
+        - name: horizon
+          in: query
+          description: Horizon in seconds (mutually exclusive with `from`/`to`).
+          schema: { type: integer, minimum: 1, maximum: 86400 }
+        - name: from
+          in: query
+          description: |
+            Window start as local-Bucharest time-of-day (`HH:MM` or
+            `HH:MM:SS`). Requires `to`. Inclusive.
+          schema: { type: string, pattern: '^\d{1,2}:\d{2}(:\d{2})?$' }
+        - name: to
+          in: query
+          description: |
+            Window end as local-Bucharest time-of-day (`HH:MM` or
+            `HH:MM:SS`). Requires `from`. Inclusive. Must be strictly
+            greater than `from`.
+          schema: { type: string, pattern: '^\d{1,2}:\d{2}(:\d{2})?$' }
+        - name: with_positions
+          in: query
+          description: |
+            When `true`, live entries (`is_live: true`) include `lat`
+            and `lon` so callers can render approaching vehicles on a
+            map. Schedule entries are unchanged. Default `false` keeps
+            the response lean for the side-panel use case. No extra
+            upstream cost — coordinates are already computed
+            server-side as part of the live-vehicle ranking and were
+            previously discarded.
+          schema: { type: boolean, default: false }
+        - name: class
+          in: query
+          description: |
+            Optional vehicle-class filter (CSV). Restricts the response
+            to lines whose class is in the list. Same grammar as
+            `/stops?class=`. Filtering is applied before per-line
+            upstream fetches, so excluded classes incur no extra cost.
+            Example: `class=bus,trolleybus`.
+          schema:
+            type: string
+            example: bus,tram
+      responses:
+        '200':
+          description: Arrivals.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StopArrivalsResponse' }
+        '400':
+          description: Invalid time parameters.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '404':
+          $ref: '#/components/responses/StopNotFound'
+
+  /api/v1/routes:
+    get:
+      tags: [routes]
+      summary: List routes
+      parameters:
+        - name: class
+          in: query
+          description: Comma-separated vehicle classes.
+          schema: { type: string }
+        - name: operator
+          in: query
+          description: Comma-separated operator tags (`stbsa`, `metrorex`, ...).
+          schema: { type: string }
+      responses:
+        '200':
+          description: Route catalog.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Route' }
+        '400':
+          $ref: '#/components/responses/InvalidFilter'
+
+  /api/v1/routes/{routeId}:
+    get:
+      tags: [routes]
+      summary: One route
+      parameters:
+        - $ref: '#/components/parameters/RouteIdPath'
+      responses:
+        '200':
+          description: Route record.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Route' }
+        '404':
+          $ref: '#/components/responses/RouteNotFound'
+
+  /api/v1/routes/{routeId}/shape:
+    get:
+      tags: [routes]
+      summary: Route polyline per direction
+      description: |
+        Per-direction polylines. Mode-A routes (info.stb-mapped) serve
+        info.stb's published polyline via a block-on-stale cache;
+        mode-B routes serve the GTFS shape. `degraded: true` (only
+        appears on `source: "info_stb"`) signals the cache was stale
+        or cold and the upstream couldn't be refreshed — `tour`/`retour`
+        may be empty; render the map without a route line.
+      parameters:
+        - $ref: '#/components/parameters/RouteIdPath'
+      responses:
+        '200':
+          description: Per-direction polylines.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RouteShapeResponse' }
+        '404':
+          $ref: '#/components/responses/RouteNotFound'
+
+  /api/v1/routes/{routeId}/stops:
+    get:
+      tags: [routes]
+      summary: Route stops per direction
+      parameters:
+        - $ref: '#/components/parameters/RouteIdPath'
+        - name: dir
+          in: query
+          description: When provided, returns a flat list for that direction only.
+          schema: { type: integer, enum: [0, 1] }
+      responses:
+        '200':
+          description: |
+            Tour/retour map by default; flat list when `dir` is set.
+            All `stop_id`s are GTFS-native regardless of mode.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/RouteStopsByDirection'
+                  - type: array
+                    items: { $ref: '#/components/schemas/StopMin' }
+        '404':
+          $ref: '#/components/responses/RouteNotFound'
+
+  /api/v1/routes/{routeId}/vehicles:
+    get:
+      tags: [routes]
+      summary: Live vehicles on a route
+      description: |
+        Live vehicle positions. Mode-A routes pull from info.stb;
+        mode-B routes pull from mo-bi's busData. `source` discloses
+        which one served the request. `vehicles: null` means the
+        class doesn't support live tracking at all (metro/rail/unknown)
+        — distinct from an empty array which means "nothing in motion
+        right now or upstream miss."
+      parameters:
+        - $ref: '#/components/parameters/RouteIdPath'
+        - name: dir
+          in: query
+          schema: { type: integer, enum: [0, 1] }
+      responses:
+        '200':
+          description: Live vehicles + disclosure of the upstream that served them.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RouteVehiclesResponse' }
+        '404':
+          $ref: '#/components/responses/RouteNotFound'
+
+  /api/v1/routes/{routeId}/full:
+    get:
+      tags: [routes]
+      summary: Single-shot combined view
+      description: |
+        Route + shape + stops + current vehicles in one response. Same
+        source-selection rules as the per-component endpoints (mode-A
+        → info.stb for shape/stops + info.stb or mo-bi for vehicles;
+        mode-B → GTFS for shape/stops + mo-bi for vehicles). `degraded`
+        applies to the shape (info.stb-sourced) when its cache is
+        stale/cold and the upstream is sick.
+      parameters:
+        - $ref: '#/components/parameters/RouteIdPath'
+      responses:
+        '200':
+          description: Combined view.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RouteFullResponse' }
+        '404':
+          $ref: '#/components/responses/RouteNotFound'
+
+  /api/v1/alerts:
+    get:
+      tags: [alerts]
+      summary: Active STB notifications
+      parameters:
+        - name: routeId
+          in: query
+          description: |
+            Filter to alerts referencing this route's short_name or any
+            of its alert aliases (split branches).
+          schema: { type: string }
+        - name: since
+          in: query
+          description: UNIX seconds — drop alerts created before this point.
+          schema: { type: integer }
+        - name: until
+          in: query
+          description: UNIX seconds — drop alerts created after this point.
+          schema: { type: integer }
+      responses:
+        '200':
+          description: Active alerts.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AlertsResponse' }
+        '400':
+          $ref: '#/components/responses/InvalidFilter'
+
+  /api/v1/ac-reports:
+    get:
+      tags: [ac-reports]
+      summary: All active AC reports
+      responses:
+        '200':
+          description: Lists of vehicle ids by report status.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AcReportsResponse' }
+    post:
+      tags: [ac-reports]
+      summary: Submit an AC report
+      description: |
+        Latest report wins — posting `functional` for a vehicle that's
+        currently flagged `broken` flips the row. Body is capped at 4 KiB.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AcReportSubmit' }
+      responses:
+        '201':
+          description: Report recorded.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  vehicleId: { type: string }
+                  status: { type: string, enum: [functional, broken] }
+        '400':
+          description: Malformed body.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '413':
+          description: Payload too large.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+
+  /api/v1/_status:
+    get:
+      tags: [ops]
+      summary: Per-upstream health snapshot
+      description: |
+        In-memory snapshot of how each external upstream is doing right
+        now (`info_stb`, `mo_bi`, `gtfs`). No upstream calls fire from
+        this endpoint — it's pure state introspection. Used by the
+        frontend debug overlay and by ops dashboards.
+
+        `ok: true` ⇔ every tracked upstream is healthy. A single
+        unhealthy upstream flips this to false; per-upstream detail
+        sits in `upstreams`.
+      responses:
+        '200':
+          description: Upstream health snapshot.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StatusResponse' }
+
+  /health:
+    get:
+      summary: Liveness + boot stage
+      description: |
+        Returns 200 once the backend is ready, 503 with `stage` during
+        boot, 503 with `error: DB_UNAVAILABLE` if the DB round-trip fails.
+      responses:
+        '200':
+          description: Ready.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, enum: [ok] }
+        '503':
+          description: |
+            Starting (`status: starting, stage: <bootStage>`) or degraded
+            (`status: degraded, error: DB_UNAVAILABLE`).
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, enum: [starting, degraded] }
+                  stage: { type: string }
+                  error: { type: string }
+
+components:
+  parameters:
+    StopIdPath:
+      name: stopId
+      in: path
+      required: true
+      description: |
+        GTFS stop_id (e.g. `14739`, `14742R`). All transit modes share
+        a single GTFS-native id space.
+      schema: { type: string }
+    RouteIdPath:
+      name: routeId
+      in: path
+      required: true
+      description: GTFS route_id.
+      schema: { type: string }
+
+  responses:
+    StopNotFound:
+      description: No stop with that GTFS id.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+    RouteNotFound:
+      description: No route with that GTFS id.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+    InvalidFilter:
+      description: A filter parameter was malformed or out of range.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+
+  schemas:
+    ErrorResponse:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: string
+          description: |
+            UPPER_SNAKE_CASE error code. Stable across versions for the
+            same condition. Common values:
+              STOP_NOT_FOUND, ROUTE_NOT_FOUND, NOT_FOUND,
+              INVALID_FILTER, INVALID_WINDOW,
+              WINDOW_AND_HORIZON_CONFLICT,
+              STARTING, RATE_LIMITED, PAYLOAD_TOO_LARGE, MALFORMED_REQUEST,
+              ALERTS_UNAVAILABLE, DB_UNAVAILABLE, SERVER_ERROR.
+
+    VehicleClass:
+      type: string
+      enum: [tram, trolleybus, bus, metro, rail, unknown]
+
+    AcStatus:
+      type: string
+      description: |
+        5-state AC verdict for a specific vehicle.
+          equipped             — model has AC, no user report; presumed working
+          reported_functional  — community confirmed AC works on this vehicle
+          reported_broken      — community reported AC broken on this vehicle
+          not_equipped         — model has no AC
+          unknown              — model unrecognised or out of policy
+      enum: [equipped, reported_functional, reported_broken, not_equipped, unknown]
+
+    EquipmentStatus:
+      type: string
+      description: |
+        Generic equipment presence — no community reports. Used for
+        passenger-count sensor and similar binary capability flags.
+      enum: [equipped, not_equipped, unknown]
+
+    Capabilities:
+      type: object
+      properties:
+        live_vehicles: { type: boolean }
+        live_eta: { type: boolean }
+        passenger_count: { type: boolean }
+        ac_tracking: { type: boolean }
+
+    DeviationStatus:
+      type: string
+      enum: [confirmed_deviated, likely_deviated, confirmed_normal, likely_normal, unknown]
+
+    Stop:
+      type: object
+      properties:
+        stop_id: { type: string }
+        stop_name: { type: string }
+        stop_desc: { type: string, nullable: true }
+        stop_lat: { type: number, format: double, nullable: true }
+        stop_lon: { type: number, format: double, nullable: true }
+        location_type: { type: string, nullable: true }
+        parent_station: { type: string, nullable: true }
+        platform_code: { type: string, nullable: true }
+        level_id: { type: string, nullable: true }
+        classes:
+          type: array
+          items: { $ref: '#/components/schemas/VehicleClass' }
+
+    StopMin:
+      type: object
+      properties:
+        stop_id: { type: string }
+        stop_name: { type: string }
+        stop_lat: { type: number, format: double }
+        stop_lon: { type: number, format: double }
+
+    Route:
+      type: object
+      properties:
+        route_id: { type: string }
+        route_short_name: { type: string }
+        route_long_name: { type: string }
+        route_color: { type: string }
+        route_type: { type: string, description: "GTFS route_type code as a string." }
+        class: { $ref: '#/components/schemas/VehicleClass' }
+        operator: { type: string, nullable: true }
+        alert_aliases:
+          type: array
+          items: { type: string }
+          description: |
+            Additional `route_short_name` values STB alerts might use to
+            refer to this route. Populated for split branches; empty otherwise.
+        capabilities: { $ref: '#/components/schemas/Capabilities' }
+        deviation_status: { $ref: '#/components/schemas/DeviationStatus' }
+
+    RouteShapeResponse:
+      type: object
+      properties:
+        tour:
+          type: array
+          items:
+            type: array
+            items: { type: number }
+            minItems: 2
+            maxItems: 2
+        retour:
+          type: array
+          items:
+            type: array
+            items: { type: number }
+            minItems: 2
+            maxItems: 2
+        source:
+          type: string
+          enum: [gtfs, info_stb]
+        degraded:
+          type: boolean
+          description: |
+            Only set on `source: info_stb`. True ⇔ the backend served
+            stale (or empty) cache because upstream couldn't be
+            refreshed. `tour`/`retour` may be empty in this case;
+            render the map without a route line.
+        deviation_status: { $ref: '#/components/schemas/DeviationStatus' }
+
+    RouteStopsByDirection:
+      type: object
+      properties:
+        tour:
+          type: array
+          items: { $ref: '#/components/schemas/StopMin' }
+        retour:
+          type: array
+          items: { $ref: '#/components/schemas/StopMin' }
+
+    RouteVehicle:
+      type: object
+      properties:
+        id: { type: integer }
+        fleet: { type: string }
+        lat: { type: number, format: double }
+        lon: { type: number, format: double }
+        direction: { type: integer, enum: [0, 1] }
+        model: { type: string }
+        class: { $ref: '#/components/schemas/VehicleClass' }
+        passenger_sensor: { $ref: '#/components/schemas/EquipmentStatus' }
+        on_board:
+          type: integer
+          nullable: true
+        ac: { $ref: '#/components/schemas/AcStatus' }
+
+    RouteVehiclesResponse:
+      type: object
+      properties:
+        route: { $ref: '#/components/schemas/Route' }
+        source:
+          type: string
+          enum: [info_stb, mobi]
+          nullable: true
+          description: |
+            Which upstream produced the vehicle list. `info_stb` for
+            mode-A routes, `mobi` for mode-B routes. `null` ⇔
+            `vehicles: null` — the class doesn't support live tracking.
+        vehicles:
+          type: array
+          nullable: true
+          items: { $ref: '#/components/schemas/RouteVehicle' }
+
+    RouteFullResponse:
+      type: object
+      properties:
+        route: { $ref: '#/components/schemas/Route' }
+        source:
+          type: string
+          enum: [info_stb, gtfs]
+          description: |
+            Describes the shape + stops source. `info_stb` for mode-A
+            routes (vehicles also come from info.stb); `gtfs` for
+            mode-B routes (vehicles come from mo-bi in that case).
+        degraded:
+          type: boolean
+          description: |
+            Only set on `source: info_stb`. True ⇔ the polyline cache
+            was stale/empty due to upstream sickness; `shape` may be
+            empty. Same semantic as on `/shape`.
+        shape: { $ref: '#/components/schemas/RouteShapeResponse' }
+        stops: { $ref: '#/components/schemas/RouteStopsByDirection' }
+        vehicles:
+          type: array
+          nullable: true
+          items: { $ref: '#/components/schemas/RouteVehicle' }
+
+    UpcomingEntry:
+      type: object
+      properties:
+        arriving_time:
+          type: integer
+          description: Seconds from now (signed).
+        arriving_unix:
+          type: integer
+          description: Absolute UNIX seconds.
+        is_live:
+          type: boolean
+        fleet: { type: string }
+        model: { type: string }
+        passenger_sensor: { $ref: '#/components/schemas/EquipmentStatus' }
+        on_board:
+          type: integer
+          nullable: true
+        ac: { $ref: '#/components/schemas/AcStatus' }
+        trip_id:
+          type: string
+          description: |
+            Present on schedule entries; omitted on live entries since
+            info.stb doesn't expose a stable trip identifier.
+        lat:
+          type: number
+          format: double
+          description: |
+            Vehicle latitude. Present only on live entries when the
+            caller passed `?with_positions=true`. Always paired with
+            `lon`.
+        lon:
+          type: number
+          format: double
+          description: |
+            Vehicle longitude. Present only on live entries when the
+            caller passed `?with_positions=true`. Always paired with
+            `lat`.
+
+    ArrivalLine:
+      type: object
+      properties:
+        id:
+          type: string
+          description: |
+            GTFS route_id. Always a string. Lines info.stb publishes
+            that don't map to a known route_id are dropped server-side.
+        name: { type: string }
+        class: { $ref: '#/components/schemas/VehicleClass' }
+        color: { type: string }
+        direction:
+          type: integer
+          nullable: true
+        direction_name:
+          type: string
+          nullable: true
+        has_disability:
+          type: boolean
+          nullable: true
+        operator:
+          type: string
+          nullable: true
+        capabilities: { $ref: '#/components/schemas/Capabilities' }
+        vehicles_upcoming:
+          type: array
+          items: { $ref: '#/components/schemas/UpcomingEntry' }
+
+    StopArrivalsResponse:
+      type: object
+      properties:
+        stop: { $ref: '#/components/schemas/StopMin' }
+        source:
+          type: string
+          enum: [live, schedule, both]
+        now_unix: { type: integer }
+        from_unix: { type: integer }
+        to_unix: { type: integer }
+        lines:
+          type: array
+          items: { $ref: '#/components/schemas/ArrivalLine' }
+
+    UpstreamHealth:
+      type: object
+      properties:
+        healthy: { type: boolean }
+        consecutive_failures: { type: integer, minimum: 0 }
+        last_success_at:
+          type: integer
+          nullable: true
+          description: UNIX ms of the last successful call, or null if none yet.
+        last_failure_at:
+          type: integer
+          nullable: true
+          description: UNIX ms of the last failure, or null if none recently.
+        last_failure_reason:
+          type: string
+          nullable: true
+
+    StatusResponse:
+      type: object
+      properties:
+        ok:
+          type: boolean
+          description: True ⇔ every tracked upstream is healthy.
+        upstreams:
+          type: object
+          description: |
+            Map of upstream-name → health snapshot. Today's keys are
+            `info_stb`, `mo_bi`, `gtfs`.
+          additionalProperties: { $ref: '#/components/schemas/UpstreamHealth' }
+
+    AlertLine:
+      type: object
+      properties:
+        name: { type: string }
+        color: { type: string }
+
+    Alert:
+      type: object
+      properties:
+        id: { type: integer }
+        title: { type: string }
+        message: { type: string }
+        created_at:
+          type: integer
+          nullable: true
+          description: UNIX seconds when info.stb published the notification.
+        lines:
+          type: array
+          items: { $ref: '#/components/schemas/AlertLine' }
+
+    AlertsResponse:
+      type: object
+      properties:
+        notifications:
+          type: array
+          items: { $ref: '#/components/schemas/Alert' }
+
+    AcReportsResponse:
+      type: object
+      properties:
+        functional:
+          type: array
+          items: { type: string }
+          description: Vehicle fleet numbers most recently reported as working.
+        broken:
+          type: array
+          items: { type: string }
+          description: Vehicle fleet numbers most recently reported as broken.
+
+    AcReportSubmit:
+      type: object
+      required: [vehicleNumber, status]
+      properties:
+        vehicleNumber:
+          type: string
+          description: Numeric fleet number, positive, up to 5 digits.
+          example: "4521"
+        status:
+          type: string
+          enum: [functional, broken]

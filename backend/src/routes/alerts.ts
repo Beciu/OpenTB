@@ -1,0 +1,68 @@
+import { Hono } from 'hono';
+import { getActiveAlerts } from '../services/alertsSync.js';
+import { db } from '../db/client.js';
+import { routes as routesTable } from '../db/schema.js';
+import { eq } from 'drizzle-orm';
+import { alertAliasesByRouteId } from '../services/routeOverrides.js';
+import { log } from '../log.js';
+
+export const alertsRouter = new Hono();
+
+// Reads from the `alerts` table populated by the 60 s poller. The poller
+// writes once per minute regardless of how many clients are watching, so
+// there's no per-request upstream load and no need for an in-process cache.
+//
+// Optional filters:
+//   ?routeId=<route_id>      — restrict to alerts whose `lines[].name`
+//                              matches the route's short_name or any of
+//                              its alert aliases (split branches).
+//   ?since=<unix_seconds>    — drop alerts created before this point
+//   ?until=<unix_seconds>    — drop alerts created after this point
+alertsRouter.get('/alerts', async (c) => {
+  try {
+    const all = await getActiveAlerts();
+    const routeIdQ = c.req.query('routeId');
+    const sinceQ = c.req.query('since');
+    const untilQ = c.req.query('until');
+
+    let acceptedNames: Set<string> | null = null;
+    if (routeIdQ) {
+      const rows = await db
+        .select({ name: routesTable.routeShortName })
+        .from(routesTable)
+        .where(eq(routesTable.routeId, routeIdQ))
+        .limit(1);
+      if (!rows[0]) return c.json({ error: 'ROUTE_NOT_FOUND' }, 404);
+      const aliases = alertAliasesByRouteId().get(routeIdQ) ?? [];
+      acceptedNames = new Set([rows[0].name, ...aliases]);
+    }
+
+    const sinceUnix = sinceQ != null ? parseInt(sinceQ, 10) : null;
+    const untilUnix = untilQ != null ? parseInt(untilQ, 10) : null;
+    if (sinceQ != null && !Number.isFinite(sinceUnix as number)) {
+      return c.json({ error: 'INVALID_FILTER' }, 400);
+    }
+    if (untilQ != null && !Number.isFinite(untilUnix as number)) {
+      return c.json({ error: 'INVALID_FILTER' }, 400);
+    }
+    if (sinceUnix != null && untilUnix != null && untilUnix < sinceUnix) {
+      return c.json({ error: 'INVALID_FILTER' }, 400);
+    }
+
+    // `created_at` is stored as bigint seconds. The poller emits unix
+    // seconds when info.stb returns a value; null when missing.
+    const filtered = (all.notifications ?? []).filter((n) => {
+      if (acceptedNames) {
+        const lines = Array.isArray(n.lines) ? n.lines : [];
+        if (!lines.some((l) => acceptedNames!.has(l.name))) return false;
+      }
+      if (sinceUnix != null && (n.created_at == null || n.created_at < sinceUnix)) return false;
+      if (untilUnix != null && (n.created_at == null || n.created_at > untilUnix)) return false;
+      return true;
+    });
+    return c.json({ notifications: filtered });
+  } catch (err) {
+    log.warn('alerts read failed', { err: String(err) });
+    return c.json({ error: 'ALERTS_UNAVAILABLE' }, 503);
+  }
+});

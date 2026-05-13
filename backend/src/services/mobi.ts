@@ -1,0 +1,195 @@
+import { config } from '../config.js';
+import * as upstreamHealth from './upstreamHealth.js';
+import { Throttle } from './throttle.js';
+
+// Single shared throttle for every mo-bi call (busData, dataset,
+// nextArrivals). Concurrency + per-worker pacing keep us a good
+// citizen even when many tabs/users hit the backend at once.
+const mobiThrottle = new Throttle({
+  workers: config.mobiWorkers,
+  minIntervalMs: config.mobiWorkerIntervalMs,
+});
+
+// Shapes returned by mo-bi.ro that we actually depend on. Anything outside
+// these fields we keep loose because the upstream is not under our control.
+export type MobiBusVehicle = {
+  vehicle?: {
+    timestamp?: number;
+    trip?: {
+      routeId?: string | number;
+      directionId?: number | string;
+    };
+    vehicle?: {
+      th_id?: number;
+      id?: string;
+      licensePlate?: string;
+    };
+    position?: {
+      latitude: number;
+      longitude: number;
+    };
+  };
+};
+
+export type MobiDatasetEntry = {
+  vehicle?: {
+    vehicle?: {
+      th_id?: number;
+      id?: string;
+      license_plate?: string;
+    };
+    passenger_info?: {
+      on_board?: number | null;
+    };
+  };
+};
+
+export type MobiArrivalLine = {
+  id: number | string;
+  name: string;
+  direction: number | string;
+  arrivingTime?: number | string;
+};
+
+export type MobiNextArrivals = {
+  name?: string;
+  address?: string;
+  lines?: MobiArrivalLine[];
+};
+
+type GetJsonOpts = {
+  // Cap the fetch at this many ms; aborts via AbortSignal.timeout so the
+  // call returns even if mo-bi's gateway sits on the connection.
+  timeoutMs?: number;
+  // When false, neither successes nor failures touch the upstreamHealth
+  // tracker. Used for per-station endpoints like /nextArrivals that
+  // routinely 504 for stops mo-bi doesn't carry — those are data-level
+  // misses, not infrastructure outages, and shouldn't trip the gate.
+  recordHealth?: boolean;
+};
+
+async function getJSON<T>(
+  url: string,
+  signal?: AbortSignal,
+  opts: GetJsonOpts = {},
+): Promise<T> {
+  const recordHealth = opts.recordHealth ?? true;
+  return mobiThrottle.run(async () => {
+    const timeoutSignal = opts.timeoutMs != null
+      ? AbortSignal.timeout(opts.timeoutMs)
+      : undefined;
+    const finalSignal =
+      signal && timeoutSignal ? AbortSignal.any([signal, timeoutSignal])
+      : (signal ?? timeoutSignal);
+    try {
+      const res = await fetch(url, { signal: finalSignal });
+      if (!res.ok) {
+        const err = new Error(`upstream ${url} returned ${res.status}`);
+        if (recordHealth) upstreamHealth.recordFailure('mo_bi', err);
+        throw err;
+      }
+      const v = await (res.json() as Promise<T>);
+      if (recordHealth) upstreamHealth.recordSuccess('mo_bi');
+      return v;
+    } catch (err) {
+      if (err instanceof Error && err.message.includes('returned ')) throw err;
+      if (recordHealth) upstreamHealth.recordFailure('mo_bi', err);
+      throw err;
+    }
+  });
+}
+
+// Short-lived in-memory caches for the heavy upstream payloads. mo-bi.ro
+// updates positions every ~10 s, so a 3 s TTL serves at most one polling
+// generation behind. Concurrent callers share the in-flight promise so we
+// don't fan out N parallel fetches when /api?stationID and /api/routeShape
+// land at the same time.
+type Cache<T> = { value: T; expiresAt: number; inflight: Promise<T> | null };
+const BUS_DATA_TTL_MS = config.cacheTtls.mobiBusDataMs;
+const DATASET_TTL_MS = config.cacheTtls.mobiDatasetMs;
+const busDataCache: Cache<MobiBusVehicle[]> = { value: [], expiresAt: 0, inflight: null };
+const datasetCache: Cache<MobiDatasetEntry[]> = { value: [], expiresAt: 0, inflight: null };
+
+function cached<T>(c: Cache<T>, ttlMs: number, load: () => Promise<T>): Promise<T> {
+  const now = Date.now();
+  if (c.expiresAt > now) return Promise.resolve(c.value);
+  if (c.inflight) return c.inflight;
+  c.inflight = load()
+    .then((v) => {
+      c.value = v;
+      c.expiresAt = Date.now() + ttlMs;
+      return v;
+    })
+    .finally(() => {
+      c.inflight = null;
+    });
+  return c.inflight;
+}
+
+export function fetchBusData(signal?: AbortSignal): Promise<MobiBusVehicle[]> {
+  return cached(busDataCache, BUS_DATA_TTL_MS, () =>
+    getJSON<MobiBusVehicle[]>(config.mobi.busData, signal),
+  );
+}
+
+export function fetchDataset(signal?: AbortSignal): Promise<MobiDatasetEntry[]> {
+  return cached(datasetCache, DATASET_TTL_MS, () =>
+    getJSON<MobiDatasetEntry[]>(config.mobi.dataset, signal),
+  );
+}
+
+// Per-station, request-scoped — no cache.
+//
+// mo-bi's gateway returns 504 for stops outside their catalog AFTER
+// holding the connection for ~30 s. That latency makes /arrivals
+// catastrophically slow for any GTFS stop_id mo-bi doesn't recognise
+// (e.g. PV1_*). We cap the call at 5 s — well above the healthy-path
+// response time (~100 ms) and well below the unknown-stop timeout.
+//
+// `recordHealth: false` because a 504 here means "stop not in catalog,"
+// not "mo-bi infrastructure down." We don't want unknown-stop misses
+// to trip the upstream-health gate on mo-bi.
+const MOBI_NEXT_ARRIVALS_TIMEOUT_MS = 5_000;
+export function fetchNextArrivals(stationId: string | number, signal?: AbortSignal): Promise<MobiNextArrivals> {
+  return getJSON<MobiNextArrivals>(
+    `${config.mobi.nextArrivals}${encodeURIComponent(String(stationId))}`,
+    signal,
+    { recordHealth: false, timeoutMs: MOBI_NEXT_ARRIVALS_TIMEOUT_MS },
+  );
+}
+
+export function isVehicleFresh(v: MobiBusVehicle, nowMs: number, maxAgeMs: number): boolean {
+  const ts = v.vehicle?.timestamp;
+  if (!ts) return false;
+  return nowMs - ts * 1000 <= maxAgeMs;
+}
+
+export function indexDatasetByPlate(dataset: MobiDatasetEntry[]): Map<string, MobiDatasetEntry> {
+  const m = new Map<string, MobiDatasetEntry>();
+  for (const entry of dataset) {
+    const plate = entry.vehicle?.vehicle?.license_plate;
+    if (plate) m.set(plate, entry);
+  }
+  return m;
+}
+
+// Index by th_id (fleet number). info.stb.ro returns vehicles by fleet # in
+// the `label` field; this lets us join {info.stb.ro fleet → mo-bi entry}
+// without going through plate. Strings as keys because info.stb.ro's label
+// is a string and mo-bi's th_id is sometimes numeric, sometimes string —
+// Map<string,_> is the lowest-friction shape.
+export function indexDatasetByThId(dataset: MobiDatasetEntry[]): Map<string, MobiDatasetEntry> {
+  const m = new Map<string, MobiDatasetEntry>();
+  for (const entry of dataset) {
+    const th = entry.vehicle?.vehicle?.th_id;
+    if (th != null) m.set(String(th), entry);
+  }
+  return m;
+}
+
+// What the arrivals/routeShape paths actually need from the dataset entry.
+// Pulling the field out keeps the join site readable.
+export function getOnBoard(entry: MobiDatasetEntry | null | undefined): number | null {
+  const v = entry?.vehicle?.passenger_info?.on_board;
+  return typeof v === 'number' ? v : null;
+}

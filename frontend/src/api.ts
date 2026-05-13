@@ -1,0 +1,164 @@
+// Thin REST client over relative /api paths (proxied to the backend).
+
+import type {
+  AcReportStatus,
+  AcReportsResponse,
+  AlertsResponse,
+  Route,
+  RouteShapeResponse,
+  RouteVehiclesResponse,
+  Stop,
+  StopArrivalsResponse,
+  StopArrivalsSource,
+  VehicleClass,
+} from './types';
+
+class HttpError extends Error {
+  status: number;
+  code: string | null;
+  constructor(status: number, code: string | null, message: string) {
+    super(message);
+    this.status = status;
+    this.code = code;
+  }
+}
+
+// Hard ceiling on any single request — protects against a hung backend
+// or upstream tying up an AbortController forever. Caller-supplied
+// signals are still respected and abort earlier if they fire.
+const REQUEST_TIMEOUT_MS = 30_000;
+
+function withTimeout(signal: AbortSignal | undefined): AbortSignal {
+  const t = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
+  return signal ? AbortSignal.any([signal, t]) : t;
+}
+
+async function getJSON<T>(url: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(url, {
+    ...init,
+    signal: withTimeout(init?.signal ?? undefined),
+    headers: { Accept: 'application/json', ...(init?.headers || {}) },
+  });
+  if (!res.ok) {
+    let code: string | null = null;
+    let message = `HTTP ${res.status}`;
+    try {
+      const body = await res.json() as { error?: string };
+      if (body?.error) {
+        code = body.error;
+        message = body.error;
+      }
+    } catch { /* keep default message */ }
+    throw new HttpError(res.status, code, `${url} → ${message}`);
+  }
+  return res.json() as Promise<T>;
+}
+
+/* ---------- Stops ---------- */
+
+export function fetchStops(signal?: AbortSignal): Promise<Stop[]> {
+  return getJSON<Stop[]>('/api/v1/stops', { signal });
+}
+
+export function fetchStop(stopId: string, signal?: AbortSignal): Promise<Stop> {
+  return getJSON<Stop>(`/api/v1/stops/${encodeURIComponent(stopId)}`, { signal });
+}
+
+export function fetchStopArrivals(
+  stopId: string,
+  options: {
+    source?: StopArrivalsSource;
+    horizonSec?: number;
+    // When true, live entries include `lat` / `lon` for the map
+    // overlay. Default false keeps the response lean.
+    withPositions?: boolean;
+    // Restrict the response to specific vehicle classes. Empty / omitted
+    // = no filter. Backend skips the per-line vehicle fetch for excluded
+    // classes, so this also saves upstream cost — not just a display cap.
+    classes?: VehicleClass[];
+    signal?: AbortSignal;
+  } = {},
+): Promise<StopArrivalsResponse> {
+  const params = new URLSearchParams();
+  if (options.source) params.set('source', options.source);
+  if (options.horizonSec) params.set('horizon', String(options.horizonSec));
+  if (options.withPositions) params.set('with_positions', 'true');
+  if (options.classes && options.classes.length > 0) {
+    params.set('class', options.classes.join(','));
+  }
+  const qs = params.toString() ? `?${params.toString()}` : '';
+  return getJSON<StopArrivalsResponse>(
+    `/api/v1/stops/${encodeURIComponent(stopId)}/arrivals${qs}`,
+    { signal: options.signal },
+  );
+}
+
+/* ---------- Routes ---------- */
+
+export function fetchRoutes(signal?: AbortSignal): Promise<Route[]> {
+  return getJSON<Route[]>('/api/v1/routes', { signal });
+}
+
+export function fetchRoute(routeId: string, signal?: AbortSignal): Promise<Route> {
+  return getJSON<Route>(`/api/v1/routes/${encodeURIComponent(routeId)}`, { signal });
+}
+
+export function fetchRouteShape(routeId: string, signal?: AbortSignal): Promise<RouteShapeResponse> {
+  return getJSON<RouteShapeResponse>(
+    `/api/v1/routes/${encodeURIComponent(routeId)}/shape`,
+    { signal },
+  );
+}
+
+export function fetchRouteStopsByDirection(
+  routeId: string,
+  signal?: AbortSignal,
+): Promise<{ source: 'gtfs' | 'info_stb'; tour: Stop[]; retour: Stop[] }> {
+  return getJSON<{ source: 'gtfs' | 'info_stb'; tour: Stop[]; retour: Stop[] }>(
+    `/api/v1/routes/${encodeURIComponent(routeId)}/stops`,
+    { signal },
+  );
+}
+
+export function fetchRouteVehicles(
+  routeId: string,
+  options: { dir?: 0 | 1; signal?: AbortSignal } = {},
+): Promise<RouteVehiclesResponse> {
+  const qs = options.dir != null ? `?dir=${options.dir}` : '';
+  return getJSON<RouteVehiclesResponse>(
+    `/api/v1/routes/${encodeURIComponent(routeId)}/vehicles${qs}`,
+    { signal: options.signal },
+  );
+}
+
+/* ---------- Alerts ---------- */
+
+export function fetchAlerts(signal?: AbortSignal): Promise<AlertsResponse> {
+  return getJSON<AlertsResponse>('/api/v1/alerts', { signal });
+}
+
+/* ---------- AC reports ---------- */
+
+export function fetchAcReports(signal?: AbortSignal): Promise<AcReportsResponse> {
+  return getJSON<AcReportsResponse>('/api/v1/ac-reports', { signal });
+}
+
+// Report a vehicle's AC as 'functional' (works) or 'broken' (doesn't).
+// Latest report wins server-side: posting either status overrides any
+// previous report for the same vehicle.
+export async function postAcReport(
+  vehicleNumber: string,
+  status: AcReportStatus,
+): Promise<{ ok: boolean; code: string | null; message: string }> {
+  try {
+    await getJSON<{ vehicleId: string; status: AcReportStatus }>('/api/v1/ac-reports', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ vehicleNumber, status }),
+    });
+    return { ok: true, code: null, message: 'Vehicle reported' };
+  } catch (err) {
+    const e = err as HttpError;
+    return { ok: false, code: e.code, message: e.code ?? e.message };
+  }
+}

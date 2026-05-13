@@ -1,0 +1,27 @@
+<!--
+  Master icon for PWA tiles (192×192, 512×512).
+  Italic coral 'a' as the brand mark, with a transit route line and three
+  stops beneath — the universal transit-map vocabulary, in the same coral
+  used for selected stops in the actual map view.
+-->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <rect width="64" height="64" rx="14" fill="#1c2027"/>
+
+  <!-- Brand letter -->
+  <text x="32" y="38"
+        text-anchor="middle"
+        font-family="'Helvetica Neue', Helvetica, Arial, sans-serif"
+        font-weight="900"
+        font-style="italic"
+        font-size="32"
+        fill="#E66D4D">a</text>
+
+  <!-- Route line + three stops -->
+  <line x1="14" y1="51" x2="50" y2="51"
+        stroke="#E66D4D"
+        stroke-width="2"
+        stroke-linecap="round"/>
+  <circle cx="14" cy="51" r="2.5" fill="#E66D4D"/>
+  <circle cx="32" cy="51" r="2.5" fill="#E66D4D"/>
+  <circle cx="50" cy="51" r="2.5" fill="#E66D4D"/>
+</svg>

@@ -1,0 +1,342 @@
+@import 'tailwindcss';
+@import 'leaflet/dist/leaflet.css';
+@import 'leaflet.markercluster/dist/MarkerCluster.css';
+@import 'leaflet.markercluster/dist/MarkerCluster.Default.css';
+
+/*
+ * `desktop:` — "viewport is desktop-sized AND this isn't a touch device."
+ *
+ * Used as a drop-in alternative to `md:` for touch-target sizing
+ * (padding, height, font-size, gaps). Tablets and phones get a
+ * `data-touch="true"` attribute on <html> at boot (see main.tsx), so
+ * `desktop:` is gated on its absence — tablets in landscape no longer
+ * inherit the compact desktop styling that `md:` alone would give
+ * them.
+ *
+ * Pure layout breakpoints (e.g. `md:flex-row` for the side-by-side
+ * arrivals panel) deliberately keep `md:` — those are about *space*,
+ * not touch-friendliness, and a tablet in landscape benefits from the
+ * desktop side-by-side layout.
+ */
+@custom-variant desktop {
+  @media (min-width: 48rem) {
+    :where(html:not([data-touch="true"])) & {
+      @slot;
+    }
+  }
+}
+
+/*
+ * NaTB — "Cozy Transit"
+ *
+ * Soft dark slate with warm undertone, never pure black. Generous spacing,
+ * visible card surfaces, friendly coral primary accent, gold for live data.
+ * Sentence case labels, normal-weight numbers in the body face. Real icons
+ * in the nav. The dark mode of a transit app you'd use every day.
+ */
+
+@theme {
+  --color-canvas:      #1c2027;     /* page background — slate with a hint of warmth */
+  --color-canvas-2:    #181c22;     /* lower than canvas for nav strip etc. */
+  --color-surface:     #262b35;     /* cards, panels, raised list rows */
+  --color-surface-2:   #2f3540;     /* hover, selected */
+  --color-surface-3:   #3a4150;     /* active button, primary segmented option */
+  --color-line:        #3a4250;     /* visible card borders */
+  --color-line-soft:   #2a2f39;     /* internal dividers */
+
+  --color-text-1:      #ECEEF2;     /* primary text */
+  --color-text-2:      #A2A8B5;     /* muted text */
+  --color-text-3:      #6E7484;     /* faint text / hints */
+
+  --color-primary:     #E66D4D;     /* coral — buttons, active tab, focus */
+  --color-primary-soft:#E66D4D24;   /* translucent fill */
+  --color-primary-ink: #1c2027;     /* text on top of coral */
+
+  --color-gold:        #F4B43A;     /* live data — ETA, signal */
+  --color-ok:          #4ADE80;
+  --color-warn:        #F4B43A;
+  --color-danger:      #EF6B5A;
+  --color-info:        #5DD3FA;
+
+  --shadow-card: 0 1px 0 rgb(255 255 255 / 0.04) inset, 0 4px 12px -2px rgb(0 0 0 / 0.45);
+  --shadow-pop:  0 8px 24px -4px rgb(0 0 0 / 0.55);
+
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-xl: 20px;
+
+  --font-display: 'Inter', 'Helvetica Neue', 'Segoe UI', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono:    ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+}
+
+html,
+body,
+#root {
+  /* Use dvh on browsers that support it so the layout tracks the actual
+   * visible viewport on iOS Safari (the URL bar collapsing/expanding doesn't
+   * make the layout jump). Fall back to 100% for older browsers. */
+  height: 100%;
+  height: 100dvh;
+  margin: 0;
+  background: var(--color-canvas);
+  color: var(--color-text-1);
+  /* Prevent rubber-banding on iOS when scrolling within the page. */
+  overscroll-behavior: none;
+  font-family: var(--font-display);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+::selection {
+  background: rgb(230 109 77 / 0.35);
+  color: var(--color-text-1);
+}
+
+/* ---------- A few shared building blocks ---------- */
+
+.card {
+  background: var(--color-surface);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-card);
+}
+
+.card-flush {
+  /* Card without a top edge — used when nesting at the top of a page */
+  background: var(--color-surface);
+  border: 1px solid var(--color-line);
+  border-top-width: 0;
+  border-radius: 0 0 var(--radius-lg) var(--radius-lg);
+}
+
+.btn-primary {
+  background: var(--color-primary);
+  color: var(--color-primary-ink);
+  font-weight: 600;
+  border-radius: var(--radius-md);
+  transition: background 120ms ease, transform 120ms ease;
+}
+.btn-primary:hover { background: #f08363; }
+.btn-primary:active { transform: translateY(1px); }
+.btn-primary:disabled {
+  background: var(--color-surface-2);
+  color: var(--color-text-3);
+  cursor: not-allowed;
+}
+
+.btn-secondary {
+  background: var(--color-surface);
+  color: var(--color-text-1);
+  font-weight: 600;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-md);
+  transition: background 120ms ease;
+}
+.btn-secondary:hover { background: var(--color-surface-2); }
+.btn-secondary:disabled {
+  color: var(--color-text-3);
+  cursor: not-allowed;
+}
+
+/* ---------- Map: a softer, friendlier dark filter ---------- */
+
+.leaflet-container {
+  /* Match the *dimmed* tile colour rather than the dark canvas so the
+   * sub-pixel gaps Leaflet leaves between adjacent tiles during pan/zoom
+   * blend in instead of flashing as bright "grid lines" against a dark
+   * background. The number is the approximate average of OSM tiles after
+   * the brightness/contrast/saturate filter below. */
+  background: #3a3e44;
+}
+.leaflet-tile-container .leaflet-tile {
+  /* Keep the natural OSM colour palette but dim it heavily so the chrome
+   * dominates and the live markers pop. Slightly higher contrast keeps
+   * roads readable; reduced saturation prevents the map from competing
+   * with the coral / gold accents. */
+  filter: brightness(0.45) contrast(1.08) saturate(0.7);
+}
+
+.leaflet-control-attribution {
+  background: rgb(28 32 39 / 0.85) !important;
+  color: var(--color-text-2) !important;
+  font-size: 11px !important;
+  border-top-left-radius: 6px;
+  padding: 2px 8px !important;
+}
+.leaflet-control-attribution a {
+  color: var(--color-primary) !important;
+  text-decoration: none;
+}
+.leaflet-control-attribution a:hover {
+  text-decoration: underline;
+}
+.leaflet-control-zoom a {
+  background: var(--color-surface) !important;
+  color: var(--color-text-1) !important;
+  border: 1px solid var(--color-line) !important;
+  border-radius: 6px !important;
+}
+.leaflet-control-zoom a:hover {
+  background: var(--color-surface-2) !important;
+}
+
+.leaflet-default-icon-path {
+  display: none;
+}
+
+/* Kill the blue focus ring that some browsers (Chromium, Safari) paint
+ * around a freshly-clicked SVG/canvas element or interactive marker —
+ * Leaflet's CircleMarker is tabbable on click and the default outline
+ * looks like a square framing the stop dot. We use coloured selection
+ * styles elsewhere for accessibility; on map vector layers the focus
+ * isn't visually meaningful. Also nuke the mobile tap-highlight. */
+.leaflet-container,
+.leaflet-container *,
+.leaflet-container svg,
+.leaflet-container path,
+.leaflet-interactive {
+  outline: none !important;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Bus pictogram marker on the line-detail map */
+.natb-bus-wrapper {
+  background: transparent !important;
+  border: none !important;
+  cursor: pointer;
+}
+.natb-bus-wrapper svg {
+  display: block;
+  filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.6));
+  transition: transform 140ms ease;
+}
+.natb-bus-wrapper:hover svg {
+  transform: scale(1.12);
+}
+
+/* Route polyline — keep the stroke at a constant pixel width during
+ * Leaflet's zoom animation. The SVG container gets CSS-scaled while
+ * the user zooms; without this rule the line's apparent thickness
+ * scales with the transform and then snaps back at zoomend, which
+ * reads as the line "popping" against the smoothly-animated stops and
+ * vehicles. `non-scaling-stroke` is an SVG attribute exposed as a CSS
+ * property; canvas-rendered lines ignore it (the line-detail map uses
+ * SVG for polylines specifically so this applies). */
+.natb-route-line {
+  vector-effect: non-scaling-stroke;
+}
+
+/* Stop marker — HTML divIcon used on the line-detail map. The
+ * marker's <div> sits inside a Leaflet wrapper; we strip the wrapper's
+ * defaults (background / border) so only our inline-styled inner div
+ * shows. Cursor on the wrapper because hits land there. */
+.natb-stop-marker {
+  background: transparent !important;
+  border: none !important;
+  cursor: pointer;
+}
+
+/* Stop tooltip — dark theme (used on the line-detail map) */
+.natb-stop-tooltip {
+  background: var(--color-canvas-2) !important;
+  color: var(--color-text-1) !important;
+  border: 1px solid var(--color-line) !important;
+  border-radius: 6px !important;
+  padding: 3px 8px !important;
+  font-size: 11px !important;
+  box-shadow: var(--shadow-pop) !important;
+}
+.natb-stop-tooltip::before {
+  border-top-color: var(--color-line) !important;
+}
+
+/* Cluster bubble — coral pill */
+.natb-cluster-wrapper {
+  background: transparent !important;
+  border: none !important;
+}
+.natb-cluster {
+  width: 36px;
+  height: 36px;
+  background: var(--color-primary);
+  color: var(--color-primary-ink);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 700;
+  font-size: 13px;
+  border-radius: 18px;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.4), 0 0 0 3px rgb(230 109 77 / 0.15);
+}
+
+/* ---------- Sanitised alert HTML — friendly prose ---------- */
+
+.prose-natb {
+  font-family: var(--font-display);
+  color: var(--color-text-1);
+  line-height: 1.55;
+  word-break: break-word;
+}
+.prose-natb p {
+  margin: 0.45em 0;
+}
+.prose-natb a {
+  color: var(--color-primary);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.prose-natb ul {
+  list-style: disc;
+  padding-left: 1.2em;
+  margin: 0.45em 0;
+}
+.prose-natb ol {
+  list-style: decimal;
+  padding-left: 1.4em;
+  margin: 0.45em 0;
+}
+.prose-natb strong {
+  font-weight: 600;
+  color: var(--color-text-1);
+}
+.prose-natb code {
+  font-family: var(--font-mono);
+  font-size: 0.92em;
+  background: var(--color-surface-2);
+  padding: 1px 5px;
+  border-radius: 4px;
+}
+
+/* Drain animation for the arrivals-panel refresh countdown bar. */
+@keyframes natb-refresh-tick {
+  from { transform: scaleX(1); }
+  to   { transform: scaleX(0); }
+}
+
+
+/* Custom scrollbar tuned to the dark palette. Applied to the arrivals
+ * panel + line-detail alerts list. Falls back to defaults on Firefox <128
+ * via the scrollbar-* properties. */
+.natb-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-line) transparent;
+}
+.natb-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+.natb-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.natb-scroll::-webkit-scrollbar-thumb {
+  background: var(--color-line);
+  border-radius: 3px;
+  transition: background-color 120ms ease;
+}
+.natb-scroll::-webkit-scrollbar-thumb:hover {
+  background: var(--color-text-3);
+}
+.natb-scroll::-webkit-scrollbar-corner {
+  background: transparent;
+}

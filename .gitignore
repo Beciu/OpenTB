@@ -1,0 +1,14 @@
+.env
+.env.*
+!.env.example
+.DS_Store
+
+# Tooling / agents
+.claude
+
+# Per-project artefacts
+**/node_modules
+**/dist
+**/.vite
+**/*.tsbuildinfo
+**/*.log

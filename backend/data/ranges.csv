@@ -1,0 +1,12 @@
+min,max,model,transport_type
+4100,4599,M-Benz Citaro EURO 3,bus
+4600,4999,M-Benz Citaro EURO 4,bus
+6200,6299,M-Benz Citaro EURO 4,bus
+5301,5400,Irisbus Citelis,bus
+5100,5300,Ikarus Astra 415T,trolleybus
+5400,5500,Solaris Trollino 12M,trolleybus
+6300,6350,Otokar Kent 10m,bus
+6400,6720,Otokar Kent 12m,bus
+6800,6830,Otokar Kent 18m,bus
+7000,7130,M-Benz Citaro Hibrid,bus
+7200,7300,ZTE Granton 12m,bus

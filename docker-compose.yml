@@ -1,0 +1,84 @@
+# NaTB — single docker-compose stack for the whole project.
+#
+# Self-hostable: the API is intentionally open, no API key. CORS is set
+# to `*` by default so the public backend works for any frontend.
+#
+# Usage:
+#   cp .env.example .env   # then edit .env
+#   docker compose up -d --build
+#
+#   # frontend:  http://localhost:${FRONTEND_PORT:-8080}
+#   # backend:   http://localhost:${BACKEND_PORT:-3000}/health (direct)
+#
+# The frontend container also serves a same-origin /api/* proxy to the
+# backend over the internal docker network. Direct access to the
+# backend port works too.
+
+services:
+  db:
+    image: postgres:18-alpine
+    container_name: natb-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER:     ${POSTGRES_USER:-natb}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-me}
+      POSTGRES_DB:       ${POSTGRES_DB:-natb}
+      TZ:                ${TZ:-Europe/Bucharest}
+      PGTZ:              ${TZ:-Europe/Bucharest}
+    # Uncomment to expose Postgres on the host for ad-hoc psql / GUI access.
+    # ports:
+    #   - "5432:5432"
+    volumes:
+      # Postgres 18 stores data in a major-version subdirectory under this
+      # path (e.g. /var/lib/postgresql/18/docker), so that pg_upgrade can
+      # find both old and new versions side-by-side on upgrade.
+      - natb-pg-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-natb} -d ${POSTGRES_DB:-natb}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    image: natb-backend:latest
+    container_name: natb-backend
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      PORT: 3000
+      DATABASE_URL: postgresql://${POSTGRES_USER:-natb}:${POSTGRES_PASSWORD:-change-me}@db:5432/${POSTGRES_DB:-natb}
+      TZ: ${TZ:-Europe/Bucharest}
+      # Force single-worker info.stb access. With >1, the cooldown gate
+      # releases multiple permits simultaneously when the wait ends, and
+      # all of them fire fetch() in the same tick — info.stb's per-IP
+      # connection-concurrency cap then trips 412 again and resets the
+      # cooldown. Single-worker → cooldown release is sequential, no burst.
+      INFO_STB_WORKERS: ${INFO_STB_WORKERS:-1}
+    ports:
+      - "${BACKEND_PORT:-3000}:3000"
+    depends_on:
+      db:
+        condition: service_healthy
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    image: natb-frontend:latest
+    container_name: natb-frontend
+    restart: unless-stopped
+    environment:
+      API_UPSTREAM: http://backend:3000
+      TZ: ${TZ:-Europe/Bucharest}
+    ports:
+      - "${FRONTEND_PORT:-8080}:8080"
+    depends_on:
+      backend:
+        condition: service_started
+
+volumes:
+  natb-pg-data:

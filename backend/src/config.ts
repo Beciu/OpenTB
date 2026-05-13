@@ -1,0 +1,201 @@
+import path from 'node:path';
+
+function num(v: string | undefined, def: number): number {
+  const n = v ? Number(v) : NaN;
+  return Number.isFinite(n) ? n : def;
+}
+
+// CORS_ORIGIN can be:
+//   - "*" (default) — open API, any origin
+//   - a single origin like "https://natb.example.com"
+//   - a comma-separated list "https://a.example.com,https://b.example.com"
+export type PolylineSweepTarget = 'all' | 'alerts_present' | 'likely_diverted';
+
+function parsePolylineSweepTarget(raw: string | undefined): PolylineSweepTarget {
+  if (raw === 'alerts_present' || raw === 'likely_diverted') return raw;
+  return 'all';
+}
+
+function parseCorsOrigin(raw: string | undefined): string | string[] {
+  if (!raw || raw.trim() === '' || raw.trim() === '*') return '*';
+  const parts = raw
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  return parts.length === 1 ? parts[0]! : parts;
+}
+
+export const config = {
+  port: num(process.env.PORT, 3000),
+  corsOrigin: parseCorsOrigin(process.env.CORS_ORIGIN),
+  // Postgres connection — required; the backend refuses to start without it.
+  databaseUrl: process.env.DATABASE_URL ?? '',
+  gtfsZipUrl: process.env.GTFS_ZIP_URL || 'https://gtfs.tpbi.ro/regional/BUCHAREST-REGION.zip',
+  gtfsRefreshCron: process.env.GTFS_REFRESH_CRON || '0 3 * * *',
+  // Static CSVs baked into the image at build time. Operator workflow for
+  // updating these is "edit + rebuild image"; no runtime mutation.
+  staticDataDir: process.env.STATIC_DATA_DIR || path.resolve('./data'),
+  mobi: {
+    busData: process.env.MOBI_BUS_DATA || 'https://maps.mo-bi.ro/api/busData',
+    nextArrivals: process.env.MOBI_NEXT_ARRIVALS || 'https://maps.mo-bi.ro/api/nextArrivals/',
+    dataset: process.env.MOBI_DATASET || 'https://maps.mo-bi.ro/api/dataset',
+  },
+  // mo-bi throttle. Concurrency + per-worker minimum interval, applied
+  // uniformly to every mo-bi fetch (busData, dataset, nextArrivals).
+  // mo-bi is more robust than info.stb so defaults are looser — 2
+  // workers × 250 ms = 8 sustained req/s ceiling. Cap is well above
+  // any realistic single-instance usage; lower it if you're hosting
+  // many tabs or want to be conservative.
+  mobiWorkers: num(process.env.MOBI_WORKERS, 2),
+  mobiWorkerIntervalMs: num(process.env.MOBI_WORKER_INTERVAL_MS, 250),
+  // info.stb endpoints. Defaults point at the upstream's v2-6 API.
+  // Override to swap API versions, route through a proxy, or aim at a
+  // local mock. Some endpoints take path params appended at call time:
+  //   vehicles      → ${url}/${lineId}/vehicles/${dir}
+  //   lineDirection → ${url}/${lineId}/direction/${dir}
+  //   stopArrivals  → ${url}/${stopId}
+  // Query strings (?lang=ro, ?limit=...&offset=...) are appended in code.
+  infoStb: {
+    auth: process.env.INFO_STB_AUTH_URL || 'https://info.stb.ro/api/web/v2-6/user/auth',
+    notifications: process.env.INFO_STB_NOTIFICATIONS_URL || 'https://info.stb.ro/api/web/v2-6/notifications',
+    lines: process.env.INFO_STB_LINES_URL || 'https://info.stb.ro/api/web/v2-6/lines',
+    vehicles: process.env.INFO_STB_VEHICLES_URL || 'https://info.stb.ro/api/web/v2-6/lines/v2',
+    lineDirection: process.env.INFO_STB_LINE_DIRECTION_URL || 'https://info.stb.ro/api/web/v2-6/lines',
+    stopArrivals: process.env.INFO_STB_STOP_ARRIVALS_URL || 'https://info.stb.ro/api/web/v2-6/lines/stops',
+  },
+  // Vehicle position must be at most this old to be considered "fresh".
+  // Stale vehicles are filtered out per line in the arrivals response.
+  vehiclePositionMaxAgeMs: num(process.env.VEHICLE_POSITION_MAX_AGE_MS, 120_000),
+  // Rate limit (per IP) for the API. Set wide on purpose: the actual
+  // upstream pressure on info.stb.ro is bounded by the semaphore-1 +
+  // TtlCache in stbInfo.ts, not by this cap. We only need a number that
+  // sits above any realistic human usage (~50/min/user, even across
+  // parallel tabs or a NAT) and below a runaway poll-loop bug
+  // (≥ 6000/min from a setInterval(fn, 10)). 30/sec/IP threads the needle.
+  rateLimit: {
+    windowMs: num(process.env.RATE_LIMIT_WINDOW_MS, 60_000),
+    max: num(process.env.RATE_LIMIT_MAX, 1800),
+  },
+  // Per-call timeout for upstream HTTP fetches (info.stb.ro auth, mo-bi,
+  // GTFS download). Keeps a hung upstream from blocking callers indefinitely.
+  upstreamTimeoutMs: num(process.env.UPSTREAM_TIMEOUT_MS, 15_000),
+
+  // In-process cache TTLs for the per-upstream fetchers (ms). Each
+  // matches its source's observed refresh cadence — tuning above the
+  // upstream's refresh rate buys nothing (stale data); below it just
+  // burns bandwidth. Defaults are conservative and should rarely need
+  // changing; expose them so operators running against alternate
+  // mock/proxy upstreams (or testing degradation behaviour) can dial.
+  cacheTtls: {
+    // info.stb /lines/v2/{id}/vehicles/{dir} — upstream AVL ping cycle.
+    infoStbVehiclesMs: num(process.env.INFO_STB_VEHICLES_TTL_MS, 10_000),
+    // info.stb /lines/stops/{stopId} — upstream server-side ETA recompute.
+    infoStbStopArrivalsMs: num(process.env.INFO_STB_STOP_ARRIVALS_TTL_MS, 30_000),
+    // info.stb /lines — route catalog, near-static.
+    infoStbLinesMs: num(process.env.INFO_STB_LINES_TTL_MS, 24 * 60 * 60 * 1000),
+    // mo-bi /api/busData — full-fleet position dump.
+    mobiBusDataMs: num(process.env.MOBI_BUS_DATA_TTL_MS, 3_000),
+    // mo-bi /api/dataset — passenger-count enrichment.
+    mobiDatasetMs: num(process.env.MOBI_DATASET_TTL_MS, 3_000),
+  },
+  // Number of concurrent in-flight calls allowed against info.stb.ro
+  // across all endpoints. Each "worker" is a permit on a shared
+  // semaphore in stbInfo.ts; each worker also holds its OWN User-Info
+  // token (per-slot token model, see stbAuth.ts). When one worker's
+  // token gets 412'd (over budget), only that worker's token is
+  // invalidated and rotated — the other workers continue with their
+  // own valid tokens. Without per-slot tokens, a 412 cascaded across
+  // all workers; with them, 4 workers run cleanly and quadruple the
+  // sustainable throughput. Tune up further only after measuring 412
+  // frequency at higher values.
+  infoStbWorkers: num(process.env.INFO_STB_WORKERS, 4),
+  // BASE cooldown duration (ms) after a 412 throttle. Doubles on each
+  // consecutive 412 (no successful fetch in between) up to
+  // INFO_STB_COOLDOWN_MAX_MS. Resets to base on the next 2xx response.
+  // This auto-tunes to penalty depth: a transient throttle clears at
+  // 60 s, a deep penalty grows to multi-minute silence until info.stb
+  // forgets us. Default 60 s.
+  infoStbCooldownMs: num(process.env.INFO_STB_COOLDOWN_MS, 60_000),
+  // Ceiling on the exponentially-grown cooldown. Default 15 min — past
+  // this point doubling stops helping and you're probably IP-blocked.
+  infoStbCooldownMaxMs: num(process.env.INFO_STB_COOLDOWN_MAX_MS, 15 * 60_000),
+  // Per-worker minimum interval between fetches (ms). Each worker
+  // slot waits at least this long since IT LAST fetched before firing
+  // another request. With N workers and X ms interval, sustained
+  // throughput caps at N/(X/1000) req/s. Default 0 — pacing disabled;
+  // the semaphore (INFO_STB_WORKERS) is the only cap on concurrency,
+  // and info.stb's per-token 412 cooldown handles burst control
+  // organically. Raise to 200-500 ms if you observe persistent 412
+  // throttling and want to spread calls more evenly.
+  infoStbWorkerIntervalMs: num(process.env.INFO_STB_WORKER_INTERVAL_MS, 0),
+  // After this many ms with no fresh info.stb polyline for a route,
+  // the cached polyline is treated as stale and the API falls back to
+  // alert-only state (geometry verdict reads as null). Default 30 min
+  // tolerates short upstream outages but degrades cleanly to GTFS-
+  // canonical behavior when info.stb is sustained-unavailable.
+  infoStbPolylineStaleAfterMs: num(process.env.INFO_STB_POLYLINE_STALE_AFTER_MS, 30 * 60_000),
+  // Geometry divergence threshold in metres. Two polylines are
+  // considered "deviated" when the mean of (for each info.stb point,
+  // distance to the nearest GTFS segment) exceeds this. Calibrated
+  // against known-deviated routes during testing; tune up if quiet
+  // routes get false-positive flagged, down if obvious reroutes get
+  // missed.
+  geometryDivergenceThresholdM: num(process.env.GEOMETRY_DIVERGENCE_THRESHOLD_M, 60),
+  // Which subset of routes the polyline comparator sweeps each cycle.
+  //
+  //   'all'             — every route with an info.stb mapping (default).
+  //   'alerts_present'  — only routes whose alert_deviation_state is
+  //                       'likely' or 'unknown' (some active alert; the
+  //                       'unlikely' / "running normally" routes skipped).
+  //   'likely_diverted' — only routes flagged 'likely' by the alert
+  //                       classifier (operator confirms rerouted/blocked).
+  //
+  // Narrowing the target reduces sustained per-IP load on info.stb at
+  // the cost of slower divergence detection for routes that DON'T
+  // currently have an alert. 'likely_diverted' is the tightest setting
+  // — it's also the riskiest because info.stb's polyline can shift
+  // before any alert posts.
+  polylineSweepTarget: parsePolylineSweepTarget(process.env.POLYLINE_SWEEP_TARGET),
+  // Master kill-switch for the alerts poller background loop. When
+  // false, the poller never starts — no notifications are mirrored
+  // from info.stb, the `alerts` table ages out within 90 s, and
+  // `routes.alert_deviation_state` freezes at its last-computed value.
+  // /api/alerts returns whatever survives the 90 s active window then
+  // empties. Useful when info.stb is throttling us hard and we want
+  // to stop poking it on every endpoint, not just the comparator.
+  // Default true.
+  alertsPollerEnabled: process.env.ALERTS_POLLER_ENABLED !== 'false',
+  // How often the alerts poller fetches info.stb's notifications feed.
+  // Each poll = one upstream request. The 90 s active window is set
+  // wider than this interval so a single transient failure doesn't
+  // flicker alerts out of the API. Default 60 s — raising it past 90 s
+  // means dropped alerts can briefly disappear and come back, so stay
+  // <= ~60 s if you want stable surface behaviour.
+  alertsPollIntervalMs: num(process.env.ALERTS_POLL_INTERVAL_MS, 60_000),
+  // Master kill-switch for the polyline-comparator background loop.
+  // When false (the new default), the comparator never starts — no
+  // proactive info.stb polyline fetches, no `is_deviated` updates,
+  // no fresh-polyline detection. /shape still works fine: the
+  // block-on-stale on-demand path in polylineSync refreshes polylines
+  // when a user actually requests them. The sweep was the single
+  // largest source of info.stb 412 throttling (it burns the per-token
+  // budget walking every route every cycle), so it's off by default;
+  // operators who want continuous geometry-deviation tracking can
+  // re-enable with `POLYLINE_SWEEP_ENABLED=true`.
+  polylineSweepEnabled: process.env.POLYLINE_SWEEP_ENABLED === 'true',
+  // Minimum interval (ms) between consecutive pair fetches inside a
+  // single comparator sweep. Comparator-only — INFO_STB_WORKER_INTERVAL_MS
+  // applies to all info.stb traffic; this one caps the sweep on top.
+  // Total sweep time falls out as pairs_swept * interval; with the
+  // default 5 s and 402 eligible pairs, a full sweep takes ~33 min.
+  // Smaller filters (POLYLINE_SWEEP_TARGET = alerts_present / likely_diverted)
+  // sweep fewer pairs and finish proportionally faster at the same
+  // interval. Set to 0 to disable comparator-side pacing entirely
+  // (relies on INFO_STB_WORKER_INTERVAL_MS / the worker pool to throttle).
+  polylineSweepIntervalMs: num(process.env.POLYLINE_SWEEP_INTERVAL_MS, 5_000),
+  log: {
+    level: process.env.LOG_LEVEL || 'info',
+  },
+};
+
+export type Config = typeof config;

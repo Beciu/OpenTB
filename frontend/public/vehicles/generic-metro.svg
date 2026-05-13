@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 220 60" preserveAspectRatio="xMidYMid meet">
+  <title>Metro (generic)</title>
+  <!-- two-car train -->
+  <rect x="6"   y="10" width="100" height="36" rx="6" fill="#9E5BC9" stroke="#1c2027" stroke-width="2"/>
+  <rect x="112" y="10" width="100" height="36" rx="6" fill="#9E5BC9" stroke="#1c2027" stroke-width="2"/>
+  <!-- coupler -->
+  <rect x="106" y="26" width="6" height="6" fill="#1c2027"/>
+  <!-- front cab window left car (faces right) -->
+  <rect x="14"  y="14" width="16" height="14" rx="2" fill="#1c2027"/>
+  <!-- side windows -->
+  <rect x="34"  y="16" width="12" height="10" rx="1" fill="#1c2027"/>
+  <rect x="50"  y="16" width="12" height="10" rx="1" fill="#1c2027"/>
+  <rect x="66"  y="16" width="12" height="10" rx="1" fill="#1c2027"/>
+  <rect x="82"  y="16" width="12" height="10" rx="1" fill="#1c2027"/>
+  <rect x="116" y="16" width="12" height="10" rx="1" fill="#1c2027"/>
+  <rect x="132" y="16" width="12" height="10" rx="1" fill="#1c2027"/>
+  <rect x="148" y="16" width="12" height="10" rx="1" fill="#1c2027"/>
+  <rect x="164" y="16" width="12" height="10" rx="1" fill="#1c2027"/>
+  <!-- right car cab window -->
+  <rect x="184" y="14" width="20" height="14" rx="2" fill="#1c2027"/>
+  <!-- doors -->
+  <rect x="42"  y="32" width="4" height="14" fill="#1c2027" opacity="0.55"/>
+  <rect x="74"  y="32" width="4" height="14" fill="#1c2027" opacity="0.55"/>
+  <rect x="124" y="32" width="4" height="14" fill="#1c2027" opacity="0.55"/>
+  <rect x="156" y="32" width="4" height="14" fill="#1c2027" opacity="0.55"/>
+  <!-- bogies -->
+  <rect x="20"  y="48" width="20" height="6" rx="2" fill="#1c2027"/>
+  <rect x="74"  y="48" width="20" height="6" rx="2" fill="#1c2027"/>
+  <rect x="124" y="48" width="20" height="6" rx="2" fill="#1c2027"/>
+  <rect x="180" y="48" width="20" height="6" rx="2" fill="#1c2027"/>
+</svg>

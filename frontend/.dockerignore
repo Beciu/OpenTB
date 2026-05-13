@@ -1,0 +1,14 @@
+node_modules
+dist
+.vite
+npm-debug.log
+.env
+.env.*
+!.env.example
+.git
+.gitignore
+.dockerignore
+Dockerfile
+docker-compose.yml
+.DS_Store
+*.log

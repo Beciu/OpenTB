@@ -1,0 +1,229 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { dirname, join } from 'node:path';
+import { serve } from '@hono/node-server';
+import { Hono } from 'hono';
+import { cors } from 'hono/cors';
+import { bodyLimit } from 'hono/body-limit';
+import { sql } from 'drizzle-orm';
+import { config } from './config.js';
+import { log } from './log.js';
+import { db } from './db/client.js';
+import { runMigrations } from './db/migrate.js';
+import { rateLimit } from './middleware/rateLimit.js';
+import { ensureGtfs, startGtfsSync } from './services/gtfs.js';
+import { seedAll } from './services/seeds.js';
+import { warmStbAuth } from './services/stbAuth.js';
+import { startAlertsSync } from './services/alertsSync.js';
+import { syncRoutesToInfoStb } from './services/routesMapping.js';
+import { startPolylineSync } from './services/polylineSync.js';
+import * as upstreamHealth from './services/upstreamHealth.js';
+import { stopsRouter } from './routes/stops.js';
+import { routesRouter } from './routes/routes.js';
+import { acReportsRouter } from './routes/acReports.js';
+import { alertsRouter } from './routes/alerts.js';
+
+// Boot stage gates the API. Until we're `ready`, /api/* returns 503 and
+// /health reports the current stage so external probes can distinguish
+// "still warming up" from "broken." Stages progress strictly forward.
+type BootStage = 'starting' | 'migrating' | 'seeding' | 'loading_gtfs' | 'ready';
+let bootStage: BootStage = 'starting';
+const setStage = (s: BootStage) => {
+  bootStage = s;
+  log.info('boot stage', { stage: s });
+};
+
+const app = new Hono();
+
+// CORS: NaTB is meant to be self-hostable and openly callable. The default
+// is `*` (any origin), but operators can lock the API to a specific frontend
+// origin via CORS_ORIGIN.
+app.use(
+  '*',
+  cors({
+    origin: config.corsOrigin,
+    allowMethods: ['GET', 'POST', 'DELETE', 'OPTIONS'],
+    allowHeaders: ['Content-Type'],
+    maxAge: 600,
+  }),
+);
+
+// Healthcheck — open, no rate limit (Docker probes hit it constantly).
+// Verifies the DB round-trip too: a Postgres outage would otherwise leave
+// /health green while every API call 500s, which makes ops debugging slow.
+// Also surfaces the boot stage so probes can tell "starting up" apart from
+// "broken" — returns 503 with stage info until we're fully ready.
+app.get('/health', async (c) => {
+  try {
+    await db.execute(sql`SELECT 1`);
+    if (bootStage !== 'ready') {
+      return c.json({ status: 'starting', stage: bootStage }, 503);
+    }
+    return c.json({ status: 'ok' });
+  } catch (err) {
+    log.error('healthcheck DB probe failed', { err: String(err) });
+    return c.json({ status: 'degraded', error: 'DB_UNAVAILABLE' }, 503);
+  }
+});
+
+// Gate /api/* during boot. The DB needs to exist, migrations applied,
+// GTFS loaded. The polyline comparator is NOT a gate — it runs in the
+// background after `ready` and routes serve GTFS shapes until the
+// comparator has seen a fresh info.stb polyline for them.
+app.use('/api/*', async (c, next) => {
+  if (bootStage !== 'ready') {
+    return c.json({ error: 'STARTING', stage: bootStage }, 503);
+  }
+  await next();
+});
+
+// Rate limit every public API route. Defends against accidental loops and
+// trivial abuse; tune via RATE_LIMIT_* env vars.
+app.use('/api/*', rateLimit);
+
+// Cap request bodies on mutating endpoints. The only payload we accept is
+// `{vehicleNumber: "1234", status: "broken"}`, so 4 KiB is generous.
+app.use(
+  '/api/v1/ac-reports*',
+  bodyLimit({
+    maxSize: 4 * 1024,
+    onError: (c) => c.json({ error: 'PAYLOAD_TOO_LARGE' }, 413),
+  }),
+);
+
+// Mount every public router under /api/v1. The version prefix gives us
+// room to ship breaking changes later without breaking existing API
+// consumers — they'd opt into /api/v2 explicitly.
+app.route('/api/v1', stopsRouter);
+app.route('/api/v1', routesRouter);
+app.route('/api/v1', acReportsRouter);
+app.route('/api/v1', alertsRouter);
+
+// Per-upstream health snapshot. Useful for ops + the frontend debug
+// overlay. Lightweight: in-memory state, no upstream calls.
+app.get('/api/v1/_status', (c) => {
+  const ups = upstreamHealth.snapshotAll();
+  const allHealthy = Object.values(ups).every((u) => u.healthy);
+  return c.json({
+    ok: allHealthy,
+    upstreams: ups,
+  });
+});
+
+// API documentation: a static OpenAPI YAML + a minimal HTML page that
+// loads Swagger UI from a CDN. The spec is read once at startup; serving
+// it costs an in-memory string copy per request. The docs sit behind
+// the boot gate intentionally — surfacing "STARTING" through Swagger
+// is harmless, and avoids special-casing the gate middleware.
+const __dirname = dirname(fileURLToPath(import.meta.url));
+// In dev the file lives at backend/openapi.yaml; the compiled bundle is
+// at backend/dist/index.js so we have to climb one directory to find
+// the spec. Try the bundled location first, fall back to the source tree.
+function loadOpenApiSpec(): string {
+  const candidates = [
+    join(__dirname, '..', 'openapi.yaml'),
+    join(__dirname, 'openapi.yaml'),
+  ];
+  for (const p of candidates) {
+    try {
+      return readFileSync(p, 'utf8');
+    } catch { /* try next */ }
+  }
+  log.warn('openapi.yaml not found, /api/docs will 404');
+  return '';
+}
+const OPENAPI_YAML = loadOpenApiSpec();
+const SWAGGER_HTML = `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>NaTB API</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/swagger-ui-dist@5/swagger-ui.css" />
+  <style>body { margin: 0; }</style>
+</head>
+<body>
+  <div id="ui"></div>
+  <script src="https://cdn.jsdelivr.net/npm/swagger-ui-dist@5/swagger-ui-bundle.js"></script>
+  <script>
+    window.ui = SwaggerUIBundle({
+      url: '/api/docs/openapi.yaml',
+      dom_id: '#ui',
+      deepLinking: true,
+      presets: [SwaggerUIBundle.presets.apis],
+    });
+  </script>
+</body>
+</html>`;
+app.get('/api/docs', (c) => c.html(SWAGGER_HTML));
+app.get('/api/docs/openapi.yaml', (c) => {
+  if (!OPENAPI_YAML) return c.json({ error: 'SPEC_UNAVAILABLE' }, 500);
+  return c.body(OPENAPI_YAML, 200, { 'Content-Type': 'application/yaml; charset=utf-8' });
+});
+
+app.notFound((c) => c.json({ error: 'NOT_FOUND' }, 404));
+app.onError((err, c) => {
+  log.error('unhandled error', { err: String(err), stack: err instanceof Error ? err.stack : undefined });
+  return c.json({ error: 'SERVER_ERROR' }, 500);
+});
+
+async function bootstrap() {
+  // Start the HTTP server immediately so /health is reachable. /api/*
+  // stays gated until we transition bootStage to 'ready'.
+  serve(
+    {
+      fetch: app.fetch,
+      port: config.port,
+      hostname: '0.0.0.0',
+    },
+    (info) => {
+      log.info('NaTB backend listening', { port: info.port, cors: config.corsOrigin });
+    },
+  );
+
+  // Apply DB migrations BEFORE anything else queries the DB. We hard-fail
+  // if migrations don't apply: a misconfigured DB is unrecoverable from
+  // here and silently running on a stale schema is worse than crashing.
+  setStage('migrating');
+  await runMigrations();
+
+  // Reconcile fleet/model tables from the static CSVs (tramvaie.csv,
+  // parc.csv, modele.csv). Hash-gated, so each is a cheap no-op when the
+  // file hasn't changed since the last successful seed.
+  setStage('seeding');
+  await seedAll();
+
+  // STB auth refresh + GTFS load run before we open /api/*. The frontend
+  // expects routes to be present and the alerts classifier needs auth.
+  warmStbAuth();
+  setStage('loading_gtfs');
+  await ensureGtfs().then(() => syncRoutesToInfoStb()).catch((err) => {
+    log.error('GTFS load + routes mapping failed (server will keep running)', { err: String(err) });
+  });
+
+  // Open the API. The polyline comparator runs in the background after
+  // this — routes serve GTFS shapes until the comparator persists a
+  // fresh info.stb polyline for them.
+  setStage('ready');
+
+  // Background tasks. After every scheduled GTFS refresh, re-sync the
+  // routes-to-info.stb mapping in case upstream published or renamed a
+  // line. (Metro/rail are GTFS-only by policy and aren't touched by
+  // this sync; their stop / shape / arrival data comes straight from
+  // GTFS so no separate warm step is needed.)
+  startGtfsSync(async () => {
+    await syncRoutesToInfoStb();
+  });
+  // Begin polling STB notifications. The poller upserts every 60 s; the
+  // /api/alerts handler reads from the DB filtered by `last_seen_at`, so
+  // dropped alerts disappear within ~90 s without coordinating reads.
+  startAlertsSync();
+  // Geometry sync loop. Runs forever in the background, hash-gating
+  // per-polyline geometry recomputes; see polylineSync.ts.
+  startPolylineSync();
+}
+
+bootstrap().catch((err) => {
+  log.error('fatal bootstrap error', { err: String(err) });
+  process.exit(1);
+});

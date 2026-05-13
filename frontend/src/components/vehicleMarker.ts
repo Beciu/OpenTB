@@ -1,0 +1,53 @@
+// Shared Leaflet-marker helpers for rendering live vehicles. Same
+// presentation across pages — the route detail page builds full
+// L.marker objects with selection state and tooltips, while the
+// catalog map's approaching-vehicles overlay uses these to render
+// "vehicles heading to the selected stop" with identical visuals.
+//
+// Per-marker DOM (L.divIcon, not L.canvas) so each marker only
+// captures clicks on its own bounding box — clicks on empty space
+// pass through to layers below (e.g. the stop cluster).
+
+import { classImage, markerSize, modelImage } from './vehicleImages';
+import type { VehicleClass } from '../types';
+
+// HTML for a single vehicle's Leaflet divIcon. Prefers the
+// model-specific photo, falls back to a per-class generic SVG, then
+// to an inline silhouette if neither image is reachable. `selected`
+// adds a gold drop-shadow + uses the size multiplier from
+// `markerSize`. `direction === 1` (retour) flips the image
+// horizontally so it always faces along travel direction.
+export function vehicleIconHtml(
+  model: string,
+  cls: VehicleClass,
+  selected: boolean,
+  direction: 0 | 1,
+): string {
+  const url = modelImage(model) ?? classImage(cls);
+  const { w: W, h: H } = markerSize(model, cls, selected);
+  const flip = direction === 1 ? 'transform: scaleX(-1);' : '';
+
+  if (url) {
+    const filter = selected
+      ? 'filter: drop-shadow(0 0 5px rgba(244,180,58,0.95)) drop-shadow(0 1px 2px rgba(0,0,0,0.6));'
+      : 'filter: drop-shadow(0 1px 2px rgba(0,0,0,0.55));';
+    return `
+      <img src="${url}" alt="" draggable="false"
+           style="width:${W}px;height:${H}px;object-fit:contain;display:block;${filter}${flip}"/>
+    `;
+  }
+
+  const fill = selected ? '#F4B43A' : '#E66D4D';
+  const ink = '#1c2027';
+  return `
+    <svg width="${W}" height="${H}" viewBox="0 0 32 22" xmlns="http://www.w3.org/2000/svg"
+         style="filter: drop-shadow(0 1px 2px rgba(0,0,0,0.55));${flip}">
+      <rect x="1.5" y="3" width="29" height="14" rx="3" fill="${fill}" stroke="${ink}" stroke-width="1.5"/>
+      <rect x="4"  y="6" width="6" height="4" rx="0.6" fill="${ink}"/>
+      <rect x="13" y="6" width="6" height="4" rx="0.6" fill="${ink}"/>
+      <rect x="22" y="6" width="6" height="4" rx="0.6" fill="${ink}"/>
+      <circle cx="8"  cy="18" r="2" fill="${ink}"/>
+      <circle cx="24" cy="18" r="2" fill="${ink}"/>
+    </svg>
+  `;
+}
