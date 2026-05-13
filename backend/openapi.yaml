@@ -682,10 +682,20 @@ components:
       properties:
         arriving_time:
           type: integer
-          description: Seconds from now (signed).
+          nullable: true
+          description: |
+            Seconds from now. Null when there's no upstream-provided ETA
+            for this entry — true for every live vehicle past the closest
+            one, since info.stb returns one arriving_time per line, not
+            per vehicle. The closest vehicle (first live entry) carries
+            the upstream's per-line ETA; schedule entries are also
+            non-null.
         arriving_unix:
           type: integer
-          description: Absolute UNIX seconds.
+          nullable: true
+          description: |
+            Absolute UNIX seconds. Null in the same cases as
+            `arriving_time`.
         is_live:
           type: boolean
         fleet: { type: string }

@@ -95,10 +95,12 @@ export type Route = {
 /* ---------- Stop arrivals ---------- */
 
 export type UpcomingEntry = {
-  // Seconds until arrival.
-  arriving_time: number;
-  // True ⇔ ETA from live AVL. False ⇔ from schedule (info.stb.ro fallback
-  // OR our own GTFS computation).
+  // Seconds until arrival. Null when there's no upstream-provided ETA
+  // for this entry — happens for every live vehicle past the closest
+  // one, since info.stb gives one arriving_time per line, not per
+  // vehicle. We do not fabricate ETAs.
+  arriving_time: number | null;
+  // True ⇔ entry came from live AVL data. False ⇔ from schedule.
   is_live: boolean;
   // Live entries carry per-vehicle metadata; schedule entries don't.
   fleet?: string;

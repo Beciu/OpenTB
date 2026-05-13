@@ -600,17 +600,21 @@ stopsRouter.get('/stops/:stopId/arrivals', async (c) => {
         }
       }
 
-      // Merge: live first (already sorted by ETA inside
-      // computeUpcomingForLine), schedule after, dropping schedule
-      // entries within DUP_WINDOW of the last live ETA (same physical
-      // run, two sources). Mirrors phase 1's behaviour.
+      // Merge: live first, schedule after, dropping schedule entries
+      // within DUP_WINDOW of the latest live ETA (same physical run,
+      // two sources). Only the lead live entry has a non-null
+      // arriving_time — the rest are time-less and don't gate.
       const DUP_WINDOW = 30;
-      const lastLiveAt = istbLiveEntries.length > 0
-        ? istbLiveEntries[istbLiveEntries.length - 1].arriving_time + DUP_WINDOW
-        : 0;
+      let latestLiveEta = -Infinity;
+      for (const e of istbLiveEntries) {
+        if (e.arriving_time != null && e.arriving_time > latestLiveEta) {
+          latestLiveEta = e.arriving_time;
+        }
+      }
+      const lastLiveAt = Number.isFinite(latestLiveEta) ? latestLiveEta + DUP_WINDOW : 0;
       vehiclesUpcoming = [
         ...istbLiveEntries,
-        ...istbScheduleEntries.filter((s) => s.arriving_time > lastLiveAt),
+        ...istbScheduleEntries.filter((s) => s.arriving_time != null && s.arriving_time > lastLiveAt),
       ];
     } else {
       // Mode-B: schedule from GTFS + mo-bi live overlay.
@@ -627,7 +631,9 @@ stopsRouter.get('/stops/:stopId/arrivals', async (c) => {
           const DUP_WINDOW = 60;
           vehiclesUpcoming = [
             { arriving_time: liveEta, arriving_unix: liveAbs, is_live: true },
-            ...vehiclesUpcoming.filter((u) => Math.abs(u.arriving_time - liveEta) > DUP_WINDOW),
+            ...vehiclesUpcoming.filter(
+              (u) => u.arriving_time == null || Math.abs(u.arriving_time - liveEta) > DUP_WINDOW,
+            ),
           ];
         }
       }

@@ -24,30 +24,21 @@ import {
   classifyInfoStbType,
 } from './dataPolicy.js';
 import { getOnBoard, type MobiDatasetEntry } from './mobi.js';
+import * as leadTracker from './leadTracker.js';
 import { log } from '../log.js';
 
 export const MAX_PER_LINE = 12;
 
-// Class-typical urban speed in m/s. These are coarse — the goal is to
-// rank vehicles by ETA and produce minute-precision numbers, not give
-// second-perfect predictions. Bucharest urban traffic averages 18-22
-// km/h for surface modes; metros are excluded (no live).
-const CLASS_SPEED_MPS: Record<VehicleClass, number> = {
-  tram:       5.0,  // ~18 km/h
-  trolleybus: 5.0,
-  bus:        6.0,  // ~22 km/h
-  metro:      0,    // unused — metros are timetable-only
-  rail:       0,
-  unknown:    5.0,
-};
-
 export type UpcomingEntry = {
-  // Seconds from now. Useful for "next vehicle" UI; for live entries
-  // this is a prediction that evolves between polls.
-  arriving_time: number;
-  // Absolute unix seconds. Authoritative for arithmetic. For live
-  // entries: now + arriving_time at the moment of the response.
-  arriving_unix: number;
+  // Seconds from now, sourced from info.stb (or mo-bi for mode-B).
+  // Null when there's no upstream-provided ETA for this entry — for
+  // example, every live vehicle past the closest one, since info.stb
+  // gives one arriving_time per line, not per vehicle. We do not
+  // fabricate ETAs from distance/speed.
+  arriving_time: number | null;
+  // Absolute unix seconds. Authoritative for arithmetic. Mirrors
+  // `arriving_time` — null when the latter is null.
+  arriving_unix: number | null;
   is_live: boolean;
   fleet?: string;
   model?: string;
@@ -170,20 +161,38 @@ export async function computeUpcomingForLine(
         }
         ranked.sort((a, b) => a.distance - b.distance);
 
-        const speed = CLASS_SPEED_MPS[ctx.cls] || 5;
-        for (let i = 0; i < ranked.length; i++) {
-          const { v, distance } = ranked[i];
+        // Self-healing staple: ask the lead tracker whether the bus we
+        // labelled "next-up" on the previous poll has departed. If so,
+        // exclude that fleet from this poll's candidates BEFORE ranking
+        // picks the new lead — otherwise we'd keep stapling info.stb's
+        // freshly-rebased arriving_time (which now refers to the bus
+        // BEHIND the one that left) onto the bus that just departed.
+        // Detector is fail-safe: any internal error returns null and
+        // we fall back to the unmodified ranking.
+        const drop = leadTracker.shouldDropPreviousLead(
+          ctx.infoStbId,
+          stopId,
+          ctx.direction as 0 | 1,
+          ctx.upstreamLiveEta,
+        );
+        const filtered = drop ? ranked.filter((r) => r.v.fleet !== drop) : ranked;
+
+        for (let i = 0; i < filtered.length; i++) {
+          const { v } = filtered[i];
           const fleetNum = parseInt(v.fleet, 10);
           const info = await lookupVehicle(Number.isFinite(fleetNum) ? fleetNum : null);
           const ac = await resolveAc(Number.isFinite(fleetNum) ? fleetNum : null, info);
           const ds = options.datasetByThId?.get(v.fleet);
-          const eta =
-            i === 0 && ctx.upstreamLiveEta != null
-              ? ctx.upstreamLiveEta
-              : Math.round(distance / speed);
+          // Only the lead carries an ETA — and only when info.stb
+          // actually gave us one. Everyone else has no time; we
+          // refuse to fabricate from distance / speed because any
+          // such number is uncorrelated with the real bus motion
+          // we can't observe between polls.
+          const arriving_time = i === 0 ? ctx.upstreamLiveEta : null;
+          const arriving_unix = arriving_time != null ? nowUnix + arriving_time : null;
           upcoming.push({
-            arriving_time: eta,
-            arriving_unix: nowUnix + eta,
+            arriving_time,
+            arriving_unix,
             is_live: true,
             fleet: v.fleet,
             model: info.model,
@@ -193,6 +202,17 @@ export async function computeUpcomingForLine(
             ...(options.wantsPositions ? { lat: v.lat, lon: v.lon } : {}),
           });
         }
+
+        // Record what we just stapled (or that no vehicle was
+        // available) so the next poll can detect a departure.
+        const newLeadFleet = filtered.length > 0 ? filtered[0].v.fleet : null;
+        leadTracker.update(
+          ctx.infoStbId,
+          stopId,
+          ctx.direction as 0 | 1,
+          ctx.upstreamLiveEta,
+          newLeadFleet,
+        );
       }
     }
   }
@@ -214,12 +234,17 @@ export async function computeUpcomingForLine(
   // day to day, and the degraded signal is available to callers that
   // care.
   if (options.wantsSchedule && route) {
-    // Pad past the latest live entry by 30s so a slightly-late live ETA
+    // Pad past the latest live ETA by 30s so a slightly-late live entry
     // doesn't collide with a scheduled one for the same physical run.
-    const minArriveAfter =
-      upcoming.length > 0
-        ? upcoming[upcoming.length - 1].arriving_time + 30
-        : 0;
+    // Only the lead live entry has a non-null arriving_time; the rest
+    // (vehicles behind the lead) are time-less and don't gate anything.
+    let latestLiveEta = -Infinity;
+    for (const u of upcoming) {
+      if (u.is_live && u.arriving_time != null && u.arriving_time > latestLiveEta) {
+        latestLiveEta = u.arriving_time;
+      }
+    }
+    const minArriveAfter = Number.isFinite(latestLiveEta) ? latestLiveEta + 30 : 0;
     const windowStart = windowed ? options.fromUnix : nowUnix;
     const windowEnd = windowed
       ? options.toUnix
