@@ -13,11 +13,10 @@ import { db } from '../db/client.js';
 import { routes as routesTable, routePolyline as routePolylineTable } from '../db/schema.js';
 import {
   fetchVehicles,
-  fetchLineDirectionStops,
   type LineDirectionStop,
   type Vehicle as StbVehicle,
 } from '../services/stbInfo.js';
-import { getOrFetchPolyline } from '../services/polylineSync.js';
+import { getOrFetchPolyline, getOrFetchStops } from '../services/polylineSync.js';
 import * as upstreamHealth from '../services/upstreamHealth.js';
 import {
   fetchDataset,
@@ -306,23 +305,19 @@ async function gtfsStopsFor(
   return { tour, retour };
 }
 
-// Fetches info.stb's per-direction stops. Surface only — metro and
-// rail use GTFS for stops by policy and never reach this code path
-// (the handler dispatches them through `gtfsStopsFor` directly).
-// info.stb's stop ids for surface routes match GTFS numerics natively
-// so no transform is needed.
+// Fetches info.stb's per-direction stops via the DB-backed cache.
+// Mirrors getOrFetchPolyline: serves the cached pair when fresh, runs
+// a single-flight refresh otherwise, serves stale on upstream failure.
+// Surface only — metro/rail dispatch through gtfsStopsFor directly.
 async function infoStbStopsFor(
+  routeId: string,
   lineId: number,
   dirIdx: 0 | 1 | null,
 ): Promise<LineDirectionStop[] | { tour: LineDirectionStop[]; retour: LineDirectionStop[] }> {
-  if (dirIdx === 0 || dirIdx === 1) {
-    return fetchLineDirectionStops(lineId, dirIdx);
-  }
-  const [tour, retour] = await Promise.all([
-    fetchLineDirectionStops(lineId, 0).catch(() => [] as LineDirectionStop[]),
-    fetchLineDirectionStops(lineId, 1).catch(() => [] as LineDirectionStop[]),
-  ]);
-  return { tour, retour };
+  const pair = await getOrFetchStops(routeId, lineId);
+  if (dirIdx === 0) return pair.tour;
+  if (dirIdx === 1) return pair.retour;
+  return { tour: pair.tour, retour: pair.retour };
 }
 
 // Wrap the stops payload (either a flat list for ?dir=N or a
@@ -358,7 +353,7 @@ routesRouter.get('/routes/:routeId/stops', async (c) => {
   // Mode-A → info.stb stops. Falls through stbInfo's 24h in-memory cache;
   // on outage with a cold cache, returns empty. No GTFS fallback.
   try {
-    const stb = await infoStbStopsFor(lineId, dirIdx);
+    const stb = await infoStbStopsFor(routeId, lineId, dirIdx);
     return c.json(wrapStops(stb, 'info_stb'));
   } catch (err) {
     log.warn('info.stb stops fetch failed', { routeId, err: String(err) });
@@ -607,20 +602,16 @@ routesRouter.get('/routes/:routeId/full', async (c) => {
   }
 
   // Mode-A → info.stb shape (block-on-stale) + info.stb stops
-  // (24h in-memory cache). On outage both surface their respective
-  // degraded/empty results; no GTFS substitution.
-  //
-  // The stops fetch is health-gated to fail fast when info.stb is
-  // sick AND the in-memory cache is cold — otherwise the call burns
-  // a ~15 s timeout before resolving to empty. Skipping returns the
-  // same empty payload immediately.
+  // Stops now come through the DB-backed cache, so a cold-cache call
+  // when info.stb is unhealthy returns the stale-on-disk pair (if any)
+  // rather than hanging on a 15 s timeout. The pre-call health gate
+  // is no longer necessary — getOrFetchStops handles the degraded
+  // path internally.
   const stopsPromise: Promise<{ tour: LineDirectionStop[]; retour: LineDirectionStop[] } | LineDirectionStop[]> =
-    upstreamHealth.isHealthy('info_stb')
-      ? infoStbStopsFor(lineId, null).catch((err) => {
-          log.warn('info.stb stops fetch failed', { routeId, err: String(err) });
-          return { tour: [] as LineDirectionStop[], retour: [] as LineDirectionStop[] };
-        })
-      : Promise.resolve({ tour: [] as LineDirectionStop[], retour: [] as LineDirectionStop[] });
+    infoStbStopsFor(routeId, lineId, null).catch((err) => {
+      log.warn('info.stb stops fetch failed', { routeId, err: String(err) });
+      return { tour: [] as LineDirectionStop[], retour: [] as LineDirectionStop[] };
+    });
   const [shape, stops, vehicles] = await Promise.all([
     getOrFetchPolyline(routeId, lineId),
     stopsPromise,

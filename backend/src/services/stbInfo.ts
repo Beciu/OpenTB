@@ -703,6 +703,15 @@ export async function refetchLineDirectionShape(
   return (await fetchLineDirectionUncached(lineId, direction)).shape;
 }
 
+// Same idea, but returns the full payload (shape + stops). Used by the
+// sync layer to persist both DB tables off one upstream call.
+export async function refetchLineDirection(
+  lineId: number,
+  direction: 0 | 1,
+): Promise<LineDirectionPayload> {
+  return fetchLineDirectionUncached(lineId, direction);
+}
+
 export async function fetchLineDirectionStops(
   lineId: number,
   direction: 0 | 1,

@@ -144,7 +144,9 @@ All knobs live in `.env`. The most commonly tuned variables:
 | `RATE_LIMIT_MAX` | `1800` | Requests per window per IP. |
 | `INFO_STB_WORKERS` | `1` | Concurrent in-flight calls to info.stb. |
 | `ALERTS_POLLER_ENABLED` | `true` | Background notifications mirror. |
-| `POLYLINE_SWEEP_ENABLED` | `false` | Background geometry-deviation sweep. |
+| `POLYLINE_SWEEP_ENABLED` | `false` | Background sweep refreshing polylines, stops, and the `is_deviated` flag. |
+| `INFO_STB_POLYLINE_STALE_AFTER_MS` | `1800000` | On-demand polyline refresh threshold (used by `/shape`). |
+| `INFO_STB_STOPS_STALE_AFTER_MS` | `1800000` | On-demand stops refresh threshold (used by `/routes/{id}/stops`). |
 | `LOG_LEVEL` | `info` | `debug` / `info` / `warn` / `error`. |
 
 The full set, with explanations, is documented in `.env.example`. Backend-

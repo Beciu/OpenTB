@@ -41,8 +41,8 @@
 import crypto from 'node:crypto';
 import { eq, sql } from 'drizzle-orm';
 import { db } from '../db/client.js';
-import { routes, routePolyline } from '../db/schema.js';
-import { refetchLineDirectionShape } from './stbInfo.js';
+import { routes, routePolyline, routeStops } from '../db/schema.js';
+import { refetchLineDirection, type LineDirectionStop } from './stbInfo.js';
 import { getDirectionShapesForRoute, getShape } from './gtfs.js';
 import { config } from '../config.js';
 import { log } from '../log.js';
@@ -164,16 +164,25 @@ async function fetchAndPersistOneDirection(
   lineId: number,
   direction: 0 | 1,
 ): Promise<{ polyline: LatLon[]; changed: boolean }> {
-  let fresh: LatLon[];
+  let payload: { shape: LatLon[]; stops: LineDirectionStop[] };
   try {
-    fresh = await refetchLineDirectionShape(lineId, direction);
+    payload = await refetchLineDirection(lineId, direction);
   } catch (err) {
-    log.warn('polyline fetch failed', { routeId, direction, err: String(err) });
+    log.warn('line direction fetch failed', { routeId, direction, err: String(err) });
     return { polyline: [], changed: false };
   }
+  const fresh = payload.shape;
   if (fresh.length === 0) {
     return { polyline: [], changed: false };
   }
+
+  // Persist stops as a side-effect of the same upstream call. Done
+  // before the polyline write so a polyline-write failure doesn't
+  // leave stops stale; logged-and-swallowed because the polyline
+  // path is what the caller cares about here.
+  await persistStops(routeId, direction, payload.stops).catch((err) =>
+    log.warn('stops persist failed', { routeId, direction, err: String(err) }),
+  );
 
   const newHash = hashPolyline(fresh);
   const existing = await db
@@ -212,6 +221,56 @@ async function fetchAndPersistOneDirection(
       },
     });
   return { polyline: fresh, changed: true };
+}
+
+// Same write semantics as the polyline: hash-compare so unchanged
+// stops only bump fetched_at, full rewrite when they actually shift.
+async function persistStops(
+  routeId: string,
+  direction: 0 | 1,
+  stops: LineDirectionStop[],
+): Promise<void> {
+  if (stops.length === 0) return;
+  const newHash = hashStops(stops);
+  const existing = await db
+    .select({ stopsHash: routeStops.stopsHash })
+    .from(routeStops)
+    .where(sql`${routeStops.routeId} = ${routeId} AND ${routeStops.direction} = ${direction}`)
+    .limit(1);
+
+  if (existing[0]?.stopsHash === newHash) {
+    await db
+      .update(routeStops)
+      .set({ fetchedAt: new Date() })
+      .where(sql`${routeStops.routeId} = ${routeId} AND ${routeStops.direction} = ${direction}`);
+    return;
+  }
+
+  await db
+    .insert(routeStops)
+    .values({
+      routeId,
+      direction,
+      stops,
+      stopsHash: newHash,
+      fetchedAt: new Date(),
+    })
+    .onConflictDoUpdate({
+      target: [routeStops.routeId, routeStops.direction],
+      set: {
+        stops: sql`EXCLUDED.stops`,
+        stopsHash: sql`EXCLUDED.stops_hash`,
+        fetchedAt: sql`EXCLUDED.fetched_at`,
+      },
+    });
+}
+
+function hashStops(stops: LineDirectionStop[]): string {
+  // Encode only the id ordering — name/lat/lon shift cosmetically over
+  // time and would force pointless writes. The sequence of stop_ids is
+  // what actually changes when info.stb updates a deviation.
+  const flat = stops.map((s) => s.stop_id).join(',');
+  return crypto.createHash('sha256').update(flat).digest('hex');
 }
 
 // Sweep-loop helper: returns whether the polyline changed (so the loop
@@ -430,6 +489,89 @@ export async function getOrFetchPolyline(
     return { tour: sfResult.result.tour, retour: sfResult.result.retour, degraded: false };
   }
   // Skipped (cooldown) or threw. Serve cache if any, else empty.
+  if (cached) {
+    return { tour: cached.tour, retour: cached.retour, degraded: true };
+  }
+  return { tour: [], retour: [], degraded: true };
+}
+
+/* ----------------------------- stops read path ---------------------------- */
+//
+// Same DB-first / block-on-stale / single-flight shape as the polyline
+// path above. Shares the polyline's refresh function — one upstream
+// call populates both tables — so a stops-driven refresh also keeps
+// the polyline fresh as a side effect.
+
+export type StopsPair = {
+  tour: LineDirectionStop[];
+  retour: LineDirectionStop[];
+  degraded: boolean;
+};
+
+const sfStops = makeSingleFlight<{ tour: LineDirectionStop[]; retour: LineDirectionStop[] }>({
+  failureBackoffMs: 60_000,
+});
+
+async function readCachedStopsPair(routeId: string): Promise<{
+  tour: LineDirectionStop[];
+  retour: LineDirectionStop[];
+  fetchedAt: Date;
+} | null> {
+  const rows = await db
+    .select({
+      direction: routeStops.direction,
+      stops: routeStops.stops,
+      fetchedAt: routeStops.fetchedAt,
+    })
+    .from(routeStops)
+    .where(eq(routeStops.routeId, routeId));
+  if (rows.length === 0) return null;
+  let tour: LineDirectionStop[] = [];
+  let retour: LineDirectionStop[] = [];
+  let oldest = Infinity;
+  for (const r of rows) {
+    const list = (r.stops as LineDirectionStop[]) ?? [];
+    if (r.direction === 0) tour = list;
+    else if (r.direction === 1) retour = list;
+    const t = new Date(r.fetchedAt).getTime();
+    if (t < oldest) oldest = t;
+  }
+  return { tour, retour, fetchedAt: new Date(oldest) };
+}
+
+export async function getOrFetchStops(
+  routeId: string,
+  lineId: number,
+): Promise<StopsPair> {
+  const cutoff = Date.now() - config.infoStbStopsStaleAfterMs;
+  const cached = await readCachedStopsPair(routeId);
+  if (cached && cached.fetchedAt.getTime() >= cutoff) {
+    return { tour: cached.tour, retour: cached.retour, degraded: false };
+  }
+
+  const key = `stops:${routeId}`;
+  const sfResult = await sfStops.run(key, async () => {
+    upstreamHealth.assertHealthy('info_stb');
+    // fetchAndPersistOneDirection already writes both tables, so this
+    // refresh path doubles as the polyline refresh — no separate
+    // upstream call.
+    await Promise.all([
+      fetchAndPersistOneDirection(routeId, lineId, 0),
+      fetchAndPersistOneDirection(routeId, lineId, 1),
+    ]);
+    const fresh = await readCachedStopsPair(routeId);
+    if (!fresh || (fresh.tour.length === 0 && fresh.retour.length === 0)) {
+      throw new Error('all directions failed to fetch stops');
+    }
+    return { tour: fresh.tour, retour: fresh.retour };
+  }).catch((err) => {
+    log.warn('stops refresh failed', { routeId, lineId, err: String(err) });
+    return null;
+  });
+
+  if (sfResult && sfResult.skipped === false) {
+    return { tour: sfResult.result.tour, retour: sfResult.result.retour, degraded: false };
+  }
   if (cached) {
     return { tour: cached.tour, retour: cached.retour, degraded: true };
   }

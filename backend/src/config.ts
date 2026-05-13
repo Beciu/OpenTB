@@ -134,6 +134,10 @@ export const config = {
   // tolerates short upstream outages but degrades cleanly to GTFS-
   // canonical behavior when info.stb is sustained-unavailable.
   infoStbPolylineStaleAfterMs: num(process.env.INFO_STB_POLYLINE_STALE_AFTER_MS, 30 * 60_000),
+  // Same idea for the per-direction stop list. Stops share an upstream
+  // call with polylines so the comparator refreshes both together; this
+  // gates the on-demand block-on-stale read path.
+  infoStbStopsStaleAfterMs: num(process.env.INFO_STB_STOPS_STALE_AFTER_MS, 30 * 60_000),
   // Geometry divergence threshold in metres. Two polylines are
   // considered "deviated" when the mean of (for each info.stb point,
   // distance to the nearest GTFS segment) exceeds this. Calibrated

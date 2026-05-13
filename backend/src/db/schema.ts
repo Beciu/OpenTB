@@ -102,6 +102,23 @@ export const routePolyline = pgTable(
   (t) => [primaryKey({ columns: [t.routeId, t.direction] })],
 );
 
+// Cached info.stb per-direction ordered stop lists. Shares an upstream
+// call with routePolyline (`/lines/{lineId}/direction/{dir}` returns
+// both), so the polyline comparator persists this in the same pass.
+// Hash lets the writer skip no-op updates and lets future logic detect
+// stop-list changes for deviation handling.
+export const routeStops = pgTable(
+  'route_stops',
+  {
+    routeId: text('route_id').notNull().references(() => routes.routeId, { onDelete: 'cascade' }),
+    direction: smallint('direction').notNull(),
+    stops: jsonb('stops').notNull(),
+    stopsHash: text('stops_hash').notNull(),
+    fetchedAt: timestamp('fetched_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.routeId, t.direction] })],
+);
+
 // Per-(line, stop, direction) hour-grid timetable cached from info.stb's
 // /lines/stop?stop_id=&selected_line_id=&direction= endpoint. info.stb's
 // response is implicitly "today's operational schedule" — we anchor
