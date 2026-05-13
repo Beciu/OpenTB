@@ -600,10 +600,9 @@ stopsRouter.get('/stops/:stopId/arrivals', async (c) => {
         }
       }
 
-      // Merge: live first, schedule after, dropping schedule entries
-      // within DUP_WINDOW of the latest live ETA (same physical run,
-      // two sources). Only the lead live entry has a non-null
-      // arriving_time — the rest are time-less and don't gate.
+      // Live first, schedule after — dropping schedule entries within
+      // DUP_WINDOW of the lead's ETA so the same physical run doesn't
+      // surface twice. Only the lead live entry has an ETA.
       const DUP_WINDOW = 30;
       let latestLiveEta = -Infinity;
       for (const e of istbLiveEntries) {

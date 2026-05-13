@@ -30,14 +30,11 @@ import { log } from '../log.js';
 export const MAX_PER_LINE = 12;
 
 export type UpcomingEntry = {
-  // Seconds from now, sourced from info.stb (or mo-bi for mode-B).
-  // Null when there's no upstream-provided ETA for this entry — for
-  // example, every live vehicle past the closest one, since info.stb
-  // gives one arriving_time per line, not per vehicle. We do not
-  // fabricate ETAs from distance/speed.
+  // Seconds from now, sourced from upstream (info.stb or mo-bi).
+  // Null on live entries past the closest one — info.stb gives one
+  // arriving_time per line, not per vehicle, and we don't fabricate.
   arriving_time: number | null;
-  // Absolute unix seconds. Authoritative for arithmetic. Mirrors
-  // `arriving_time` — null when the latter is null.
+  // Absolute unix seconds. Null whenever arriving_time is.
   arriving_unix: number | null;
   is_live: boolean;
   fleet?: string;
@@ -161,14 +158,7 @@ export async function computeUpcomingForLine(
         }
         ranked.sort((a, b) => a.distance - b.distance);
 
-        // Self-healing staple: ask the lead tracker whether the bus we
-        // labelled "next-up" on the previous poll has departed. If so,
-        // exclude that fleet from this poll's candidates BEFORE ranking
-        // picks the new lead — otherwise we'd keep stapling info.stb's
-        // freshly-rebased arriving_time (which now refers to the bus
-        // BEHIND the one that left) onto the bus that just departed.
-        // Detector is fail-safe: any internal error returns null and
-        // we fall back to the unmodified ranking.
+        // Exclude the previous lead if it departed (see leadTracker).
         const drop = leadTracker.shouldDropPreviousLead(
           ctx.infoStbId,
           stopId,
@@ -183,11 +173,8 @@ export async function computeUpcomingForLine(
           const info = await lookupVehicle(Number.isFinite(fleetNum) ? fleetNum : null);
           const ac = await resolveAc(Number.isFinite(fleetNum) ? fleetNum : null, info);
           const ds = options.datasetByThId?.get(v.fleet);
-          // Only the lead carries an ETA — and only when info.stb
-          // actually gave us one. Everyone else has no time; we
-          // refuse to fabricate from distance / speed because any
-          // such number is uncorrelated with the real bus motion
-          // we can't observe between polls.
+          // Only the lead gets info.stb's per-line ETA. The rest are
+          // null — we don't fabricate per-vehicle times.
           const arriving_time = i === 0 ? ctx.upstreamLiveEta : null;
           const arriving_unix = arriving_time != null ? nowUnix + arriving_time : null;
           upcoming.push({
@@ -203,16 +190,18 @@ export async function computeUpcomingForLine(
           });
         }
 
-        // Record what we just stapled (or that no vehicle was
-        // available) so the next poll can detect a departure.
-        const newLeadFleet = filtered.length > 0 ? filtered[0].v.fleet : null;
-        leadTracker.update(
-          ctx.infoStbId,
-          stopId,
-          ctx.direction as 0 | 1,
-          ctx.upstreamLiveEta,
-          newLeadFleet,
-        );
+        // Only record state when there's a real lead — preserves the
+        // baseline across empty-live blips so a real departure jump
+        // immediately after one still fires.
+        if (filtered.length > 0) {
+          leadTracker.update(
+            ctx.infoStbId,
+            stopId,
+            ctx.direction as 0 | 1,
+            ctx.upstreamLiveEta,
+            filtered[0].v.fleet,
+          );
+        }
       }
     }
   }
@@ -234,10 +223,9 @@ export async function computeUpcomingForLine(
   // day to day, and the degraded signal is available to callers that
   // care.
   if (options.wantsSchedule && route) {
-    // Pad past the latest live ETA by 30s so a slightly-late live entry
-    // doesn't collide with a scheduled one for the same physical run.
-    // Only the lead live entry has a non-null arriving_time; the rest
-    // (vehicles behind the lead) are time-less and don't gate anything.
+    // Pad past the lead's ETA so a slightly-late live entry doesn't
+    // collide with a scheduled one for the same physical run. Only
+    // the lead live entry carries a non-null arriving_time.
     let latestLiveEta = -Infinity;
     for (const u of upcoming) {
       if (u.is_live && u.arriving_time != null && u.arriving_time > latestLiveEta) {
