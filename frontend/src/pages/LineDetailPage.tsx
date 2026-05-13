@@ -373,7 +373,13 @@ export function LineDetailPage() {
           }
         />
 
-        <DirectionToggle value={direction} onChange={setDirection} disabled={!shape} />
+        <DirectionToggle
+          value={direction}
+          onChange={setDirection}
+          disabled={!shape}
+          tourLabel={routeStopsByDir?.tour.at(-1)?.stop_name}
+          retourLabel={routeStopsByDir?.retour.at(-1)?.stop_name}
+        />
 
         <div className="relative flex-1 min-h-0">
           {error && (
@@ -553,13 +559,20 @@ function FloatingWordmark() {
 /* ---------- Direction toggle ---------- */
 
 function DirectionToggle({
-  value, onChange, disabled,
+  value, onChange, disabled, tourLabel, retourLabel,
 }: {
-  value: Direction; onChange: (d: Direction) => void; disabled: boolean;
+  value: Direction;
+  onChange: (d: Direction) => void;
+  disabled: boolean;
+  // Terminal names per direction. Fall back to the generic
+  // "Tour" / "Retour" labels when the route's stop data hasn't
+  // arrived yet, or the array is empty.
+  tourLabel?: string;
+  retourLabel?: string;
 }) {
   const btnBase =
     'min-h-[40px] desktop:min-h-0 px-4 py-2 desktop:py-1 rounded-full text-[12px] font-semibold ' +
-    'transition-colors flex items-center gap-1.5';
+    'transition-colors flex items-center gap-1.5 max-w-[140px]';
   const btnActive =
     'bg-[color:var(--color-primary)] text-[color:var(--color-primary-ink)]';
   const btnIdle =
@@ -581,8 +594,10 @@ function DirectionToggle({
         <button
           onClick={() => onChange('tour')}
           className={`${btnBase} ${value === 'tour' ? btnActive : btnIdle}`}
+          title={tourLabel ? `Toward ${tourLabel}` : 'Tour'}
         >
-          <ArrowRightIcon /> Tour
+          <ArrowRightIcon />
+          <span className="truncate">{tourLabel ?? 'Tour'}</span>
         </button>
         <button
           onClick={() => onChange('both')}
@@ -594,8 +609,10 @@ function DirectionToggle({
         <button
           onClick={() => onChange('retour')}
           className={`${btnBase} ${value === 'retour' ? btnActive : btnIdle}`}
+          title={retourLabel ? `Toward ${retourLabel}` : 'Retour'}
         >
-          <ArrowLeftIcon /> Retour
+          <ArrowLeftIcon />
+          <span className="truncate">{retourLabel ?? 'Retour'}</span>
         </button>
       </div>
     </div>
