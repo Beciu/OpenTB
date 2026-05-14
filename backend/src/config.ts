@@ -62,6 +62,10 @@ export const config = {
     vehicles: process.env.INFO_STB_VEHICLES_URL || 'https://info.stb.ro/api/web/v2-6/lines/v2',
     lineDirection: process.env.INFO_STB_LINE_DIRECTION_URL || 'https://info.stb.ro/api/web/v2-6/lines',
     stopArrivals: process.env.INFO_STB_STOP_ARRIVALS_URL || 'https://info.stb.ro/api/web/v2-6/lines/stops',
+    // Legacy per-stop endpoint (protobuf, query-string form). Returns
+    // multi-ETA per line plus honest has_disability — used in place of
+    // /lines/stops for richer data.
+    stopArrivalsLegacy: process.env.INFO_STB_STOP_ARRIVALS_LEGACY_URL || 'https://info.stb.ro/api/web/v2-6/lines/stop',
   },
   // Vehicle position must be at most this old to be considered "fresh".
   // Stale vehicles are filtered out per line in the arrivals response.

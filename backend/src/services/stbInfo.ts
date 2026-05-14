@@ -726,71 +726,194 @@ export async function fetchLineDirectionStops(
 // only sets sort order and which line gets the hourly grid). See
 // foreign-apis/info-stb.md for the full shape.
 //
-// This parser walks every line block's `tag 9` entries and returns
-// the union of their seconds-until-arrival values — fine for metros
-// (one line per stop in practice), wrong for multi-line surface
-// stops. Caller should be aware: today only the metro path uses it.
-export async function fetchLineStopUpcoming(
-  lineId: number,
+// Per-line: each block's `tag 1` is the line id, `tag 9` carries the
+// upcoming ETA list (~3 entries). Returns a Map keyed by line id so
+// callers at multi-line stops can pick the right block.
+export async function fetchStopUpcomingByLine(
   stopId: string | number,
-): Promise<number[]> {
-  const url = `${config.infoStb.vehicles}/${lineId}/stops/${encodeURIComponent(String(stopId))}`;
+): Promise<Map<number, number[]>> {
+  // lineId in the URL is cosmetic — the response carries every line.
+  // Pick a stable filler so the request is cacheable upstream-side.
+  const url = `${config.infoStb.vehicles}/1/stops/${encodeURIComponent(String(stopId))}`;
   const res = await fetchWithBackoff(url, 'protobuf');
   if (!res.ok) throw new Error(`/lines/v2/.../stops returned ${res.status}`);
   const buf = new Uint8Array(await res.arrayBuffer());
-  // Envelope: top fn=1 → bytes; nested fn=2 → bytes; inside that the
-  // upcoming-arrivals entries are fn=9 → bytes{fn=2: varint seconds}.
-  const out: number[] = [];
+  const out = new Map<number, number[]>();
   for (const top of parseMessage(buf)) {
     if (top.fn !== 1 || !top.bytes) continue;
     for (const env of parseMessage(top.bytes)) {
       if (env.fn !== 2 || !env.bytes) continue;
+      let lineId: number | null = null;
+      const upcoming: number[] = [];
       for (const lineFld of parseMessage(env.bytes)) {
-        if (lineFld.fn !== 9 || !lineFld.bytes) continue;
-        for (const inner of parseMessage(lineFld.bytes)) {
-          if (inner.fn === 2 && inner.varint != null && inner.varint >= 0) {
-            out.push(inner.varint);
+        if (lineFld.fn === 1 && lineFld.varint != null) lineId = lineFld.varint;
+        if (lineFld.fn === 9 && lineFld.bytes) {
+          for (const inner of parseMessage(lineFld.bytes)) {
+            if (inner.fn === 2 && inner.varint != null && inner.varint >= 0) {
+              upcoming.push(inner.varint);
+            }
           }
         }
       }
+      if (lineId != null) {
+        upcoming.sort((a, b) => a - b);
+        out.set(lineId, upcoming);
+      }
     }
   }
-  return out.sort((a, b) => a - b);
+  return out;
+}
+
+// Legacy single-line variant: returns the union of ETAs at the stop.
+// Correct only when the stop has one line (metros); kept for the
+// metro arrivals path which has that property.
+export async function fetchLineStopUpcoming(
+  lineId: number,
+  stopId: string | number,
+): Promise<number[]> {
+  const all = await fetchStopUpcomingByLine(stopId);
+  const exact = all.get(lineId);
+  if (exact) return exact;
+  // Metro fallback: union across blocks when our line id isn't present
+  // (some metro lines are split across multiple info.stb ids).
+  const flat: number[] = [];
+  for (const arr of all.values()) flat.push(...arr);
+  return flat.sort((a, b) => a - b);
 }
 
 /* ----------------------- Public API: stop arrivals ------------------------- */
 
-// What info.stb.ro returns from /lines/stops/{stopId}. JSON, not protobuf.
+// Per-line per-stop data after parsing info.stb's /lines/stop legacy
+// protobuf. Carries per-ETA live/scheduled flags so callers can keep
+// the zip-onto-vehicles distinction honest.
 export type StopArrivalsRaw = {
-  name?: string;
   description?: string;
-  transport_type?: string;
-  has_disability?: boolean | null;
-  ticket_office?: unknown;
   lines?: Array<{
     id: number;
     name: string;
     type: string;
     color: string;
-    description?: string;
     direction: number;
     direction_name?: string;
     arriving_time: number | null;
-    arriving_times?: number[] | null;
+    arriving_times?: Array<{ sec: number; is_timetable: boolean }> | null;
     is_timetable: boolean;
-    timetable?: unknown;
-    organization?: { logo?: string; id?: number };
     has_disability?: boolean | null;
-    current_capacity?: number | null;
   }>;
 };
+
+// Pulls a string out of a field that's sometimes encoded as a wrapped
+// message — info.stb does this for some line names / headsigns where
+// the value got truncated upstream. Best-effort: prefer the field's
+// own bytes-as-string when printable; else descend into nested
+// messages and return the longest printable string found.
+function looksPrintable(s: string): boolean {
+  if (s.length === 0) return false;
+  // Reject if more than a quarter of chars are control bytes.
+  let bad = 0;
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    if (c < 0x20 && c !== 0x09 && c !== 0x0a && c !== 0x0d) bad++;
+  }
+  return bad * 4 < s.length;
+}
+function extractStringFromField(f: Field): string | null {
+  if (!f.bytes) return null;
+  const direct = decoder.decode(f.bytes);
+  if (looksPrintable(direct)) return direct;
+  let best: string | null = null;
+  try {
+    for (const inner of parseMessage(f.bytes)) {
+      if (!inner.bytes) continue;
+      const s = decoder.decode(inner.bytes);
+      if (looksPrintable(s)) {
+        if (best == null || s.length > best.length) best = s;
+      } else {
+        const deeper = extractStringFromField(inner);
+        if (deeper && (best == null || deeper.length > best.length)) best = deeper;
+      }
+    }
+  } catch { /* fall through */ }
+  return best;
+}
 
 export async function fetchStopArrivals(stopId: string): Promise<StopArrivalsRaw> {
   const key = `s:${stopId}`;
   return stopArrivalsCache.get(key, async () => {
-    const res = await fetchWithBackoff(`${config.infoStb.stopArrivals}/${encodeURIComponent(stopId)}`, 'json');
-    if (!res.ok) throw new Error(`/lines/stops returned ${res.status}`);
-    return (await res.json()) as StopArrivalsRaw;
+    const url = `${config.infoStb.stopArrivalsLegacy}?stop_id=${encodeURIComponent(stopId)}`;
+    const res = await fetchWithBackoff(url, 'protobuf');
+    if (!res.ok) throw new Error(`/lines/stop returned ${res.status}`);
+    const buf = new Uint8Array(await res.arrayBuffer());
+    return parseStopArrivalsLegacy(buf);
   });
+}
+
+// Parses the /lines/stop protobuf response into the same shape callers
+// already consume from the JSON variant. The legacy proto carries
+// per-ETA is_timetable flags and an honest has_disability, neither of
+// which the JSON endpoint surfaced.
+function parseStopArrivalsLegacy(buf: Uint8Array): StopArrivalsRaw {
+  const out: StopArrivalsRaw = { lines: [] };
+  for (const f of parseMessage(buf)) {
+    if (f.fn === 2 && f.bytes) {
+      const s = decoder.decode(f.bytes);
+      if (looksPrintable(s)) out.description = s;
+    } else if (f.fn === 10 && f.bytes) {
+      const line = parseStopArrivalsLineBlock(f.bytes);
+      if (line) out.lines!.push(line);
+    }
+  }
+  return out;
+}
+
+function parseStopArrivalsLineBlock(buf: Uint8Array): StopArrivalsRaw['lines'] extends Array<infer L> ? L | null : never {
+  let id: number | null = null;
+  let name: string | null = null;
+  let type: string | null = null;
+  let color = '';
+  let direction: number | null = null;
+  let directionName: string | null = null;
+  let arrivingTime: number | null = null;
+  const arrivingTimes: Array<{ sec: number; is_timetable: boolean }> = [];
+  let leadIsTimetable = false;
+  let hasDisability = false;
+  for (const f of parseMessage(buf)) {
+    switch (f.fn) {
+      case 1: name = extractStringFromField(f); break;
+      case 2: if (f.varint != null) id = f.varint; break;
+      case 3: type = extractStringFromField(f); break;
+      case 4: if (f.bytes) { const s = decoder.decode(f.bytes); if (looksPrintable(s)) color = s; } break;
+      case 5: directionName = extractStringFromField(f); break;
+      case 6: if (f.varint != null) arrivingTime = f.varint; break;
+      case 7: if (f.varint != null) direction = f.varint; break;
+      case 9: if (f.bytes) {
+        // upcoming entry: { fn=1 is_timetable, fn=2 seconds, fn=3 flag }
+        let secs: number | null = null;
+        let isTt = false;
+        for (const inner of parseMessage(f.bytes)) {
+          if (inner.fn === 1 && inner.varint != null) isTt = inner.varint !== 0;
+          else if (inner.fn === 2 && inner.varint != null) secs = inner.varint;
+        }
+        if (secs != null && secs >= 0) {
+          if (arrivingTimes.length === 0) leadIsTimetable = isTt;
+          arrivingTimes.push({ sec: secs, is_timetable: isTt });
+        }
+      } break;
+      case 13: if (f.varint === 1) hasDisability = true; break;
+    }
+  }
+  if (id == null) return null as never;
+  return {
+    id,
+    name: name ?? String(id),
+    type: type ?? '',
+    color,
+    direction: direction ?? 0,
+    direction_name: directionName ?? undefined,
+    arriving_time: arrivingTime,
+    arriving_times: arrivingTimes.length > 0 ? arrivingTimes : null,
+    is_timetable: leadIsTimetable,
+    has_disability: hasDisability ? true : null,
+  } as never;
 }
 

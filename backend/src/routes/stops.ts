@@ -25,6 +25,7 @@ import * as upstreamHealth from '../services/upstreamHealth.js';
 import { getTimetable, projectTimetableToWindow, todayLocalYmd } from '../services/istbTimetableSync.js';
 import {
   classifyInfoStbType,
+  classifyRouteType,
   capabilitiesFor,
   type VehicleClass,
   type Capabilities,
@@ -342,9 +343,35 @@ stopsRouter.get('/stops/:stopId/arrivals', async (c) => {
   const stbPerChild = stbAggregate.status === 'fulfilled' ? stbAggregate.value : [];
   const dataset = datasetResult.status === 'fulfilled' ? datasetResult.value : [];
   const gtfsLines = gtfsArrivals.status === 'fulfilled' ? gtfsArrivals.value : [];
+  const stbKnownGtfsStopIds = gtfsStopIds.filter(stbKnowsStop);
 
   const datasetByThId = indexDatasetByThId(dataset);
   const stopPos: [number, number] = [stop.stop_lat, stop.stop_lon];
+
+  // Authoritative (lineId, direction) → does the per-route stop list
+  // include this stop. info.stb's /lines/stops can lag the per-route
+  // list during a deviation; the per-route list wins when set.
+  // Unset = no route_stops data yet, fall through to /lines/stops.
+  const stbMembership = new Map<string, boolean>();
+  if (stbKnownGtfsStopIds.length > 0) {
+    const rows = await db.execute<{
+      info_stb_line_id: number;
+      direction: number;
+      includes_stop: boolean;
+    }>(sql`
+      SELECT r.info_stb_line_id, rs.direction,
+             EXISTS(
+               SELECT 1 FROM jsonb_array_elements(rs.stops) e
+               WHERE e->>'stop_id' IN (${sql.join(stbKnownGtfsStopIds.map((i) => sql`${i}`), sql`, `)})
+             ) AS includes_stop
+      FROM route_stops rs
+      JOIN routes r ON r.route_id = rs.route_id
+      WHERE r.info_stb_line_id IS NOT NULL
+    `);
+    for (const row of rows.rows) {
+      stbMembership.set(`${row.info_stb_line_id}|${row.direction}`, row.includes_stop);
+    }
+  }
 
   const lines: ArrivalLine[] = [];
   // Track route_id + direction pairs already covered by info.stb.ro so
@@ -372,7 +399,27 @@ stopsRouter.get('/stops/:stopId/arrivals', async (c) => {
     if (classFilterSet && !classFilterSet.has(cls)) continue;
     if (source === 'live' && L.is_timetable) continue;
 
-    const stbKey = `${L.id}|${typeof L.direction === 'number' ? L.direction : 'x'}`;
+    // route_stops reconciliation: /lines/stop's direction is sometimes
+    // out of sync with the per-route stop list. If the reported
+    // direction doesn't include this stop but the other direction
+    // does, rewrite to the matching one — same live ETAs, correct
+    // direction. If neither direction includes the stop, the line
+    // truly doesn't serve it anymore — drop.
+    let effectiveDir: number | null = typeof L.direction === 'number' ? L.direction : null;
+    if (effectiveDir != null) {
+      const here = stbMembership.get(`${L.id}|${effectiveDir}`);
+      if (here === false) {
+        const other: 0 | 1 = effectiveDir === 0 ? 1 : 0;
+        if (stbMembership.get(`${L.id}|${other}`) === true) {
+          effectiveDir = other;
+        } else if (here === false) {
+          // explicit `false` (data exists, doesn't include) — drop
+          continue;
+        }
+      }
+    }
+
+    const stbKey = `${L.id}|${effectiveDir ?? 'x'}`;
     if (seenStbLines.has(stbKey)) continue;
     seenStbLines.add(stbKey);
 
@@ -384,13 +431,16 @@ stopsRouter.get('/stops/:stopId/arrivals', async (c) => {
 
     let upcoming: UpcomingEntry[] = [];
     {
-      const ctx = ctxFromInfoStbLine({
-        id: L.id,
-        type: L.type,
-        direction: L.direction,
-        arriving_time: L.arriving_time,
-        is_timetable: L.is_timetable,
-      });
+      const ctx = ctxFromInfoStbLine(
+        {
+          id: L.id,
+          type: L.type,
+          direction: effectiveDir ?? L.direction,
+          arriving_time: L.arriving_time,
+          is_timetable: L.is_timetable,
+        },
+        L.arriving_times ?? null,
+      );
       try {
         upcoming = await computeUpcomingForLine(stopPos, childStopId, ctx, {
           wantsLive: wantsInfoStb,
@@ -416,50 +466,40 @@ stopsRouter.get('/stops/:stopId/arrivals', async (c) => {
     // unresolvable id wouldn't be useful to callers.
     const resolved = await getRouteByInfoStbId(L.id);
     if (!resolved) continue;
-    coveredRoutes.add(routeKey(resolved.routeId, typeof L.direction === 'number' ? L.direction : null));
+    coveredRoutes.add(routeKey(resolved.routeId, effectiveDir));
 
     lines.push({
       id: resolved.routeId,
       name: L.name,
       class: cls,
       color: L.color,
-      direction: typeof L.direction === 'number' ? L.direction : null,
+      direction: effectiveDir,
       direction_name: L.direction_name ?? null,
       has_disability: L.has_disability ?? null,
-      operator: typeof L.organization?.logo === 'string'
-        ? (L.organization.logo.match(/\/avl\/([a-z]+)\/logos/)?.[1] ?? null)
-        : null,
+      operator: resolved.operator,
       capabilities: caps,
       vehicles_upcoming: upcoming,
     });
   }
   }
 
-  // 2. Routes info.stb didn't surface in phase 1. Discovered from GTFS
-  //    (the only source that knows which route_ids serve every stop),
-  //    then per-route dispatched on mode:
-  //      - mode-A (info_stb_line_id != null) — schedule comes from
-  //        info.stb's hour-grid via `getTimetable` (stale cache on
-  //        outage, empty if cold). NEVER substituted with GTFS schedule.
-  //        Live overlay would require another info.stb call which
-  //        phase 1 already attempted — if phase 1 didn't surface the
-  //        line, info.stb either doesn't track this stop or is sick;
-  //        either way no second attempt here.
-  //      - mode-B — schedule from GTFS + mo-bi nextArrivals live overlay.
-  type GroupKey = string;
-  const groups = new Map<GroupKey, typeof gtfsLines>();
-  for (const a of gtfsLines) {
-    if (coveredRoutes.has(routeKey(a.route_id, a.direction_id))) continue;
-    const key = routeKey(a.route_id, a.direction_id);
-    const arr = groups.get(key) ?? [];
-    arr.push(a);
-    groups.set(key, arr);
-  }
-  // Bulk-resolve each route's info.stb line id (null ⇒ mode-B). Used
-  // to dispatch the per-line source decision below.
+  // 2. Routes phase 1 didn't surface. Discovery is split by mode and
+  //    the two sources are NEVER blended:
+  //      - mode-A from `route_stops` (info.stb's per-direction stop list)
+  //        Authoritative for "does this route currently serve this stop",
+  //        including deviations: when a route is rerouted, info.stb drops
+  //        the affected stops from its list and route_stops mirrors that.
+  //        GTFS stop_times would still claim the route serves the
+  //        deviated stop, so using it here re-introduces wrongness.
+  //      - mode-B from GTFS stop_times. Info.stb doesn't carry these
+  //        routes at all (today: a handful of regional PV1 lines), so
+  //        GTFS is the only source that knows them.
+
+  // Resolve info_stb_line_id for every route GTFS knows at this stop.
+  // Drives the mode-A/mode-B partition of gtfsLines below.
   const lineIdByRoute = new Map<string, number | null>();
-  if (groups.size > 0) {
-    const ids = [...new Set([...groups.values()].map((g) => g[0].route_id))];
+  if (gtfsLines.length > 0) {
+    const ids = [...new Set(gtfsLines.map((a) => a.route_id))];
     const rows = await db.execute<{ route_id: string; info_stb_line_id: number | null }>(sql`
       SELECT route_id, info_stb_line_id FROM ${routesTable}
       WHERE route_id IN (${sql.join(ids.map((i) => sql`${i}`), sql`, `)})
@@ -467,18 +507,76 @@ stopsRouter.get('/stops/:stopId/arrivals', async (c) => {
     for (const r of rows.rows) lineIdByRoute.set(r.route_id, r.info_stb_line_id);
   }
 
-  // mo-bi nextArrivals fan-out for mode-B routes at this stop. Built
-  // once before the line loop; each mode-B group looks itself up by
-  // (route_short_name, direction). Only runs when live data is wanted
-  // AND there's at least one mode-B group that could benefit. Skip
-  // entirely otherwise to avoid burning upstream calls.
+  // mode-A discovery: route_stops index. Direction-name is taken from
+  // the direction's last stop (info.stb's own headsign convention).
+  // Routes not yet swept (cold cache) won't surface here; the comparator
+  // catches them on the next pass.
+  type StbModeAGroup = {
+    route_id: string;
+    direction_id: 0 | 1;
+    info_stb_line_id: number;
+    route_short_name: string;
+    route_color: string;
+    class: VehicleClass;
+    direction_name: string | null;
+  };
+  const stbModeAGroups: StbModeAGroup[] = [];
+  if (stbKnownGtfsStopIds.length > 0) {
+    const rows = await db.execute<{
+      route_id: string;
+      direction: number;
+      info_stb_line_id: number;
+      route_short_name: string;
+      route_color: string;
+      route_type: string;
+      destination: string | null;
+    }>(sql`
+      SELECT rs.route_id, rs.direction,
+             r.info_stb_line_id, r.route_short_name, r.route_color, r.route_type,
+             (rs.stops -> (jsonb_array_length(rs.stops) - 1) ->> 'stop_name') AS destination
+      FROM route_stops rs
+      JOIN routes r ON r.route_id = rs.route_id
+      WHERE r.info_stb_line_id IS NOT NULL
+        AND EXISTS (
+          SELECT 1 FROM jsonb_array_elements(rs.stops) e
+          WHERE e->>'stop_id' IN (${sql.join(stbKnownGtfsStopIds.map((i) => sql`${i}`), sql`, `)})
+        )
+    `);
+    for (const r of rows.rows) {
+      if (r.direction !== 0 && r.direction !== 1) continue;
+      if (coveredRoutes.has(routeKey(r.route_id, r.direction))) continue;
+      stbModeAGroups.push({
+        route_id: r.route_id,
+        direction_id: r.direction,
+        info_stb_line_id: r.info_stb_line_id,
+        route_short_name: r.route_short_name,
+        route_color: r.route_color,
+        class: classifyRouteType(r.route_type),
+        direction_name: r.destination,
+      });
+    }
+  }
+
+  // mode-B groups from gtfsLines, restricted to routes info.stb doesn't
+  // carry. Keeping mode-A entries here would re-introduce the mixing
+  // the project explicitly forbids.
+  type GroupKey = string;
+  const modeBGroups = new Map<GroupKey, typeof gtfsLines>();
+  for (const a of gtfsLines) {
+    if (lineIdByRoute.get(a.route_id) != null) continue;
+    if (coveredRoutes.has(routeKey(a.route_id, a.direction_id))) continue;
+    const key = routeKey(a.route_id, a.direction_id);
+    const arr = modeBGroups.get(key) ?? [];
+    arr.push(a);
+    modeBGroups.set(key, arr);
+  }
+
+  // mo-bi nextArrivals fan-out for mode-B routes only. Skip the upstream
+  // calls entirely when there are no mode-B groups to feed.
   type MobiLiveKey = string;
   const mobiLiveByKey = new Map<MobiLiveKey, number>();
   const mobiLiveKey = (name: string, dir: number | null) => `${name}|${dir ?? 'x'}`;
-  const hasModeBGroup = [...groups.values()].some(
-    (g) => lineIdByRoute.get(g[0].route_id) == null,
-  );
-  if (wantsInfoStb && hasModeBGroup) {
+  if (wantsInfoStb && modeBGroups.size > 0) {
     const mobiResults = await Promise.allSettled(
       gtfsStopIds.map((id) => fetchNextArrivals(id)),
     );
@@ -507,138 +605,124 @@ stopsRouter.get('/stops/:stopId/arrivals', async (c) => {
 
   const todayYmd = todayLocalYmd();
 
-  for (const [, group] of groups) {
-    const head = group[0];
-    // Same class filter the phase-1 loop applies, mirrored here for
-    // the GTFS-discovered routes phase 1 didn't cover.
-    if (classFilterSet && !classFilterSet.has(head.class)) continue;
-    const caps = capabilitiesFor(head.class);
-    const lineId = lineIdByRoute.get(head.route_id) ?? null;
-    const isModeA = lineId != null;
+  // mode-A processing: info.stb hour-grid schedule + info.stb /vehicles.
+  // No GTFS substitution at any step.
+  for (const g of stbModeAGroups) {
+    if (classFilterSet && !classFilterSet.has(g.class)) continue;
+    const caps = capabilitiesFor(g.class);
 
-    // Don't surface mode-A (info.stb-mapped) lines at stops info.stb
-    // doesn't know about — the live overlay would otherwise pin one
-    // of the line's live vehicles to a stop that's only in the GTFS
-    // catalog, and the schedule lookup would 400-spam upstream.
-    // Mode-B lines (GTFS+mo-bi sourced) are fine here.
-    if (isModeA && !anyStbKnownStop) continue;
-
-    let vehiclesUpcoming: UpcomingEntry[];
-
-    if (isModeA) {
-      // Mode-A: schedule entries come from info.stb's hour-grid cache.
-      // GTFS is never substituted as a schedule source for mode-A —
-      // when info.stb has no cached timetable for (line, stop, dir),
-      // we emit zero schedule entries.
-      //
-      // Live entries: info.stb's per-stop /lines/stops endpoint is
-      // patchy and sometimes misses lines it tracks elsewhere, so we
-      // can't rely on phase 1 to surface every mode-A line at every
-      // stop. Independently compute live vehicles here via
-      // `computeUpcomingForLine` (wantsLive only) — it ranks
-      // info.stb-reported vehicles by distance along the route shape
-      // and emits per-vehicle ETAs. Health-gated inside the function;
-      // when info.stb is sick, returns []. No GTFS substitution.
-      //
-      // Parent stations fan out across their platforms for the
-      // schedule lookup (each platform has its own (line, stop, dir)
-      // timetable); the live computation uses the parent's coordinates
-      // and any platform's id (the per-stop id is only used for the
-      // schedule branch we're skipping in this call).
-      const dir: 0 | 1 | null =
-        head.direction_id === 0 || head.direction_id === 1
-          ? (head.direction_id as 0 | 1)
-          : null;
-      // Schedule lookup hits info.stb's hour-grid endpoint (the only
-      // schedule source we honour for mode-A). Skip it when the caller
-      // asked for live-only — no schedule wanted means no reason to
-      // pay for the timetable fetch.
-      const istbScheduleEntries: UpcomingEntry[] = [];
-      if (dir != null && wantsGtfs) {
-        const allTimes: number[] = [];
-        for (const psid of gtfsStopIds) {
-          const tt = await getTimetable(lineId!, psid, dir);
-          if (!tt) continue;
-          const anchor = tt.degraded ? todayYmd : tt.cachedAtDate;
-          allTimes.push(...projectTimetableToWindow(tt.payload, anchor, windowMin, windowMax));
-        }
-        allTimes.sort((a, b) => a - b);
-        for (const t of allTimes) {
-          istbScheduleEntries.push({
-            arriving_time: t - nowUnix,
-            arriving_unix: t,
-            is_live: false,
-          });
-        }
+    // Schedule from info.stb hour-grid. Parent stations fan out across
+    // platforms (each has its own (line, stop, dir) timetable). Skipped
+    // entirely when caller asked for live-only.
+    const istbScheduleEntries: UpcomingEntry[] = [];
+    if (wantsGtfs) {
+      const allTimes: number[] = [];
+      for (const psid of gtfsStopIds) {
+        const tt = await getTimetable(g.info_stb_line_id, psid, g.direction_id);
+        if (!tt) continue;
+        const anchor = tt.degraded ? todayYmd : tt.cachedAtDate;
+        allTimes.push(...projectTimetableToWindow(tt.payload, anchor, windowMin, windowMax));
       }
-
-      // Live overlay hits info.stb's /vehicles endpoint. Skip when the
-      // caller asked for schedule-only — that was the single biggest
-      // hole in the source filter (this branch used to fire regardless,
-      // so source='schedule' still triggered upstream live calls).
-      let istbLiveEntries: UpcomingEntry[] = [];
-      if (dir != null && wantsInfoStb) {
-        try {
-          istbLiveEntries = await computeUpcomingForLine(
-            stopPos,
-            gtfsStopIds[0] ?? stop.stop_id,
-            { infoStbId: lineId!, cls: head.class, direction: dir, upstreamLiveEta: null },
-            {
-              wantsLive: true,
-              wantsSchedule: false,
-              wantsPositions,
-              datasetByThId,
-              ...(tm.mode === 'window'
-                ? { mode: 'window' as const, fromUnix: tm.fromUnix, toUnix: tm.toUnix }
-                : { horizonSeconds: tm.horizonSeconds }),
-            },
-          );
-        } catch (err) {
-          log.warn('phase-2 mode-A live overlay failed', {
-            routeId: head.route_id, lineId, dir, err: String(err),
-          });
-        }
-      }
-
-      // Live first, schedule after — dropping schedule entries within
-      // DUP_WINDOW of the lead's ETA so the same physical run doesn't
-      // surface twice. Only the lead live entry has an ETA.
-      const DUP_WINDOW = 30;
-      let latestLiveEta = -Infinity;
-      for (const e of istbLiveEntries) {
-        if (e.arriving_time != null && e.arriving_time > latestLiveEta) {
-          latestLiveEta = e.arriving_time;
-        }
-      }
-      const lastLiveAt = Number.isFinite(latestLiveEta) ? latestLiveEta + DUP_WINDOW : 0;
-      vehiclesUpcoming = [
-        ...istbLiveEntries,
-        ...istbScheduleEntries.filter((s) => s.arriving_time != null && s.arriving_time > lastLiveAt),
-      ];
-    } else {
-      // Mode-B: schedule from GTFS + mo-bi live overlay.
-      vehiclesUpcoming = group.map((a) => ({
-        arriving_time: a.arriving_time,
-        arriving_unix: a.arriving_unix,
-        is_live: false,
-        trip_id: a.trip_id,
-      }));
-      const liveEta = mobiLiveByKey.get(mobiLiveKey(head.route_short_name, head.direction_id));
-      if (liveEta != null) {
-        const liveAbs = nowUnix + liveEta;
-        if (liveAbs >= windowMin && liveAbs <= windowMax) {
-          const DUP_WINDOW = 60;
-          vehiclesUpcoming = [
-            { arriving_time: liveEta, arriving_unix: liveAbs, is_live: true },
-            ...vehiclesUpcoming.filter(
-              (u) => u.arriving_time == null || Math.abs(u.arriving_time - liveEta) > DUP_WINDOW,
-            ),
-          ];
-        }
+      allTimes.sort((a, b) => a - b);
+      for (const t of allTimes) {
+        istbScheduleEntries.push({
+          arriving_time: t - nowUnix,
+          arriving_unix: t,
+          is_live: false,
+        });
       }
     }
 
-    // Live-only mode: drop the schedule tail.
+    // Live overlay from info.stb /vehicles. Health-gated inside the
+    // function; when info.stb is sick, returns [].
+    let istbLiveEntries: UpcomingEntry[] = [];
+    if (wantsInfoStb) {
+      try {
+        istbLiveEntries = await computeUpcomingForLine(
+          stopPos,
+          gtfsStopIds[0] ?? stop.stop_id,
+          { infoStbId: g.info_stb_line_id, cls: g.class, direction: g.direction_id, upstreamLiveEtas: null },
+          {
+            wantsLive: true,
+            wantsSchedule: false,
+            wantsPositions,
+            datasetByThId,
+            ...(tm.mode === 'window'
+              ? { mode: 'window' as const, fromUnix: tm.fromUnix, toUnix: tm.toUnix }
+              : { horizonSeconds: tm.horizonSeconds }),
+          },
+        );
+      } catch (err) {
+        log.warn('phase-2 mode-A live overlay failed', {
+          routeId: g.route_id, lineId: g.info_stb_line_id, dir: g.direction_id, err: String(err),
+        });
+      }
+    }
+
+    // Live first, schedule after — dropping schedule entries within
+    // DUP_WINDOW of the lead's ETA so the same physical run doesn't
+    // surface twice.
+    const DUP_WINDOW = 30;
+    let latestLiveEta = -Infinity;
+    for (const e of istbLiveEntries) {
+      if (e.arriving_time != null && e.arriving_time > latestLiveEta) {
+        latestLiveEta = e.arriving_time;
+      }
+    }
+    const lastLiveAt = Number.isFinite(latestLiveEta) ? latestLiveEta + DUP_WINDOW : 0;
+    let vehiclesUpcoming: UpcomingEntry[] = [
+      ...istbLiveEntries,
+      ...istbScheduleEntries.filter((s) => s.arriving_time != null && s.arriving_time > lastLiveAt),
+    ];
+
+    // Drop empty mode-A lines. Unlike mode-B (where the group exists
+    // only if GTFS had an upcoming arrival), route_stops-driven mode-A
+    // can surface lines outside their operating hours; an empty tile
+    // there is just noise.
+    if (vehiclesUpcoming.length === 0) continue;
+
+    if (source === 'live') vehiclesUpcoming = vehiclesUpcoming.filter((u) => u.is_live);
+
+    lines.push({
+      id: g.route_id,
+      name: g.route_short_name,
+      class: g.class,
+      color: g.route_color,
+      direction: g.direction_id,
+      direction_name: g.direction_name,
+      has_disability: null,
+      operator: g.class === 'metro' ? 'metrorex' : null,
+      capabilities: caps,
+      vehicles_upcoming: vehiclesUpcoming,
+    });
+  }
+
+  // mode-B processing: GTFS schedule + mo-bi live overlay.
+  for (const [, group] of modeBGroups) {
+    const head = group[0];
+    if (classFilterSet && !classFilterSet.has(head.class)) continue;
+    const caps = capabilitiesFor(head.class);
+
+    let vehiclesUpcoming: UpcomingEntry[] = group.map((a) => ({
+      arriving_time: a.arriving_time,
+      arriving_unix: a.arriving_unix,
+      is_live: false,
+      trip_id: a.trip_id,
+    }));
+    const liveEta = mobiLiveByKey.get(mobiLiveKey(head.route_short_name, head.direction_id));
+    if (liveEta != null) {
+      const liveAbs = nowUnix + liveEta;
+      if (liveAbs >= windowMin && liveAbs <= windowMax) {
+        const DUP_WINDOW = 60;
+        vehiclesUpcoming = [
+          { arriving_time: liveEta, arriving_unix: liveAbs, is_live: true },
+          ...vehiclesUpcoming.filter(
+            (u) => u.arriving_time == null || Math.abs(u.arriving_time - liveEta) > DUP_WINDOW,
+          ),
+        ];
+      }
+    }
+
     if (source === 'live') vehiclesUpcoming = vehiclesUpcoming.filter((u) => u.is_live);
 
     lines.push({

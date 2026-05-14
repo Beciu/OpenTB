@@ -64,24 +64,24 @@ type LineCtx = {
   cls: VehicleClass;
   // 0 / 1 — direction the rider is travelling in
   direction: number;
-  // The arriving_time info.stb.ro gave us for the next vehicle, when
-  // they're publishing a real-AVL number (is_timetable=false). We trust
-  // this for the closest live entry instead of the distance estimate.
-  upstreamLiveEta: number | null;
+  // Per-vehicle ETAs from info.stb /lines/v2/{lineId}/stops/{stopId},
+  // ranked-order. [0] is the lead (also used by leadTracker for jump
+  // detection). Empty/null when /lines/v2 didn't carry data.
+  upstreamLiveEtas: number[] | null;
 };
 
-// Look up our route_id from an info.stb.ro line id. Returns null when
-// the mapping isn't established (e.g. unrecognised upstream id).
+// Look up our route_id + operator from an info.stb.ro line id.
+// Returns null when the mapping isn't established.
 export async function getRouteByInfoStbId(
   infoStbId: number,
-): Promise<{ routeId: string } | null> {
-  const rows = await db.execute<{ route_id: string }>(sql`
-    SELECT route_id FROM ${routesTable}
+): Promise<{ routeId: string; operator: string | null } | null> {
+  const rows = await db.execute<{ route_id: string; operator: string | null }>(sql`
+    SELECT route_id, operator FROM ${routesTable}
     WHERE info_stb_line_id = ${infoStbId}
     LIMIT 1
   `);
   const r = rows.rows[0];
-  return r ? { routeId: r.route_id } : null;
+  return r ? { routeId: r.route_id, operator: r.operator } : null;
 }
 
 type UpcomingOptions = {
@@ -158,14 +158,31 @@ export async function computeUpcomingForLine(
         }
         ranked.sort((a, b) => a.distance - b.distance);
 
+        const upstreamLeadEta = ctx.upstreamLiveEtas?.[0] ?? null;
         // Exclude the previous lead if it departed (see leadTracker).
         const drop = leadTracker.shouldDropPreviousLead(
           ctx.infoStbId,
           stopId,
           ctx.direction as 0 | 1,
-          ctx.upstreamLiveEta,
+          upstreamLeadEta,
         );
         const filtered = drop ? ranked.filter((r) => r.v.fleet !== drop) : ranked;
+
+        // Open grace if the prev lead is gone from the ranked list —
+        // either past the stop or jump-dropped.
+        const prevLead = leadTracker.getPrevLeadInfo(
+          ctx.infoStbId,
+          stopId,
+          ctx.direction as 0 | 1,
+        );
+        if (prevLead && !filtered.some((r) => r.v.fleet === prevLead.fleet)) {
+          leadTracker.markDeparted(
+            ctx.infoStbId,
+            stopId,
+            ctx.direction as 0 | 1,
+            prevLead.fleet,
+          );
+        }
 
         for (let i = 0; i < filtered.length; i++) {
           const { v } = filtered[i];
@@ -173,9 +190,10 @@ export async function computeUpcomingForLine(
           const info = await lookupVehicle(Number.isFinite(fleetNum) ? fleetNum : null);
           const ac = await resolveAc(Number.isFinite(fleetNum) ? fleetNum : null, info);
           const ds = options.datasetByThId?.get(v.fleet);
-          // Only the lead gets info.stb's per-line ETA. The rest are
-          // null — we don't fabricate per-vehicle times.
-          const arriving_time = i === 0 ? ctx.upstreamLiveEta : null;
+          // Per-vehicle ETA from info.stb's upcoming[] list, zipped in
+          // ranked order. Vehicles past the end of the list get null —
+          // info.stb gave us no estimate, we don't fabricate.
+          const arriving_time = ctx.upstreamLiveEtas?.[i] ?? null;
           const arriving_unix = arriving_time != null ? nowUnix + arriving_time : null;
           upcoming.push({
             arriving_time,
@@ -198,9 +216,32 @@ export async function computeUpcomingForLine(
             ctx.infoStbId,
             stopId,
             ctx.direction as 0 | 1,
-            ctx.upstreamLiveEta,
+            upstreamLeadEta,
             filtered[0].v.fleet,
           );
+        }
+
+        // Prepend the departed lead as "Arriving now" while grace
+        // is open and the fleet isn't already back in the live list.
+        const grace = leadTracker.getGraceFleet(
+          ctx.infoStbId,
+          stopId,
+          ctx.direction as 0 | 1,
+        );
+        if (grace && !upcoming.some((u) => u.fleet === grace)) {
+          const fleetNum = parseInt(grace, 10);
+          const info = await lookupVehicle(Number.isFinite(fleetNum) ? fleetNum : null);
+          const ac = await resolveAc(Number.isFinite(fleetNum) ? fleetNum : null, info);
+          upcoming.unshift({
+            arriving_time: 0,
+            arriving_unix: nowUnix,
+            is_live: true,
+            fleet: grace,
+            model: info.model,
+            passenger_sensor: resolvePassengerSensor(info),
+            on_board: null,
+            ac,
+          });
         }
       }
     }
@@ -270,20 +311,34 @@ export async function computeUpcomingForLine(
   return upcoming.slice(0, MAX_PER_LINE);
 }
 
-// Convenience: helper that turns info.stb.ro per-stop arrival lines into
-// LineCtx records. Keeps the wiring out of the route handler.
-export function ctxFromInfoStbLine(L: {
-  id: number;
-  type: string;
-  direction: number;
-  arriving_time: number | null;
-  is_timetable: boolean;
-}): LineCtx {
+// Per-stop line → LineCtx. `multiEta` is the upcoming[] list from
+// /lines/stop, each entry tagged live or scheduled. We only feed the
+// live ones to per-vehicle ETA zipping; scheduled entries from
+// /lines/stop are dropped here because getTimetable will produce
+// them with the longer horizon. Falls back to the lead's
+// arriving_time when /lines/stop didn't return upcoming entries.
+export function ctxFromInfoStbLine(
+  L: {
+    id: number;
+    type: string;
+    direction: number;
+    arriving_time: number | null;
+    is_timetable: boolean;
+  },
+  multiEta?: Array<{ sec: number; is_timetable: boolean }> | null,
+): LineCtx {
+  let upstreamLiveEtas: number[] | null = null;
+  if (multiEta && multiEta.length > 0) {
+    const live = multiEta.filter((e) => !e.is_timetable).map((e) => e.sec);
+    if (live.length > 0) upstreamLiveEtas = live;
+  }
+  if (upstreamLiveEtas == null && typeof L.arriving_time === 'number' && !L.is_timetable) {
+    upstreamLiveEtas = [L.arriving_time];
+  }
   return {
     infoStbId: L.id,
     cls: classifyInfoStbType(L.type),
     direction: L.direction,
-    upstreamLiveEta:
-      typeof L.arriving_time === 'number' && !L.is_timetable ? L.arriving_time : null,
+    upstreamLiveEtas,
   };
 }

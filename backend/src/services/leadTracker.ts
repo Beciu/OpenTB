@@ -12,6 +12,10 @@ type Entry = {
   prevArrivingTime: number | null;
   prevLeadFleet: string | null;
   lastSeenAt: number;
+  // Grace: the lead that just departed, held over for a beat so the
+  // panel reads "Arriving now" instead of jumping ahead.
+  graceFleet: string | null;
+  graceUntil: number;
 };
 
 // 5000 entries ≈ 400 KB; protects against unbounded growth.
@@ -20,6 +24,9 @@ const MAX_ENTRIES = 5000;
 const STALE_AFTER_MS = 10 * 60 * 1000;
 const DEPARTURE_JUMP_S = 120;
 const DEPARTURE_FROM_NEAR_S = 60;
+// Grace fires when prev ETA ≤ TRIGGER, holds for WINDOW (~2 polls).
+const GRACE_TRIGGER_ETA_S = 30;
+const GRACE_WINDOW_MS = 12_000;
 
 const state = new Map<StateKey, Entry>();
 let evictCounter = 0;
@@ -69,6 +76,8 @@ export function shouldDropPreviousLead(
 // should only invoke this when there's a real lead — skipping the
 // call on empty-live polls preserves the prior baseline so a real
 // departure-jump immediately after a gap still fires.
+//
+// Grace fields carry over so an open window survives a poll.
 export function update(
   lineId: number,
   stopId: string,
@@ -77,14 +86,84 @@ export function update(
   currentLeadFleet: string | null,
 ): void {
   try {
-    state.set(makeKey(lineId, stopId, direction), {
+    const key = makeKey(lineId, stopId, direction);
+    const prev = state.get(key);
+    let graceFleet: string | null = null;
+    let graceUntil = 0;
+    if (prev && prev.graceFleet != null && prev.graceUntil > Date.now()) {
+      graceFleet = prev.graceFleet;
+      graceUntil = prev.graceUntil;
+    }
+    state.set(key, {
       prevArrivingTime: currentArrivingTime,
       prevLeadFleet: currentLeadFleet,
       lastSeenAt: Date.now(),
+      graceFleet,
+      graceUntil,
     });
     maybeSweep();
   } catch (err) {
     log.warn('leadTracker.update failed', { err: String(err) });
+  }
+}
+
+// Prev poll's lead fleet + ETA, when state is fresh.
+export function getPrevLeadInfo(
+  lineId: number,
+  stopId: string,
+  direction: number,
+): { fleet: string; arrivingTime: number } | null {
+  try {
+    const prev = state.get(makeKey(lineId, stopId, direction));
+    if (!prev) return null;
+    if (Date.now() - prev.lastSeenAt > STALE_AFTER_MS) return null;
+    if (prev.prevLeadFleet == null || prev.prevArrivingTime == null) return null;
+    return { fleet: prev.prevLeadFleet, arrivingTime: prev.prevArrivingTime };
+  } catch (err) {
+    log.warn('leadTracker.getPrevLeadInfo failed', { err: String(err) });
+    return null;
+  }
+}
+
+// Open grace for `fleet`. No-op when there's no prior entry or the
+// prev ETA wasn't near arrival — keeps far-away disappearances from
+// pinning a phantom slot.
+export function markDeparted(
+  lineId: number,
+  stopId: string,
+  direction: number,
+  fleet: string,
+): void {
+  try {
+    const key = makeKey(lineId, stopId, direction);
+    const cur = state.get(key);
+    if (!cur) return;
+    if (cur.prevArrivingTime == null || cur.prevArrivingTime > GRACE_TRIGGER_ETA_S) return;
+    state.set(key, {
+      ...cur,
+      graceFleet: fleet,
+      graceUntil: Date.now() + GRACE_WINDOW_MS,
+    });
+  } catch (err) {
+    log.warn('leadTracker.markDeparted failed', { err: String(err) });
+  }
+}
+
+// Grace fleet to inject as "Arriving now," or null when expired.
+export function getGraceFleet(
+  lineId: number,
+  stopId: string,
+  direction: number,
+): string | null {
+  try {
+    const cur = state.get(makeKey(lineId, stopId, direction));
+    if (!cur) return null;
+    if (cur.graceFleet == null) return null;
+    if (cur.graceUntil <= Date.now()) return null;
+    return cur.graceFleet;
+  } catch (err) {
+    log.warn('leadTracker.getGraceFleet failed', { err: String(err) });
+    return null;
   }
 }
 
