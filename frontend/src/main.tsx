@@ -4,6 +4,8 @@ import { BrowserRouter, Route, Routes } from 'react-router-dom';
 import { Layout } from './components/Layout';
 import { MapPage } from './pages/MapPage';
 import { loadImageScaling } from './lib/imageScaling';
+import { applyBrand } from './lib/brand';
+import { useSettings } from './store';
 import './styles.css';
 
 // Pull /image-scaling.json before mounting React so the first render
@@ -12,6 +14,21 @@ import './styles.css';
 // fetch round-trip against the same origin — typically ~10 ms, much
 // less than the cost of a markers-resize flash on first hit.
 await loadImageScaling();
+
+// Tab icon, touch icon and manifest follow the logo chosen in Settings;
+// <html lang> follows the chosen language and data-theme the palette.
+// The browser's own UI colour (address bar, PWA splash) tracks the
+// canvas so a light-themed app doesn't sit under a dark bar.
+const THEME_COLOR: Record<string, string> = { dark: '#1c2027', light: '#F4F6F9', amoled: '#000000' };
+const applySettings = (s: ReturnType<typeof useSettings.getState>) => {
+  applyBrand(s.logoStyle);
+  document.documentElement.lang = s.language;
+  document.documentElement.dataset.theme = s.theme;
+  document.querySelector('meta[name="theme-color"]')
+    ?.setAttribute('content', THEME_COLOR[s.theme] ?? THEME_COLOR.dark);
+};
+applySettings(useSettings.getState());
+useSettings.subscribe(applySettings);
 
 // Code-splitting. MapPage is the landing route (`/`) so it stays
 // eager — pre-loading it lets the map render without a flicker on
@@ -26,6 +43,7 @@ const LineDetailPage = lazy(() => import('./pages/LineDetailPage').then((m) => (
 const AlertsPage = lazy(() => import('./pages/AlertsPage').then((m) => ({ default: m.AlertsPage })));
 const FaultyPage = lazy(() => import('./pages/FaultyPage').then((m) => ({ default: m.FaultyPage })));
 const SettingsPage = lazy(() => import('./pages/SettingsPage').then((m) => ({ default: m.SettingsPage })));
+const NotFoundPage = lazy(() => import('./pages/NotFoundPage').then((m) => ({ default: m.NotFoundPage })));
 
 // Touch-device detection. Tablets have viewport widths in the same
 // range as desktop browsers (≥ 768 px), so the `md:` breakpoint alone
@@ -60,6 +78,7 @@ createRoot(document.getElementById('root')!).render(
             <Route path="/alerts" element={<AlertsPage />} />
             <Route path="/faulty" element={<FaultyPage />} />
             <Route path="/settings" element={<SettingsPage />} />
+            <Route path="*" element={<NotFoundPage />} />
           </Route>
         </Routes>
       </Suspense>

@@ -14,6 +14,10 @@ type Props = {
   size?: Size;
   /** Override navigation: if you already know the route_id, skip the lookup. */
   routeId?: string;
+  /** False inside something that is already a link (a whole clickable
+   *  row): an <a> inside an <a> is invalid HTML, and the inner one would
+   *  swallow the click with a different target. */
+  linked?: boolean;
   className?: string;
 };
 
@@ -22,7 +26,7 @@ const SIZE_CLASS: Record<Size, string> = {
   md: 'min-w-[44px] h-8 px-2 text-[14px]',
 };
 
-export function LineTag({ name, color, size = 'md', routeId, className }: Props) {
+export function LineTag({ name, color, size = 'md', routeId, linked = true, className }: Props) {
   const { byName } = useRoutesIndex();
   const target = routeId ?? byName(name)?.route_id ?? null;
   const bg = colorFallback(color);
@@ -33,7 +37,7 @@ export function LineTag({ name, color, size = 'md', routeId, className }: Props)
     ${className ?? ''}
   `;
 
-  if (target) {
+  if (target && linked) {
     return (
       <Link
         to={`/lines/${encodeURIComponent(target)}`}

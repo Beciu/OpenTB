@@ -20,9 +20,9 @@ export function formatDistance(d: number | undefined | null): string {
   return `${(d / 1000).toFixed(1)} km`;
 }
 
-export function formatRelativeDate(ms: number | undefined): string {
+export function formatRelativeDate(ms: number | undefined, locale?: string): string {
   if (!ms) return '';
-  return new Date(ms).toLocaleString(undefined, {
+  return new Date(ms).toLocaleString(locale, {
     year: 'numeric',
     month: 'long',
     day: 'numeric',

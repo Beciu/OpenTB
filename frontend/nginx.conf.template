@@ -31,7 +31,7 @@ server {
 
     # Same-origin proxy to the backend. Convenience only — the backend is
     # also reachable directly. Catches all of /api/v1/*, /api/docs, and
-    # /api/docs/openapi.yaml uniformly. No header rewriting; NaTB's API
+    # /api/docs/openapi.yaml uniformly. No header rewriting; OpenTB's API
     # is intentionally open.
     location /api/ {
         proxy_pass         ${API_UPSTREAM};
@@ -55,6 +55,18 @@ server {
         proxy_set_header   X-Forwarded-For   $proxy_add_x_forwarded_for;
         proxy_set_header   X-Forwarded-Proto $scheme;
         proxy_read_timeout 120s;
+    }
+
+    # Vehicle sprites live in stb/ and opentb/ (public/vehicles/SOURCES.md).
+    # A browser still running an earlier build asks for the old flat path;
+    # without this it got index.html and drew empty vehicle boxes.
+    location ~ ^/vehicles/([^/]+)$ {
+        try_files $uri /vehicles/stb/$1 /vehicles/opentb/$1 =404;
+    }
+
+    # A missing sprite is a 404, never the HTML shell.
+    location /vehicles/ {
+        try_files $uri =404;
     }
 
     # Cheap healthcheck for Docker — no upstream call.

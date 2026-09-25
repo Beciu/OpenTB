@@ -12,3 +12,6 @@
 **/.vite
 **/*.tsbuildinfo
 **/*.log
+
+# STB site images downloaded for the sprite provenance check (local reference only)
+/stb-site-sprites/

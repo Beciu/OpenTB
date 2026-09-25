@@ -579,31 +579,48 @@ export type Vehicle = {
   type: string;
 };
 
+// Last good vehicle list per (line, direction). info.stb throttles in
+// bursts (412s, dropped connections); without this, one failed poll
+// blanks every live vehicle on the line for a refresh and they pop back
+// on the next. A list up to VEHICLES_STALE_OK_MS old is served instead.
+const vehiclesLastGood = new Map<string, { at: number; list: Vehicle[] }>();
+const VEHICLES_STALE_OK_MS = 60_000;
+
 // directionId: 0 = tour, 1 = retour.
 export async function fetchVehicles(lineId: number, directionId: 0 | 1): Promise<Vehicle[]> {
   const key = `v:${lineId}:${directionId}`;
   return vehiclesCache.get(key, async () => {
-    const res = await fetchWithBackoff(
-      `${config.infoStb.vehicles}/${lineId}/vehicles/${directionId}?lang=ro`,
-      'protobuf',
-    );
-    if (!res.ok) throw new Error(`/vehicles returned ${res.status}`);
-    const buf = new Uint8Array(await res.arrayBuffer());
-    const out: Vehicle[] = [];
-    for (const top of parseMessage(buf)) {
-      if (top.fn !== 1 || !top.bytes) continue;
-      const m = parseMessage(top.bytes);
-      let id = 0, lat = 0, lon = 0, fleet = '', type = '';
-      for (const f of m) {
-        if (f.fn === 1 && f.varint != null) id = f.varint;
-        else if (f.fn === 2 && f.dbl != null) lat = f.dbl;
-        else if (f.fn === 3 && f.dbl != null) lon = f.dbl;
-        else if (f.fn === 4 && f.bytes) fleet = asString(f.bytes);
-        else if (f.fn === 5 && f.bytes) type = asString(f.bytes);
+    try {
+      const res = await fetchWithBackoff(
+        `${config.infoStb.vehicles}/${lineId}/vehicles/${directionId}?lang=ro`,
+        'protobuf',
+      );
+      if (!res.ok) throw new Error(`/vehicles returned ${res.status}`);
+      const buf = new Uint8Array(await res.arrayBuffer());
+      const out: Vehicle[] = [];
+      for (const top of parseMessage(buf)) {
+        if (top.fn !== 1 || !top.bytes) continue;
+        const m = parseMessage(top.bytes);
+        let id = 0, lat = 0, lon = 0, fleet = '', type = '';
+        for (const f of m) {
+          if (f.fn === 1 && f.varint != null) id = f.varint;
+          else if (f.fn === 2 && f.dbl != null) lat = f.dbl;
+          else if (f.fn === 3 && f.dbl != null) lon = f.dbl;
+          else if (f.fn === 4 && f.bytes) fleet = asString(f.bytes);
+          else if (f.fn === 5 && f.bytes) type = asString(f.bytes);
+        }
+        if (id > 0) out.push({ id, lat, lon, fleet, type });
       }
-      if (id > 0) out.push({ id, lat, lon, fleet, type });
+      vehiclesLastGood.set(key, { at: Date.now(), list: out });
+      return out;
+    } catch (err) {
+      const last = vehiclesLastGood.get(key);
+      if (last && Date.now() - last.at <= VEHICLES_STALE_OK_MS) {
+        log.debug('vehicles fetch failed, serving last good list', { lineId, directionId, err: String(err) });
+        return last.list;
+      }
+      throw err;
     }
-    return out;
   });
 }
 
@@ -779,6 +796,60 @@ export async function fetchLineStopUpcoming(
   const flat: number[] = [];
   for (const arr of all.values()) flat.push(...arr);
   return flat.sort((a, b) => a - b);
+}
+
+/* --------------------- Public API: stop catalog (bbox) --------------------- */
+
+// `/lines/v2/home/stops/{south}/{west}/{north}/{east}` — protobuf, note
+// the latitude-first order. Every stop info.stb knows inside the box:
+// surface stations, metro stations and ticket offices, told apart by
+// `type` ("STATION", "SUBWAY_STATION", "TICKET_OFFICE").
+export type CatalogStop = { id: number; lat: number; lon: number; name: string; type: string };
+export type Bbox = { south: number; west: number; north: number; east: number };
+
+export async function fetchStopCatalog(b: Bbox): Promise<CatalogStop[]> {
+  const res = await fetchWithBackoff(
+    `${config.infoStb.homeStops}/${b.south}/${b.west}/${b.north}/${b.east}`,
+    'protobuf',
+  );
+  if (!res.ok) throw new Error(`/lines/v2/home/stops returned ${res.status}`);
+  const buf = new Uint8Array(await res.arrayBuffer());
+  const out: CatalogStop[] = [];
+  for (const top of parseMessage(buf)) {
+    if (top.fn !== 1 || !top.bytes) continue;
+    let id = 0, lat = 0, lon = 0, name = '', type = '';
+    for (const f of parseMessage(top.bytes)) {
+      if (f.fn === 1 && f.varint != null) id = f.varint;
+      else if (f.fn === 2 && f.dbl != null) lat = f.dbl;
+      else if (f.fn === 3 && f.dbl != null) lon = f.dbl;
+      else if (f.fn === 4) name = extractStringFromField(f) ?? '';
+      else if (f.fn === 6 && f.bytes) type = asString(f.bytes);
+    }
+    if (id > 0) out.push({ id, lat, lon, name, type });
+  }
+  return out;
+}
+
+// `/lines/stops/{stopId}` — JSON detail card for one catalog stop. For a
+// ticket office it carries the address (`description`) and the weekly
+// opening hours; `lines` is always empty there.
+export type StopDetails = {
+  name?: string;
+  description?: string;
+  transport_type?: string;
+  has_disability?: boolean | null;
+  ticket_office?: {
+    ticketOfficeSchedule?: { weekday?: string; saturday?: string; sunday?: string };
+  } | null;
+};
+
+export async function fetchStopDetails(stopId: number | string): Promise<StopDetails> {
+  const res = await fetchWithBackoff(
+    `${config.infoStb.stopArrivals}/${encodeURIComponent(String(stopId))}?lang=ro`,
+    'json',
+  );
+  if (!res.ok) throw new Error(`/lines/stops returned ${res.status}`);
+  return (await res.json()) as StopDetails;
 }
 
 /* ----------------------- Public API: stop arrivals ------------------------- */

@@ -246,12 +246,13 @@ name, color, type, organization. Effectively equivalent to
 data per call without explicit `dir` selection — the response embeds
 which direction was returned.
 
-### `GET /lines/v2/home/stops/{west}/{south}/{east}/{north}` — bbox stop catalog
+### `GET /lines/v2/home/stops/{south}/{west}/{north}/{east}` — bbox stop catalog
 
 **Protobuf** (`application/octet-stream`). Takes a bounding box as
-four lat/lon path segments (slash-separated). Returns every stop in
-the box, mixed surface + metro + rail. Each stop is a `fn=1` repeated
-sub-message:
+four path segments, **latitude first**: south, west, north, east (any
+other order returns an empty body). Returns every stop in the box:
+surface stations, metro stations and ticket offices. Each stop is a
+`fn=1` repeated sub-message:
 
 ```text
 fn=1 msg:
@@ -259,13 +260,39 @@ fn=1 msg:
   fn=2   double     latitude
   fn=3   double     longitude
   fn=4   string|msg name (sometimes nested for partial-string encoding)
-  fn=6   string     type ("STATION", "SUBWAY_STATION")
+  fn=6   string     type ("STATION", "SUBWAY_STATION", "TICKET_OFFICE")
   fn=10  string     color (`#RRGGBB`)
 ```
 
 Useful for warming a stop catalog quickly without walking every line.
 At tight bboxes (~50 m), returns just metadata; at wider bboxes,
 returns the full mix.
+
+### Ticket offices
+
+Ticket offices and ticket vending machines are catalog stops of type
+`TICKET_OFFICE` (142 across Bucharest + Ilfov in September 2026;
+machines are named "TVM …"). Their detail card comes from
+`GET /lines/stops/{stopId}` (JSON):
+
+```json
+{
+  "lines": [],
+  "name": "Piata Progresul",
+  "description": "Sos. Giurgiului nr. 79, sector 4",
+  "transport_type": "TICKET_OFFICE",
+  "ticket_office": {
+    "ticketOfficeSchedule": { "weekday": "06:00-20:00", "saturday": "06:00-20:00", "sunday": "06:00-13:00" }
+  },
+  "has_disability": false
+}
+```
+
+- `description` is the street address.
+- Schedule values are `"HH:MM-HH:MM"`, `"00:00-24:00"` for non-stop,
+  or `"INCHIS"` (closed). A few use dots (`"06.00-13.00"`).
+- `has_disability` was `false` for every office when surveyed.
+- No other fields (no photo, no payment methods).
 
 ### `GET /agency?lang=ro` — operator catalog
 
@@ -355,7 +382,7 @@ surface stop ids info.stb returns happen to coincide with TPBI GTFS
 GTFS has no `3334`. GTFS's "Piața Sfanta Vineri" is `11072`. Coords
 match within ~30 m but the ids don't. Treat info.stb stop ids as
 **a separate namespace** that frequently overlaps with GTFS for
-surface stops but isn't a subset relation. NaTB's outbound API
+surface stops but isn't a subset relation. OpenTB's outbound API
 prefixes info.stb-sourced stops with `istb_<n>` to keep them
 disambiguated from GTFS ids.
 

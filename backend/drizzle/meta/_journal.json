@@ -15,6 +15,13 @@
       "when": 1778704661099,
       "tag": "0001_purple_flatman",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1790006871070,
+      "tag": "0002_fleet_history",
+      "breakpoints": true
     }
   ]
 }

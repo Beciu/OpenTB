@@ -244,8 +244,8 @@ export const routeShapeDirections = pgTable(
 /* ------------------------------ Fleet tables ------------------------------ */
 
 // Per-fleet-# vehicle table, seeded from data/vehicles.csv. Currently
-// holds 505 trams (translated from the upstream community-curated
-// tramvaie.csv) but the schema accepts any class via transport_type, so
+// holds 506 trams (translated from the curated tramvaie.csv) but the
+// schema accepts any class via transport_type, so
 // future per-id buses or trolleybuses (e.g. a forum-curated bus list)
 // can land here too. lookupVehicle() reads transport_type from the row
 // and falls through to vehicle_ranges only when no exact match exists.
@@ -254,9 +254,13 @@ export const vehicleModels = pgTable('vehicle_models', {
   transportType: text('transport_type').notNull().default('tram'),
   model: text('model').notNull(),
   subModel: text('sub_model'),
+  // Model before a rebuild (e.g. V3A-93 for a tram rebuilt to V3A-93 PPC).
+  originalModel: text('original_model'),
   registration: text('registration'),
   yearBuilt: integer('year_built'),
   depot: text('depot'),
+  // Rebuilds, repaints, depot transfers.
+  history: text('history'),
   notes: text('notes'),
   importedAt: timestamp('imported_at', { withTimezone: true }).notNull().defaultNow(),
 });

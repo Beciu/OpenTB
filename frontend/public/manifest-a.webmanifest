@@ -1,0 +1,31 @@
+{
+  "id": "/",
+  "name": "OpenTB",
+  "short_name": "OpenTB",
+  "description": "Real-time public transport for Bucharest",
+  "theme_color": "#1c2027",
+  "background_color": "#1c2027",
+  "display": "standalone",
+  "start_url": "/",
+  "scope": "/",
+  "icons": [
+    {
+      "src": "/brand/icon-a-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/brand/icon-a-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/brand/icon-a-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

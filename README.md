@@ -1,13 +1,13 @@
-# NaTB
+# OpenTB
 
 A self-hostable, real-time public-transport companion for Bucharest. Browse
 trams, trolleybuses, buses and metro lines on a live map, see arrivals at any
 stop, follow a line as it traces itself across the city, and check service
 alerts — installable as a PWA, runnable in two `docker compose up` commands.
 
-NaTB is an independent re-implementation inspired by **[NexTB][nextb]** by
+OpenTB is an independent re-implementation inspired by **[NexTB][nextb]** by
 [rocristoi][rocristoi]. The original was a React Native / Expo mobile app
-for iOS & Android with a Node.js companion API; NaTB is a web-first PWA
+for iOS & Android with a Node.js companion API; OpenTB is a web-first PWA
 with a fresh TypeScript backend, designed to be deployed by anyone in
 under a minute.
 
@@ -20,6 +20,18 @@ under a minute.
 
 - **Live map** — every stop on the Bucharest/Ilfov network, clustered for
   performance, dimmed OSM tiles for clarity.
+- **Stops coloured by what serves them** — tram red, trolleybus green, bus
+  blue, regional bus purple (the line colours); a stop served by several has
+  its outline split between them. Zoomed in, leave the map still for a
+  moment and each such stop shows a badge per mode, which tucks back in as
+  soon as you move; tap a badge to see only that mode at that stop. Metro
+  stations show the Metrorex logo, ticket offices and machines a ticket
+  (green office, red machine).
+- **Stop search** — find any stop by name from the map. Forgiving about
+  diacritics, abbreviations (`Bd.`, `Sos.`, `Pta`, `C.F.R.`) and typos, with
+  a "did you mean" suggestion; a station with several stops lists them by
+  street so you can pick your direction. Recent picks are remembered on the
+  device.
 - **Stop arrivals** — tap a stop, see what's coming and how far away each
   vehicle is, with AC status, passenger count and an inline vehicle
   pictogram. Polls every 10 s while a stop is selected.
@@ -71,7 +83,7 @@ under a minute.
   data, AC reports and alerts to Postgres.
 - **`db/`** (postgres:18-alpine) — single Postgres instance shared by the
   backend. Schema is managed by Drizzle migrations applied automatically at
-  backend startup. Data lives in the `natb-pg-data` Docker volume.
+  backend startup. Data lives in the `opentb-pg-data` Docker volume.
 - **`docker-compose.yml`** — orchestrates all three services with sensible
   defaults.
 
@@ -85,27 +97,44 @@ the seed short-circuits and writes nothing.
 | File | What it holds | Authoring |
 | --- | --- | --- |
 | `backend/data/vehicles.csv` | Per-fleet-# rows (currently 505 trams) | Generated from `data/tramvaie.csv` via the converter script |
-| `backend/data/ranges.csv` | ID-range rows (buses + trolleybuses) | NaTB-maintained |
-| `backend/data/modele.csv` | Per-model attributes (currently `has_ac`) | NaTB-maintained |
+| `backend/data/ranges.csv` | ID-range rows (buses + trolleybuses) | OpenTB-maintained |
+| `backend/data/modele.csv` | Per-model attributes (currently `has_ac`) | OpenTB-maintained |
 
-The community-curated tramvaie.csv lives separately at `data/tramvaie.csv`
-in its original Romanian-column format. To pull in upstream updates:
+The curated tramvaie.csv lives separately at `data/tramvaie.csv` in its
+Romanian-column format. To pull in updates:
 
 ```bash
-# Replace data/tramvaie.csv with the latest upstream version, then:
+# Replace data/tramvaie.csv with the latest curated version, then:
 python3 data/convert_tramvaie.py
 docker compose build backend
 docker compose up -d
 ```
 
-`convert_tramvaie.py` translates the Romanian schema (`Nr parc`, `Tip`, …)
-into the unified English schema with `transport_type=tram` added on every
-row, writing the result to `backend/data/vehicles.csv`. The file is
+`convert_tramvaie.py` translates the Romanian schema (`Nr parc`,
+`Tip actual`, `Tip initial`, `Istoric`, …) into the unified English schema
+with `transport_type=tram` added on every row, writing the result to
+`backend/data/vehicles.csv`. The source may be saved as ANSI or UTF-8;
+both are read correctly. The file is
 committed to the repo so a fresh checkout doesn't require Python on the
 build host. Running the script is only needed when upstream changes.
 
 Edits to `ranges.csv` or `modele.csv` follow the same image-rebuild flow,
 without the converter step.
+
+### Vehicle sprites
+
+Sprites live in `frontend/public/vehicles/`, filed by origin: `stb/` for
+STB's pictograms (including one repainted from them) and `opentb/` for
+art drawn for this project, with every file listed in
+[`SOURCES.md`](frontend/public/vehicles/SOURCES.md). The folder does not
+change the lookup, so a name must be unique across both (the build fails on
+a duplicate). Sprites are named after the model
+the API returns, lowercased with spaces turned into hyphens — model
+`V3A-93 PPC` → `v3a-93-ppc.png`. A one-off livery for a single vehicle
+appends its fleet number (`bucur-lf-401.gif`). Vehicles with no known
+model fall back to their class sprite (`tram.png`, `trolleybus.png`,
+`bus.png`, `metro.svg`). Any image format works; dropping in a correctly
+named file needs no code change, only a frontend rebuild.
 
 The seeds are **CSV-authoritative**: every column the seed reads is
 overwritten on each apply, and rows whose primary key is no longer present
@@ -116,7 +145,7 @@ are never touched.
 
 ```bash
 git clone <this-repo>
-cd NaTB
+cd OpenTB
 cp .env.example .env
 docker compose up -d --build
 ```
@@ -172,14 +201,42 @@ npm run dev          # listens on :5173, proxies /api to :3000
 The frontend dev server speaks plain HTTP and won't register the service
 worker (PWA features only kick in on the production build).
 
+## Independent project / Proiect independent
+
+OpenTB is an **independent project**. It is not an official STB application and
+is not affiliated with STB. Some of the vehicle pictograms used in the app are
+graphic elements created by STB and taken from STB, one of them repainted; the
+others were drawn for OpenTB. Which is which is listed in
+[`frontend/public/vehicles/SOURCES.md`](frontend/public/vehicles/SOURCES.md).
+The live-data API does not belong to STB: it
+is developed and run by TPBI (Asociația de Dezvoltare Intercomunitară Zona
+Metropolitană București, office@tpbi.ro) through `maps.mo-bi.ro`, and questions
+about its use should go to TPBI.
+
+This follows the written reply from STB (Departamentul Marketing, Serviciul
+Comunicare), reg. no. 14310 of 26 May 2026, which asked that the origin of the
+pictograms be stated clearly and that the app be identified plainly as an
+independent project so nobody mistakes it for the official STB app.
+
+> **Română.** OpenTB este un proiect independent. Nu este o aplicație oficială
+> STB și nu este afiliat cu STB. O parte dintre pictogramele vehiculelor din
+> aplicație sunt elemente grafice realizate de STB și au fost preluate de la
+> STB, una dintre ele recolorată; celelalte au fost desenate pentru OpenTB
+> (lista completă: `frontend/public/vehicles/SOURCES.md`). API-ul cu date în
+> timp real nu aparține STB, fiind dezvoltat și administrat de TPBI (Asociația
+> de Dezvoltare Intercomunitară Zona Metropolitană București, office@tpbi.ro),
+> prin intermediul platformei `maps.mo-bi.ro`. Pentru aspecte privind utilizarea
+> acestuia, eventuale limitări sau condiții de utilizare, adresați-vă direct
+> TPBI. Conform răspunsului scris al STB nr. 14310 din 26 mai 2026.
+
 ## Credits
 
-NaTB stands on the shoulders of several public-good projects and
+OpenTB stands on the shoulders of several public-good projects and
 data sources. Specifically:
 
 - **[NexTB][nextb] by [rocristoi][rocristoi]** — the original concept,
   the data integration patterns, and the per-tram model lookup table
-  (now `data/tramvaie.csv`). NaTB is a separate re-implementation that
+  (now `data/tramvaie.csv`). OpenTB is a separate re-implementation that
   inherited the project's starting point with attribution.
 - **[STB][stb] (Societatea de Transport București)** — operates the
   network and publishes the real-time vehicle and service-alerts feeds
@@ -187,7 +244,7 @@ data sources. Specifically:
 - **[TPBI][tpbi] (Transport Public București-Ilfov)** — publishes the
   daily-updated GTFS dataset at `gtfs.tpbi.ro`.
 - **[mo-bi.ro][mobi]** — exposes the public real-time passenger-count
-  feed consumed by both NexTB and NaTB.
+  feed consumed by both NexTB and OpenTB.
 - **[Asociația Metrou Ușor][metrouusor]** — the community forum at
   `forum.metrouusor.com` whose ["Lista tramvaie STB"][lista] thread is
   the source of `tramvaie.csv`. Principal curator: forum user *V2A*,
@@ -196,6 +253,9 @@ data sources. Specifically:
   License][odbl]. Tiles served from the OSM standard tile server.
 - **[metrouusor.com][metrouusor]** — the wider portal documenting
   Bucharest's transit network, referenced for vehicle classifications.
+- **[Material Symbols][symbols] by Google** — the ticket icon marking ticket
+  offices and machines on the map (`confirmation_number`), under the Apache
+  License 2.0.
 
 [stb]: https://stbsa.ro
 [tpbi]: https://tpbi.ro
@@ -203,11 +263,12 @@ data sources. Specifically:
 [metrouusor]: https://metrouusor.com
 [lista]: https://forum.metrouusor.com/ViewTopic?topicId=5344
 [osm]: https://www.openstreetmap.org
+[symbols]: https://fonts.google.com/icons
 [odbl]: https://www.openstreetmap.org/copyright
 
 ## License
 
-NaTB is licensed under the **GNU Affero General Public License v3.0**, the
+OpenTB is licensed under the **GNU Affero General Public License v3.0**, the
 same license as the upstream [NexTB][nextb] project. See [`LICENSE`](LICENSE)
 for the full text.
 
@@ -218,4 +279,4 @@ of your modifications available to the users of that service. This is what
 
 The mapping data displayed in the app is © OpenStreetMap contributors,
 ODbL. The transit data (vehicles, stops, schedules, alerts) is the property
-of STB, TPBI and the upstream operators — NaTB only proxies it.
+of STB, TPBI and the upstream operators — OpenTB only proxies it.

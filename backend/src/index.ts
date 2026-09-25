@@ -17,11 +17,13 @@ import { warmStbAuth } from './services/stbAuth.js';
 import { startAlertsSync } from './services/alertsSync.js';
 import { syncRoutesToInfoStb } from './services/routesMapping.js';
 import { startPolylineSync } from './services/polylineSync.js';
+import { startTicketOfficeSync } from './services/ticketOffices.js';
 import * as upstreamHealth from './services/upstreamHealth.js';
 import { stopsRouter } from './routes/stops.js';
 import { routesRouter } from './routes/routes.js';
 import { acReportsRouter } from './routes/acReports.js';
 import { alertsRouter } from './routes/alerts.js';
+import { ticketOfficesRouter } from './routes/ticketOffices.js';
 
 // Boot stage gates the API. Until we're `ready`, /api/* returns 503 and
 // /health reports the current stage so external probes can distinguish
@@ -35,7 +37,7 @@ const setStage = (s: BootStage) => {
 
 const app = new Hono();
 
-// CORS: NaTB is meant to be self-hostable and openly callable. The default
+// CORS: OpenTB is meant to be self-hostable and openly callable. The default
 // is `*` (any origin), but operators can lock the API to a specific frontend
 // origin via CORS_ORIGIN.
 app.use(
@@ -98,6 +100,7 @@ app.route('/api/v1', stopsRouter);
 app.route('/api/v1', routesRouter);
 app.route('/api/v1', acReportsRouter);
 app.route('/api/v1', alertsRouter);
+app.route('/api/v1', ticketOfficesRouter);
 
 // Per-upstream health snapshot. Useful for ops + the frontend debug
 // overlay. Lightweight: in-memory state, no upstream calls.
@@ -138,7 +141,7 @@ const SWAGGER_HTML = `<!doctype html>
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>NaTB API</title>
+  <title>OpenTB API</title>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/swagger-ui-dist@5/swagger-ui.css" />
   <style>body { margin: 0; }</style>
 </head>
@@ -177,7 +180,7 @@ async function bootstrap() {
       hostname: '0.0.0.0',
     },
     (info) => {
-      log.info('NaTB backend listening', { port: info.port, cors: config.corsOrigin });
+      log.info('OpenTB backend listening', { port: info.port, cors: config.corsOrigin });
     },
   );
 
@@ -221,6 +224,8 @@ async function bootstrap() {
   // Geometry sync loop. Runs forever in the background, hash-gating
   // per-polyline geometry recomputes; see polylineSync.ts.
   startPolylineSync();
+  // Ticket offices: loaded once now, refreshed daily.
+  startTicketOfficeSync();
 }
 
 bootstrap().catch((err) => {

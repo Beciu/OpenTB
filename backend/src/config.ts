@@ -7,7 +7,7 @@ function num(v: string | undefined, def: number): number {
 
 // CORS_ORIGIN can be:
 //   - "*" (default) — open API, any origin
-//   - a single origin like "https://natb.example.com"
+//   - a single origin like "https://opentb.example.com"
 //   - a comma-separated list "https://a.example.com,https://b.example.com"
 export type PolylineSweepTarget = 'all' | 'alerts_present' | 'likely_diverted';
 
@@ -66,7 +66,13 @@ export const config = {
     // multi-ETA per line plus honest has_disability — used in place of
     // /lines/stops for richer data.
     stopArrivalsLegacy: process.env.INFO_STB_STOP_ARRIVALS_LEGACY_URL || 'https://info.stb.ro/api/web/v2-6/lines/stop',
+    // Stop catalog by bounding box — `${url}/{south}/{west}/{north}/{east}`.
+    // Source of the ticket-office list (type TICKET_OFFICE).
+    homeStops: process.env.INFO_STB_HOME_STOPS_URL || 'https://info.stb.ro/api/web/v2-6/lines/v2/home/stops',
   },
+  // How often the ticket-office list (locations, addresses, opening
+  // hours) is re-read from info.stb. It changes rarely; default daily.
+  ticketOfficesRefreshMs: num(process.env.TICKET_OFFICES_REFRESH_MS, 24 * 60 * 60 * 1000),
   // Vehicle position must be at most this old to be considered "fresh".
   // Stale vehicles are filtered out per line in the arrivals response.
   vehiclePositionMaxAgeMs: num(process.env.VEHICLE_POSITION_MAX_AGE_MS, 120_000),

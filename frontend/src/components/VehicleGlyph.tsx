@@ -1,22 +1,27 @@
 // Vehicle pictogram: model image → class generic → inline SVG, in that
-// order. Image files live under frontend/public/vehicles/.
+// order. Image files live under frontend/public/vehicles/. Sized so the
+// vehicle body is `bodyPx` tall whatever the sprite's pixel scale; the
+// image never grows wider than its container.
 
 import { useState } from 'react';
 import type { VehicleClass } from '../types';
-import { classImage, modelImage } from './vehicleImages';
+import { classImage, modelImage, spriteBox } from './vehicleImages';
 
 type Props = {
   /** Model name from the backend (e.g. "Otokar Kent 12m"). Optional. */
   model?: string | null;
+  /** Fleet number — picks a one-off livery sprite when one exists. */
+  fleet?: string | null;
   /** Class — required for the generic fallback. */
   cls?: VehicleClass | null;
-  /** Tailwind classes to size the rendering, e.g. `h-9 w-14`. */
-  className?: string;
+  /** Rendered height of the vehicle body, in CSS pixels. */
+  bodyPx: number;
 };
 
-export function VehicleGlyph({ model, cls, className }: Props) {
+export function VehicleGlyph({ model, fleet, cls, bodyPx }: Props) {
   const [failed, setFailed] = useState(false);
-  const url = !failed ? (modelImage(model) ?? classImage(cls)) : null;
+  const url = !failed ? (modelImage(model, fleet) ?? classImage(cls)) : null;
+  const box = spriteBox(failed ? null : model, failed ? null : cls, bodyPx, fleet);
 
   if (url) {
     return (
@@ -24,24 +29,24 @@ export function VehicleGlyph({ model, cls, className }: Props) {
         src={url}
         alt=""
         aria-hidden="true"
-        className={className}
         onError={() => setFailed(true)}
-        style={{ objectFit: 'contain' }}
+        style={{ width: box.w, maxWidth: '100%', height: 'auto', display: 'block' }}
       />
     );
   }
-  return <InlineGlyph cls={cls ?? 'bus'} className={className} />;
+  return <InlineGlyph cls={cls ?? 'bus'} width={box.w} height={box.h} />;
 }
 
 // Last-resort inline SVG. Same three categories as before; metro/rail
 // fall through to the bus-shaped silhouette since those modes always
 // have a static asset in practice and we'd rarely hit this path.
-function InlineGlyph({ cls, className }: { cls: VehicleClass; className?: string }) {
+function InlineGlyph({ cls, width, height }: { cls: VehicleClass; width: number; height: number }) {
   const showPantograph = cls === 'tram' || cls === 'trolleybus';
   return (
     <svg
       viewBox="0 0 32 22"
-      className={className}
+      width={width}
+      height={height}
       fill="none"
       aria-hidden="true"
       preserveAspectRatio="xMidYMid meet"

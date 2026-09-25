@@ -10,6 +10,7 @@
 // `unknown` renders nothing — better silence than a guess.
 
 import type { DeviationStatus } from '../types';
+import { useT } from '../lib/i18n';
 
 type Props = {
   status: DeviationStatus;
@@ -52,6 +53,7 @@ const VISUAL: Record<DeviationStatus, Visual | null> = {
 };
 
 export function DeviationTag({ status, className }: Props) {
+  const t = useT();
   const v = VISUAL[status];
   if (!v) return null;
   return (
@@ -64,7 +66,7 @@ export function DeviationTag({ status, className }: Props) {
       `}
       style={{ background: v.bg, color: v.color, borderColor: v.border }}
     >
-      {v.text}
+      {t(v.text)}
     </span>
   );
 }

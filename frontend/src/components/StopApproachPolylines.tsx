@@ -1,7 +1,10 @@
-// Orange polyline slice from the furthest-back approaching vehicle
-// to the selected stop, one per (route, direction). Renders below
-// the stop circles via a custom pane (z-index 350) so the dots stay
-// readable on top.
+// Polyline slice from the furthest-back approaching vehicle to the
+// selected stop, one per (route, direction), in the line's mode colour:
+// tram red, trolleybus green, bus blue; regional, night and City Tour
+// buses in their own Lines-tab colours (mapConfig). Where paths
+// of different colours share a street they run side by side as stripes
+// of one ribbon (lib/ribbon). Renders below the stop circles via a
+// custom pane (z-index 350) so the dots stay readable on top.
 
 import { useEffect, useRef } from 'react';
 import L from 'leaflet';
@@ -9,6 +12,8 @@ import { useMap } from 'react-leaflet';
 import type { LatLon, RouteShapeResponse } from '../types';
 import type { ApproachingVehicle } from './ApproachingVehiclesLayer';
 import { projectOntoPolyline, slicePolyline } from '../lib/polyline';
+import { layRibbons } from '../lib/ribbon';
+import { CITY_TOUR_COLOR, MODE_COLOR, NIGHT_BUS_COLOR, REGIONAL_BUS_COLOR } from './mapConfig';
 
 type Props = {
   stop: { lat: number; lon: number } | null;
@@ -20,8 +25,34 @@ type Props = {
   shapesVersion: number;
 };
 
-// --color-primary, hard-coded because Leaflet needs a concrete string.
-const SLICE_COLOR = '#E66D4D';
+const SLICE_WEIGHT = 5;
+// Centre-to-centre distance of side-by-side stripes, in pixels; a hair
+// under the weight so no map shows through between them.
+const STRIPE_SPACING = 4.5;
+// Stripe order across a shared street.
+const COLOR_ORDER = [MODE_COLOR.tram, MODE_COLOR.trolleybus, MODE_COLOR.bus, NIGHT_BUS_COLOR, CITY_TOUR_COLOR, REGIONAL_BUS_COLOR];
+
+// A polyline whose vertices are shifted sideways by `slots[i]` stripe
+// widths along `normals[i]` ([east, north]). The shift is applied in
+// screen pixels on every projection, so stripes stay the same distance
+// apart at any zoom.
+type RibbonOptions = L.PolylineOptions & { normals: [number, number][]; slots: number[]; spacing: number };
+type PolylineInternals = { _rings: L.Point[][]; options: RibbonOptions };
+const polylineProject = (L.Polyline.prototype as unknown as { _project(): void })._project;
+const RibbonLine = L.Polyline.extend({
+  _project(this: PolylineInternals) {
+    polylineProject.call(this);
+    const { normals, slots, spacing } = this.options;
+    const ring = this._rings[0];
+    if (!ring || ring.length !== slots.length) return;
+    for (let i = 0; i < ring.length; i++) {
+      const o = slots[i] * spacing;
+      if (o === 0) continue;
+      // Screen y grows southward.
+      ring[i] = L.point(ring[i].x + normals[i][0] * o, ring[i].y - normals[i][1] * o);
+    }
+  },
+}) as unknown as new (latlngs: L.LatLngExpression[], options: RibbonOptions) => L.Polyline;
 
 export function StopApproachPolylines({ stop, vehicles, getShape, shapesVersion }: Props) {
   const map = useMap();
@@ -31,7 +62,7 @@ export function StopApproachPolylines({ stop, vehicles, getShape, shapesVersion 
   // = 600). Created lazily; createPane is idempotent.
   const rendererRef = useRef<L.Renderer | null>(null);
   if (!rendererRef.current) {
-    const PANE = 'natb-approach-paths';
+    const PANE = 'opentb-approach-paths';
     if (!map.getPane(PANE)) {
       const pane = map.createPane(PANE);
       pane.style.zIndex = '350';
@@ -47,64 +78,24 @@ export function StopApproachPolylines({ stop, vehicles, getShape, shapesVersion 
     }
     if (!stop || vehicles.length === 0) return;
 
-    // Group by (route, direction) — one slice per group, anchored at
-    // the vehicle furthest behind the stop on the polyline.
-    type GroupKey = string;
-    const groups = new Map<
-      GroupKey,
-      { routeId: string; direction: 0 | 1; vehicles: ApproachingVehicle[] }
-    >();
-    for (const v of vehicles) {
-      const key = `${v.route_id}|${v.direction}`;
-      let g = groups.get(key);
-      if (!g) {
-        g = { routeId: v.route_id, direction: v.direction, vehicles: [] };
-        groups.set(key, g);
-      }
-      g.vehicles.push(v);
-    }
-
-    const stopLatLon: LatLon = [stop.lat, stop.lon];
     const group = L.layerGroup();
     let anyAdded = false;
-
-    for (const { routeId, direction, vehicles: vs } of groups.values()) {
-      const shape = getShape(routeId);
-      if (!shape) continue;
-      const polyline = direction === 0 ? shape.tour : shape.retour;
-      if (!polyline || polyline.length < 2) continue;
-
-      const stopProj = projectOntoPolyline(stopLatLon, polyline);
-      if (!stopProj) continue;
-
-      // Only vehicles on the approaching side count for the slice's
-      // back end — drawing past the stop would misrepresent the
-      // approach corridor. Past-stop markers are still drawn by the
-      // vehicle layer; they just don't anchor a slice here.
-      let backProj: ReturnType<typeof projectOntoPolyline> = null;
-      for (const v of vs) {
-        const proj = projectOntoPolyline([v.lat, v.lon], polyline);
-        if (!proj) continue;
-        if (proj.arcLength >= stopProj.arcLength) continue;
-        if (!backProj || proj.arcLength < backProj.arcLength) {
-          backProj = proj;
-        }
-      }
-      if (!backProj) continue;
-
-      const path = slicePolyline(polyline, backProj, stopProj);
-      if (path.length < 2) continue;
-      // Snap the slice's final point to the stop itself — the
-      // polyline projection often lands a few metres off the actual
-      // stop sign (road centerline vs kerbside).
-      path.push(stopLatLon);
-
-      L.polyline(path, {
-        color: SLICE_COLOR,
-        weight: 5,
-        opacity: 0.9,
+    const slices = approachSlices(stop, vehicles, getShape);
+    const laid = layRibbons(slices.map((s) => ({
+      path: s.path,
+      color: s.color,
+      order: COLOR_ORDER.includes(s.color) ? COLOR_ORDER.indexOf(s.color) : COLOR_ORDER.length,
+    })));
+    for (const r of laid) {
+      new RibbonLine(r.points, {
+        color: r.color,
+        weight: SLICE_WEIGHT,
+        opacity: 1,
+        normals: r.normals,
+        slots: r.slots,
+        spacing: STRIPE_SPACING,
         renderer: rendererRef.current ?? undefined,
-        className: 'natb-route-line',
+        className: 'opentb-route-line',
         interactive: false,
       }).addTo(group);
       anyAdded = true;
@@ -124,4 +115,62 @@ export function StopApproachPolylines({ stop, vehicles, getShape, shapesVersion 
   }, [stop, vehicles, shapesVersion, getShape, map]);
 
   return null;
+}
+
+export type ApproachSlice = { path: LatLon[]; color: string };
+
+// One path per (route, direction): the route line from the vehicle
+// furthest behind the stop up to the stop itself. Shared with the map's
+// follow-the-approach camera (MapView), so it frames exactly what's drawn.
+export function approachSlices(
+  stop: { lat: number; lon: number },
+  vehicles: ApproachingVehicle[],
+  getShape: (routeId: string) => RouteShapeResponse | null,
+): ApproachSlice[] {
+  const groups = new Map<string, { routeId: string; direction: 0 | 1; color: string; vehicles: ApproachingVehicle[] }>();
+  for (const v of vehicles) {
+    const key = `${v.route_id}|${v.direction}`;
+    let g = groups.get(key);
+    if (!g) {
+      g = { routeId: v.route_id, direction: v.direction, color: v.line_color, vehicles: [] };
+      groups.set(key, g);
+    }
+    g.vehicles.push(v);
+  }
+
+  const stopLatLon: LatLon = [stop.lat, stop.lon];
+  const out: ApproachSlice[] = [];
+  for (const { routeId, direction, color, vehicles: vs } of groups.values()) {
+    const shape = getShape(routeId);
+    if (!shape) continue;
+    const polyline = direction === 0 ? shape.tour : shape.retour;
+    if (!polyline || polyline.length < 2) continue;
+
+    const stopProj = projectOntoPolyline(stopLatLon, polyline);
+    if (!stopProj) continue;
+
+    // Only vehicles on the approaching side count for the slice's
+    // back end — drawing past the stop would misrepresent the
+    // approach corridor. Past-stop markers are still drawn by the
+    // vehicle layer; they just don't anchor a slice here.
+    let backProj: ReturnType<typeof projectOntoPolyline> = null;
+    for (const v of vs) {
+      const proj = projectOntoPolyline([v.lat, v.lon], polyline);
+      if (!proj) continue;
+      if (proj.arcLength >= stopProj.arcLength) continue;
+      if (!backProj || proj.arcLength < backProj.arcLength) {
+        backProj = proj;
+      }
+    }
+    if (!backProj) continue;
+
+    const path = slicePolyline(polyline, backProj, stopProj);
+    if (path.length < 2) continue;
+    // Snap the slice's final point to the stop itself — the
+    // polyline projection often lands a few metres off the actual
+    // stop sign (road centerline vs kerbside).
+    path.push(stopLatLon);
+    out.push({ path, color });
+  }
+  return out;
 }

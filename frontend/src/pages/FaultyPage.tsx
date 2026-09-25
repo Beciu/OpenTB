@@ -2,16 +2,19 @@ import { useState } from 'react';
 import { postAcReport } from '../api';
 import type { AcReportStatus } from '../types';
 import { PageHeader } from '../components/PageHeader';
+import { useT, type Translate } from '../lib/i18n';
 
 export function FaultyPage() {
+  const t = useT();
   const [vehicle, setVehicle] = useState('');
+  const [helpOpen, setHelpOpen] = useState(false);
   const [busy, setBusy] = useState<AcReportStatus | null>(null);
   const [feedback, setFeedback] = useState<{ kind: 'success' | 'error'; text: string } | null>(null);
 
   const submit = async (status: AcReportStatus) => {
     const v = vehicle.trim();
     if (!v) {
-      setFeedback({ kind: 'error', text: 'Enter a vehicle ID first.' });
+      setFeedback({ kind: 'error', text: t('Enter a vehicle ID first.') });
       return;
     }
     setBusy(status); setFeedback(null);
@@ -21,9 +24,9 @@ export function FaultyPage() {
         kind: res.ok ? 'success' : 'error',
         text: res.ok
           ? (status === 'broken'
-              ? 'Reported broken. Thanks!'
-              : 'Confirmed working. Thanks!')
-          : friendlyError(res.code),
+              ? t('Reported broken. Thanks!')
+              : t('Confirmed working. Thanks!'))
+          : friendlyError(res.code, t),
       });
       if (res.ok) setVehicle('');
     } catch (err) {
@@ -34,32 +37,34 @@ export function FaultyPage() {
   };
 
   return (
-    <div className="natb-scroll h-full overflow-y-auto pb-6">
+    <div className="opentb-scroll h-full overflow-y-auto pb-6">
       <PageHeader
-        title="Report AC status"
-        subtitle="Help others know what to expect"
+        title={t('Report AC status')}
+        subtitle={t('Help others know what to expect')}
       />
 
       <div className="max-w-md mx-auto px-4 pt-4 space-y-4">
         <div className="card p-4">
           <p className="text-[13px] text-[color:var(--color-text-2)] leading-relaxed">
-            Rode a vehicle whose AC was broken — or one that turned out to be
-            working despite a previous report? Drop the fleet number here. The
-            latest report wins, so confirmations and broken reports can flip
-            each other freely.
+            {t(
+              'Rode a vehicle with broken AC, or one that turned out to be working ' +
+              'despite an earlier report? Drop the fleet number here. The latest ' +
+              'report wins, so confirmations and broken reports can flip each ' +
+              'other freely.',
+            )}
           </p>
         </div>
 
         <div className="card p-4">
           <label className="block">
             <span className="text-[12px] font-medium text-[color:var(--color-text-2)]">
-              Vehicle ID
+              {t('Vehicle ID')}
             </span>
             <input
               value={vehicle}
               onChange={(e) => setVehicle(e.target.value.replace(/[^0-9]/g, ''))}
               inputMode="numeric"
-              placeholder="e.g. 4521"
+              placeholder={t('e.g. 4521')}
               disabled={busy !== null}
               className="
                 mt-1.5 w-full
@@ -83,16 +88,34 @@ export function FaultyPage() {
               disabled={busy !== null || !vehicle.trim()}
               className="btn-primary py-2.5 desktop:py-2 text-[13px] desktop:text-[12px]"
             >
-              {busy === 'broken' ? 'Submitting…' : 'Report broken'}
+              {busy === 'broken' ? t('Submitting…') : t('Report broken')}
             </button>
             <button
               onClick={() => submit('functional')}
               disabled={busy !== null || !vehicle.trim()}
               className="btn-secondary py-2.5 desktop:py-2 text-[13px] desktop:text-[12px]"
             >
-              {busy === 'functional' ? 'Submitting…' : 'Confirm working'}
+              {busy === 'functional' ? t('Submitting…') : t('Confirm working')}
             </button>
           </div>
+
+          <button
+            onClick={() => setHelpOpen((o) => !o)}
+            aria-expanded={helpOpen}
+            className="
+              mt-3 w-full
+              flex items-center justify-center gap-1.5
+              text-[12px] font-medium
+              text-[color:var(--color-text-2)] hover:text-[color:var(--color-text-1)]
+              py-1.5
+              transition-colors
+            "
+          >
+            <HelpIcon />
+            {helpOpen ? t('Hide') : t('Where do I find this number?')}
+          </button>
+
+          {helpOpen && <VehicleNumberHelp t={t} />}
 
           {feedback && (
             <p
@@ -114,16 +137,58 @@ export function FaultyPage() {
   );
 }
 
+// Where the fleet number lives on a Bucharest vehicle. Deliberately
+// hedged ("usually", "many"): the placement varies by model and the app
+// can't know which vehicle someone boarded.
+function VehicleNumberHelp({ t }: { t: Translate }) {
+  return (
+    <div className="mt-2 rounded-[12px] bg-[color:var(--color-canvas-2)] border border-[color:var(--color-line)] p-3 space-y-3">
+      <section>
+        <h3 className="text-[12px] font-semibold text-[color:var(--color-text-1)]">
+          {t('On board')}
+        </h3>
+        <ul className="mt-1 space-y-1 text-[12px] text-[color:var(--color-text-2)] leading-relaxed">
+          <li>{t('Look above the driver\u2019s cab, or on the panel beside the front door. The fleet number is usually printed on a small plate there.')}</li>
+          <li>{t('Many vehicles repeat it on a sticker above the doors or next to the ticket validators.')}</li>
+        </ul>
+      </section>
+      <section>
+        <h3 className="text-[12px] font-semibold text-[color:var(--color-text-1)]">
+          {t('From outside')}
+        </h3>
+        <ul className="mt-1 space-y-1 text-[12px] text-[color:var(--color-text-2)] leading-relaxed">
+          <li>{t('It is painted beside the front door and on the back of the vehicle, so you can also read it before boarding.')}</li>
+        </ul>
+      </section>
+      <p className="text-[11px] text-[color:var(--color-text-3)] leading-relaxed">
+        {t('Three to five digits, like 4521. It is not the registration plate, and not the line number on the front display.')}
+      </p>
+    </div>
+  );
+}
+
+
 // Map the backend's UPPER_SNAKE error codes into readable text. The
 // server's only validation failure on this surface is MALFORMED_REQUEST;
 // the rest map to generic "try again" copy.
-function friendlyError(code: string | null): string {
+function friendlyError(code: string | null, t: Translate): string {
   switch (code) {
     case 'MALFORMED_REQUEST':
-      return 'That doesn\'t look like a valid vehicle number.';
+      return t('That doesn\'t look like a valid vehicle number.');
     case 'PAYLOAD_TOO_LARGE':
-      return 'Request rejected (too large).';
+      return t('Request rejected (too large).');
     default:
-      return 'Couldn\'t submit. Try again.';
+      return t('Couldn\'t submit. Try again.');
   }
+}
+
+function HelpIcon() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M9.6 9.4a2.5 2.5 0 1 1 3.3 2.4c-.6.2-.9.8-.9 1.4v.4" />
+      <path d="M12 17h.01" />
+    </svg>
+  );
 }

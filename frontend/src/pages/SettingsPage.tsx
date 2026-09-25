@@ -1,47 +1,54 @@
-import { useSettings } from '../store';
+import { useSettings, type Language, type Theme } from '../store';
 import type { StopArrivalsSource } from '../types';
 import { PageHeader } from '../components/PageHeader';
+import { LOGO_STYLES, homeIconUrl, logoUrl, type LogoStyle } from '../lib/brand';
+import { LANGUAGE_OPTIONS, useT } from '../lib/i18n';
 
 type HorizonOpt = '1800' | '3600' | '7200' | '14400' | '28800';
 
 export function SettingsPage() {
+  const t = useT();
   const {
     arrivalsSource, setArrivalsSource,
     vehiclesPerLine, setVehiclesPerLine,
     mapVehiclesPerLine, setMapVehiclesPerLine,
     arrivalsHorizonSec, setArrivalsHorizonSec,
     debugMode, setDebugMode,
+    logoStyle, setLogoStyle,
+    vehicleGlide, setVehicleGlide,
+    language, setLanguage,
+    theme, setTheme,
   } = useSettings();
 
   return (
-    <div className="natb-scroll h-full overflow-y-auto pb-6">
-      <PageHeader title="Settings" subtitle="Saved on this device" />
+    <div className="opentb-scroll h-full overflow-y-auto pb-6">
+      <PageHeader title={t('Settings')} subtitle={t('Saved on this device')} />
 
       <div className="max-w-2xl mx-auto px-4 pt-4 space-y-5">
-        <Group label="Arrivals">
+        <Group label={t('Arrivals')}>
           <Row
-            title="Data source"
-            description="Live = real GPS only. Schedule = timetable only. Both = the richest view."
+            title={t('Data source')}
+            description={t('Live = real GPS only. Schedule = timetable only. Both = the richest view.')}
           >
             <Segmented<StopArrivalsSource>
               value={arrivalsSource}
               onChange={setArrivalsSource}
               options={[
-                { value: 'both', label: 'Both' },
-                { value: 'live', label: 'Live' },
-                { value: 'schedule', label: 'Schedule' },
+                { value: 'both', label: t('Both') },
+                { value: 'live', label: t('Live') },
+                { value: 'schedule', label: t('Schedule') },
               ]}
             />
           </Row>
           <Row
-            title="Vehicles per line"
-            description="How many upcoming arrivals to show under each line at a stop. Live entries fill first."
+            title={t('Vehicles per line')}
+            description={t('How many upcoming arrivals to show under each line at a stop. Live entries fill first.')}
           >
             <Stepper value={vehiclesPerLine} min={1} max={12} onChange={setVehiclesPerLine} />
           </Row>
           <Row
-            title="Map vehicles per line"
-            description="When a stop is selected, how many live vehicles per line to plot on the map. 0 disables the overlay entirely. Capped by the panel setting above."
+            title={t('Map vehicles per line')}
+            description={t('When a stop is selected, how many live vehicles per line to plot on the map. 0 disables the overlay entirely. Capped by the panel setting above.')}
           >
             <Stepper
               value={mapVehiclesPerLine}
@@ -51,8 +58,8 @@ export function SettingsPage() {
             />
           </Row>
           <Row
-            title="Look-ahead window"
-            description="How far into the future scheduled arrivals can surface. Night lines may not appear until they enter this window."
+            title={t('Look-ahead window')}
+            description={t('How far into the future arrivals can surface, night lines included. A shorter window keeps the panel to what is about to happen.')}
           >
             <Segmented<HorizonOpt>
               value={String(arrivalsHorizonSec) as HorizonOpt}
@@ -68,20 +75,82 @@ export function SettingsPage() {
           </Row>
         </Group>
 
-        <Group label="Debug">
+        <Group label={t('Appearance')}>
           <Row
-            title="Show data source overlay"
-            description="Floating badge in the corner of the map showing whether the polyline, stops, and vehicles came from info.stb or from a GTFS fallback."
+            title={t('Theme')}
+            description={t('Dark is the default. Light swaps the palette and lightens the map. AMOLED drops the same dark palette onto true black, which saves power on OLED phone screens.')}
+          >
+            <Segmented<Theme>
+              value={theme}
+              onChange={setTheme}
+              options={[
+                { value: 'dark', label: t('Dark') },
+                { value: 'light', label: t('Light') },
+                { value: 'amoled', label: t('AMOLED') },
+              ]}
+            />
+          </Row>
+          <Row
+            title={t('Language')}
+            description={t('Language of the interface.')}
+          >
+            <LanguageToggle value={language} onChange={setLanguage} label={t('Language')} />
+          </Row>
+          <Row
+            title={t('App logo')}
+            description={t('Changes the logo in the app and the browser tab right away. The home-screen icon uses the logo chosen when you install the app; reinstall to change it.')}
+          >
+            <select
+              value={logoStyle}
+              onChange={(e) => setLogoStyle(e.target.value as LogoStyle)}
+              aria-label={t('App logo')}
+              className="
+                min-h-[36px] pl-3 pr-8 rounded-full
+                bg-[color:var(--color-canvas-2)] border border-[color:var(--color-line)]
+                text-[12px] font-semibold text-[color:var(--color-text-1)]
+                focus:outline-none focus:border-[color:var(--color-primary)]
+              "
+            >
+              {LOGO_STYLES.map((o) => (
+                <option key={o.value} value={o.value}>{t(o.label)}</option>
+              ))}
+            </select>
+          </Row>
+          <div className="flex items-center justify-center gap-6 px-4 py-4">
+            <figure className="flex flex-col items-center gap-1.5">
+              <img src={logoUrl(logoStyle)} alt={t('In-app logo')} className="w-14 h-14 rounded-[12px]" />
+              <figcaption className="text-[11px] text-[color:var(--color-text-3)]">{t('In the app')}</figcaption>
+            </figure>
+            <figure className="flex flex-col items-center gap-1.5">
+              <img src={homeIconUrl(logoStyle)} alt={t('Home-screen icon')} className="w-14 h-14" />
+              <figcaption className="text-[11px] text-[color:var(--color-text-3)]">{t('Home screen')}</figcaption>
+            </figure>
+          </div>
+        </Group>
+
+        <Group label={t('Map')}>
+          <Row
+            title={t('Smooth vehicle movement')}
+            description={t('Live vehicles glide to each new position instead of jumping when the data refreshes.')}
+          >
+            <Toggle value={vehicleGlide} onChange={setVehicleGlide} />
+          </Row>
+        </Group>
+
+        <Group label={t('Debug')}>
+          <Row
+            title={t('Show data source overlay')}
+            description={t('Floating badge in the corner of the map showing whether the polyline, stops, and vehicles came from info.stb or from a GTFS fallback.')}
           >
             <Toggle value={debugMode} onChange={setDebugMode} />
           </Row>
         </Group>
 
-        <Group label="About">
-          <Row title="Version">
+        <Group label={t('About')}>
+          <Row title={t('Version')}>
             <span className="text-[13px] text-[color:var(--color-text-2)]">0.2.0</span>
           </Row>
-          <Row title="Map data">
+          <Row title={t('Map data')}>
             <a
               href="https://www.openstreetmap.org/copyright"
               target="_blank"
@@ -91,9 +160,29 @@ export function SettingsPage() {
               © OpenStreetMap
             </a>
           </Row>
-          <Row title="Lineage">
-            <span className="text-[13px] text-[color:var(--color-text-2)]">Inspired by NexTB</span>
+          <Row title={t('Lineage')}>
+            <span className="text-[13px] text-[color:var(--color-text-2)]">{t('Inspired by NexTB')}</span>
           </Row>
+          {/* What STB asked for in writing (reply 14310 / 26.05.2026): say
+              plainly that this is not their app, credit the pictograms that are
+              theirs (public/vehicles/SOURCES.md), and point the API questions at TPBI. */}
+          <div className="px-4 py-3 space-y-2">
+            <p className="text-[13px] font-medium text-[color:var(--color-text-1)]">
+              {t('Independent project')}
+            </p>
+            <p className="text-[12px] leading-relaxed text-[color:var(--color-text-2)]">
+              {t('OpenTB is an independent project. It is not an official STB app and is not affiliated with STB.')}
+            </p>
+            <p className="text-[12px] leading-relaxed text-[color:var(--color-text-2)]">
+              {t('Some of the vehicle pictograms in the app are graphic elements created by STB and taken from STB, one of them repainted. The others were drawn for OpenTB.')}
+            </p>
+            <p className="text-[12px] leading-relaxed text-[color:var(--color-text-2)]">
+              {t('The live data API does not belong to STB. It is developed and run by TPBI (Asociatia de Dezvoltare Intercomunitara Zona Metropolitana Bucuresti) through maps.mo-bi.ro.')}
+            </p>
+            <p className="text-[11px] text-[color:var(--color-text-3)]">
+              {t('Following the written reply from STB, no. 14310 of 26 May 2026.')}
+            </p>
+          </div>
         </Group>
       </div>
     </div>
@@ -136,6 +225,9 @@ function Stepper({
 }: {
   value: number; min: number; max: number; onChange: (n: number) => void;
 }) {
+  const t = useT();
+  const ariaDecrease = t('Decrease');
+  const ariaIncrease = t('Increase');
   return (
     <div className="
       flex items-center gap-1
@@ -152,7 +244,7 @@ function Stepper({
           disabled:opacity-40 disabled:cursor-not-allowed
           flex items-center justify-center text-lg font-bold
         "
-        aria-label="Decrease"
+        aria-label={ariaDecrease}
       >
         −
       </button>
@@ -168,9 +260,69 @@ function Stepper({
           disabled:opacity-40 disabled:cursor-not-allowed
           flex items-center justify-center text-lg font-bold
         "
-        aria-label="Increase"
+        aria-label={ariaIncrease}
       >
         +
+      </button>
+    </div>
+  );
+}
+
+// English on the left in the turquoise used for retour, Romana on the
+// right in STB green; the switch itself wears whichever side is active.
+// Both names stay in their own language, so they read the same whichever
+// way the switch is thrown.
+const LANG_COLOR: Record<Language, string> = {
+  en: 'var(--color-info)',
+  ro: 'var(--color-primary)',
+};
+
+function LanguageToggle({
+  value, onChange, label,
+}: {
+  value: Language; onChange: (l: Language) => void; label: string;
+}) {
+  const ro = value === 'ro';
+  const name = (l: Language) => LANGUAGE_OPTIONS.find((o) => o.value === l)?.label ?? l;
+  const side = (l: Language) => `
+    text-[12px] font-semibold transition-colors
+    ${value === l ? '' : 'text-[color:var(--color-text-3)] hover:text-[color:var(--color-text-2)]'}
+  `;
+  return (
+    <div className="flex items-center gap-2">
+      <button
+        type="button"
+        onClick={() => onChange('en')}
+        className={side('en')}
+        style={value === 'en' ? { color: LANG_COLOR.en } : undefined}
+      >
+        {name('en')}
+      </button>
+      <button
+        type="button"
+        role="switch"
+        aria-checked={ro}
+        aria-label={label}
+        onClick={() => onChange(ro ? 'en' : 'ro')}
+        className="relative inline-flex items-center w-11 h-6 rounded-full transition-colors shrink-0"
+        style={{ backgroundColor: LANG_COLOR[value] }}
+      >
+        <span
+          className={`
+            absolute top-0.5
+            w-5 h-5 rounded-full bg-white shadow
+            transition-transform
+            ${ro ? 'translate-x-[22px]' : 'translate-x-0.5'}
+          `}
+        />
+      </button>
+      <button
+        type="button"
+        onClick={() => onChange('ro')}
+        className={side('ro')}
+        style={value === 'ro' ? { color: LANG_COLOR.ro } : undefined}
+      >
+        {name('ro')}
       </button>
     </div>
   );

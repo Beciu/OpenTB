@@ -46,9 +46,11 @@ type VehicleRow = {
   transportType: string;
   model: string;
   subModel: string | null;
+  originalModel: string | null;
   registration: string | null;
   yearBuilt: number | null;
   depot: string | null;
+  history: string | null;
   notes: string | null;
 };
 
@@ -71,9 +73,11 @@ const parseVehicles: CsvFn<VehicleRow> = (raw) => {
       transportType: (r.transport_type ?? 'tram').trim().toLowerCase() || 'tram',
       model,
       subModel: (r.sub_model ?? '').trim() || null,
+      originalModel: (r.original_model ?? '').trim() || null,
       registration: (r.registration ?? '').trim() || null,
       yearBuilt: /^\d{4}$/.test(yearStr) ? parseInt(yearStr, 10) : null,
       depot: (r.depot ?? '').trim() || null,
+      history: (r.history ?? '').trim() || null,
       notes: (r.notes ?? '').trim() || null,
     });
   }
@@ -117,9 +121,11 @@ async function seedVehicles(): Promise<void> {
             transportType: sql`EXCLUDED.transport_type`,
             model: sql`EXCLUDED.model`,
             subModel: sql`EXCLUDED.sub_model`,
+            originalModel: sql`EXCLUDED.original_model`,
             registration: sql`EXCLUDED.registration`,
             yearBuilt: sql`EXCLUDED.year_built`,
             depot: sql`EXCLUDED.depot`,
+            history: sql`EXCLUDED.history`,
             notes: sql`EXCLUDED.notes`,
             importedAt: new Date(),
           },

@@ -38,9 +38,9 @@ so and shows what we measured.
 | Walking/driving routing | ✗ | ✓ `/api/Route?point=…&point=…` (GraphHopper) | ✗ |
 | Road-traffic data + hazards | ✗ | ✓ `/api/trafficdata` + `/api/alertdata` | ✗ |
 
-## What NaTB exposes downstream
+## What OpenTB exposes downstream
 
-NaTB normalizes across these three upstreams into one outbound REST API
+OpenTB normalizes across these three upstreams into one outbound REST API
 (`/api/v1/...`). Conventions:
 
 - **All ids are GTFS-native.** `stop_id` (e.g. `14739`, `14742R`) and

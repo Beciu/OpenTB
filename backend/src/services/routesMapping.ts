@@ -4,10 +4,12 @@
 // Idempotent. On upstream failure we log and skip — never blank an
 // existing mapping.
 
-import { eq } from 'drizzle-orm';
+import { eq, like } from 'drizzle-orm';
 import { db } from '../db/client.js';
 import { routes as routesTable } from '../db/schema.js';
 import { fetchLines, type LineInfo } from './stbInfo.js';
+import { getOrFetchStops } from './polylineSync.js';
+import { invalidateStopClassesCache } from './gtfs.js';
 import { classifyInfoStbType, classifyRouteType, type VehicleClass } from './dataPolicy.js';
 import { infoStbNameToOurShortName } from './routeOverrides.js';
 import { log } from '../log.js';
@@ -62,7 +64,10 @@ export async function syncRoutesToInfoStb(): Promise<void> {
   let unmatched = 0;
   let ambiguous = 0;
   let skippedMetro = 0;
+  // info.stb names (class|name) some GTFS route took.
+  const usedKeys = new Set<string>();
   for (const r of dbRoutes) {
+    if (r.routeId.startsWith(STB_ONLY_PREFIX)) continue;
     const cls = classifyRouteType(r.routeType);
 
     // Metro / rail classes are GTFS-only by policy — TPBI's GTFS
@@ -84,6 +89,7 @@ export async function syncRoutesToInfoStb(): Promise<void> {
 
     const key = `${bucket(cls)}|${r.routeShortName}`;
     const slot = byName.get(key);
+    if (slot) usedKeys.add(key);
 
     // Pick the first info.stb id for this name. info.stb very occasionally
     // publishes multiple lines under the same short_name (legacy split
@@ -124,13 +130,88 @@ export async function syncRoutesToInfoStb(): Promise<void> {
     else unmatched++;
   }
 
+  const stbOnly = await syncStbOnlyRoutes(lines, aliases, usedKeys);
+
   log.info('routes mapping synced', {
     routes: dbRoutes.length,
     matched,
     unmatched,
     ambiguous,
     skippedMetro,
+    stbOnly,
     upstreamLines: lines.length,
     ms: Date.now() - t0,
   });
+}
+
+// info.stb runs a few surface lines the GTFS feed doesn't list (new or
+// temporary ones: in September 2026 trams 4, 11, 47 and buses 228, 420).
+// Without a route row the whole app ignored them: missing from the
+// Lines tab, and dropped from every stop's arrivals even while info.stb
+// reported them there (tram 47 at Drumul Sarii, where GTFS only knows
+// the rerouted tram 10). Each gets a route of its own, keyed by its
+// info.stb id; its stops, route line, timetable and live vehicles come
+// from info.stb exactly as for a mapped line. A GTFS refresh wipes the
+// routes table and then calls this sync, which puts them back; rows for
+// lines info.stb no longer lists are removed.
+export const STB_ONLY_PREFIX = 'stb-';
+
+const ROUTE_TYPE_OF: Partial<Record<VehicleClass, string>> = { tram: '0', trolleybus: '11', bus: '3' };
+
+async function syncStbOnlyRoutes(
+  lines: LineInfo[],
+  aliases: Map<string, string>,
+  usedKeys: Set<string>,
+): Promise<number> {
+  const wanted = new Map<string, LineInfo & { routeType: string }>();
+  for (const L of lines) {
+    const cls = classifyInfoStbType(L.type);
+    const routeType = ROUTE_TYPE_OF[cls];
+    if (!routeType) continue; // metro/rail stay GTFS-only
+    if (usedKeys.has(`${bucket(cls)}|${aliases.get(L.name) ?? L.name}`)) continue;
+    wanted.set(`${STB_ONLY_PREFIX}${L.id}`, { ...L, routeType });
+  }
+
+  const existing = await db
+    .select({ routeId: routesTable.routeId, routeLongName: routesTable.routeLongName })
+    .from(routesTable)
+    .where(like(routesTable.routeId, `${STB_ONLY_PREFIX}%`));
+  for (const r of existing) {
+    if (!wanted.has(r.routeId)) await db.delete(routesTable).where(eq(routesTable.routeId, r.routeId));
+  }
+  const longNames = new Map(existing.map((r) => [r.routeId, r.routeLongName]));
+
+  for (const [routeId, L] of wanted) {
+    const row = {
+      routeShortName: L.name,
+      routeColor: (L.color ?? '').replace('#', '').toUpperCase(),
+      routeType: L.routeType,
+      infoStbLineId: L.id,
+      operator: L.operator || null,
+    };
+    await db
+      .insert(routesTable)
+      .values({ routeId, routeLongName: longNames.get(routeId) ?? '', ...row })
+      .onConflictDoUpdate({ target: routesTable.routeId, set: row });
+    // Named after its ends ("Ghencea - Piata Unirii") like GTFS routes.
+    // Fetching the stops also stores them and the route line, so the
+    // line works at its stops straight away.
+    if (!longNames.get(routeId)) {
+      try {
+        const { tour, retour } = await getOrFetchStops(routeId, L.id);
+        const dir = tour.length > 1 ? tour : retour;
+        if (dir.length > 1) {
+          await db
+            .update(routesTable)
+            .set({ routeLongName: `${dir[0].stop_name} - ${dir[dir.length - 1].stop_name}` })
+            .where(eq(routesTable.routeId, routeId));
+        }
+      } catch (err) {
+        log.warn('stb-only route: stops fetch failed', { routeId, err: String(err) });
+      }
+    }
+  }
+  // Their stops now carry these lines' modes too (getStopClassesMap).
+  invalidateStopClassesCache();
+  return wanted.size;
 }

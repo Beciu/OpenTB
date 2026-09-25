@@ -1,6 +1,7 @@
 import { config } from '../config.js';
 import * as upstreamHealth from './upstreamHealth.js';
 import { Throttle } from './throttle.js';
+import { log } from '../log.js';
 
 // Single shared throttle for every mo-bi call (busData, dataset,
 // nextArrivals). Concurrency + per-worker pacing keep us a good
@@ -104,37 +105,64 @@ async function getJSON<T>(
 // generation behind. Concurrent callers share the in-flight promise so we
 // don't fan out N parallel fetches when /api?stationID and /api/routeShape
 // land at the same time.
-type Cache<T> = { value: T; expiresAt: number; inflight: Promise<T> | null };
+type Cache<T> = { value: T; expiresAt: number; inflight: Promise<T> | null; settled: boolean };
+
+// Both bulk payloads only enrich what info.stb already told us (on-board
+// counts, liveries). When mo-bi is down its gateway sits on the
+// connection for ~10 s before returning 522, and with a 3 s cache TTL
+// that meant every single arrivals request paid the full stall: a busy
+// stop refreshed every ~30 s instead of every 10 s, and the panel showed
+// vehicles that had already left. So: cap the call, and on failure serve
+// the last good payload and stand off instead of retrying immediately.
+const MOBI_BULK_TIMEOUT_MS = 3_000;
+const MOBI_FAILURE_BACKOFF_MS = 30_000;
 const BUS_DATA_TTL_MS = config.cacheTtls.mobiBusDataMs;
 const DATASET_TTL_MS = config.cacheTtls.mobiDatasetMs;
-const busDataCache: Cache<MobiBusVehicle[]> = { value: [], expiresAt: 0, inflight: null };
-const datasetCache: Cache<MobiDatasetEntry[]> = { value: [], expiresAt: 0, inflight: null };
+const busDataCache: Cache<MobiBusVehicle[]> = { value: [], expiresAt: 0, inflight: null, settled: false };
+const datasetCache: Cache<MobiDatasetEntry[]> = { value: [], expiresAt: 0, inflight: null, settled: false };
 
 function cached<T>(c: Cache<T>, ttlMs: number, load: () => Promise<T>): Promise<T> {
   const now = Date.now();
   if (c.expiresAt > now) return Promise.resolve(c.value);
-  if (c.inflight) return c.inflight;
+  if (c.inflight) return c.settled ? Promise.resolve(c.value) : c.inflight;
   c.inflight = load()
     .then((v) => {
       c.value = v;
       c.expiresAt = Date.now() + ttlMs;
       return v;
     })
+    .catch((err) => {
+      // Never let an optional enrichment fail (or delay) the caller.
+      // The stand-off keeps the next 30 s of requests from queueing
+      // behind the same dead upstream.
+      c.expiresAt = Date.now() + MOBI_FAILURE_BACKOFF_MS;
+      log.warn('mo-bi bulk fetch failed, serving last known data', {
+        err: String(err),
+        haveCached: Array.isArray(c.value) ? c.value.length : 0,
+        backoffMs: MOBI_FAILURE_BACKOFF_MS,
+      });
+      return c.value;
+    })
     .finally(() => {
       c.inflight = null;
+      c.settled = true;
     });
-  return c.inflight;
+  // Only the very first load is waited for. After that the last payload
+  // is served at once and the refresh runs behind it: otherwise every
+  // expiry made all concurrent arrivals requests (metro stops too) wait
+  // on mo-bi, which while it is down meant the full 3 s cap every 30 s.
+  return c.settled ? Promise.resolve(c.value) : c.inflight;
 }
 
 export function fetchBusData(signal?: AbortSignal): Promise<MobiBusVehicle[]> {
   return cached(busDataCache, BUS_DATA_TTL_MS, () =>
-    getJSON<MobiBusVehicle[]>(config.mobi.busData, signal),
+    getJSON<MobiBusVehicle[]>(config.mobi.busData, signal, { timeoutMs: MOBI_BULK_TIMEOUT_MS }),
   );
 }
 
 export function fetchDataset(signal?: AbortSignal): Promise<MobiDatasetEntry[]> {
   return cached(datasetCache, DATASET_TTL_MS, () =>
-    getJSON<MobiDatasetEntry[]>(config.mobi.dataset, signal),
+    getJSON<MobiDatasetEntry[]>(config.mobi.dataset, signal, { timeoutMs: MOBI_BULK_TIMEOUT_MS }),
   );
 }
 
@@ -192,4 +220,10 @@ export function indexDatasetByThId(dataset: MobiDatasetEntry[]): Map<string, Mob
 export function getOnBoard(entry: MobiDatasetEntry | null | undefined): number | null {
   const v = entry?.vehicle?.passenger_info?.on_board;
   return typeof v === 'number' ? v : null;
+}
+
+// Registration plate as mo-bi has it ("B-754-PMB", "B15525"), or null.
+export function getPlate(entry: MobiDatasetEntry | null | undefined): string | null {
+  const p = entry?.vehicle?.vehicle?.license_plate;
+  return typeof p === 'string' && p.trim() ? p.trim() : null;
 }

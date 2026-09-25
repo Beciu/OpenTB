@@ -112,41 +112,58 @@ export function getPrevLeadInfo(
   lineId: number,
   stopId: string,
   direction: number,
-): { fleet: string; arrivingTime: number } | null {
+): { fleet: string; arrivingTime: number; seenAt: number } | null {
   try {
     const prev = state.get(makeKey(lineId, stopId, direction));
     if (!prev) return null;
     if (Date.now() - prev.lastSeenAt > STALE_AFTER_MS) return null;
     if (prev.prevLeadFleet == null || prev.prevArrivingTime == null) return null;
-    return { fleet: prev.prevLeadFleet, arrivingTime: prev.prevArrivingTime };
+    return { fleet: prev.prevLeadFleet, arrivingTime: prev.prevArrivingTime, seenAt: prev.lastSeenAt };
   } catch (err) {
     log.warn('leadTracker.getPrevLeadInfo failed', { err: String(err) });
     return null;
   }
 }
 
-// Open grace for `fleet`. No-op when there's no prior entry or the
-// prev ETA wasn't near arrival — keeps far-away disappearances from
-// pinning a phantom slot.
+// The previous lead is no longer ranked. Either way it is done as the
+// lead: forget it, so a later poll can't read its absence as a fresh
+// departure. (It used to: with no other live vehicle on the line nothing
+// replaced it, so every poll reopened the grace and a bus that had long
+// gone stayed "Arriving now" until the entry went stale, 10 minutes.)
+//
+// `seenLeaving`: the vehicle is still in the feed and plainly past the
+// stop, so it has certainly left and gets no grace. Grace is only for
+// one that vanished from the feed close to arriving, where we can't see
+// what happened; and only when its last ETA was near arrival, so
+// far-away disappearances don't pin a phantom slot.
 export function markDeparted(
   lineId: number,
   stopId: string,
   direction: number,
   fleet: string,
+  seenLeaving = false,
 ): void {
   try {
     const key = makeKey(lineId, stopId, direction);
     const cur = state.get(key);
     if (!cur) return;
-    if (cur.prevArrivingTime == null || cur.prevArrivingTime > GRACE_TRIGGER_ETA_S) return;
+    const nearArrival = cur.prevArrivingTime != null && cur.prevArrivingTime <= GRACE_TRIGGER_ETA_S;
     state.set(key, {
       ...cur,
-      graceFleet: fleet,
-      graceUntil: Date.now() + GRACE_WINDOW_MS,
+      prevLeadFleet: null,
+      prevArrivingTime: null,
+      ...(nearArrival && !seenLeaving ? { graceFleet: fleet, graceUntil: Date.now() + GRACE_WINDOW_MS } : {}),
     });
   } catch (err) {
     log.warn('leadTracker.markDeparted failed', { err: String(err) });
   }
+}
+
+// Close an open grace early: the vehicle has since been seen leaving.
+export function cancelGrace(lineId: number, stopId: string, direction: number): void {
+  const key = makeKey(lineId, stopId, direction);
+  const cur = state.get(key);
+  if (cur && cur.graceFleet != null) state.set(key, { ...cur, graceFleet: null, graceUntil: 0 });
 }
 
 // Grace fleet to inject as "Arriving now," or null when expired.

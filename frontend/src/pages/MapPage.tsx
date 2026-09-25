@@ -1,40 +1,84 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { MapView } from '../components/MapView';
+import { MapView, type FocusTarget } from '../components/MapView';
+import { MODE_COLOR, PLACE_COLOR, lineModeColor, type SurfaceMode } from '../components/mapConfig';
+import { modeColor } from '../components/stopMarkers';
+import { StopSearch } from '../components/StopSearch';
+import { FavouritesButton } from '../components/FavouriteStops';
+import type { Station } from '../lib/stopSearch';
 import type { TransitSource } from '../components/DataSourceAttribution';
 import { approachingVehicleKey, type ApproachingVehicle } from '../components/ApproachingVehiclesLayer';
 import { ArrivalsPanel } from '../components/ArrivalsPanel';
 import { VehicleInfoPanel } from '../components/VehicleInfoPanel';
+import { TicketOfficePanel } from '../components/TicketOfficePanel';
+import { TicketIcon, TicketsPanel } from '../components/TicketsPanel';
 import { Wordmark } from '../components/Wordmark';
-import { fetchRouteShape, fetchStopArrivals, fetchStops } from '../api';
+import { fetchRouteShape, fetchStopArrivals, fetchStops, fetchTicketOffices } from '../api';
+import { hasEta, visibleLines } from '../lib/arrivals';
+import { useT, type Translate } from '../lib/i18n';
 import { useSettings } from '../store';
-import type { RouteShapeResponse, Stop, StopArrivalsResponse, VehicleClass } from '../types';
+import type { RouteShapeResponse, Stop, StopArrivalsResponse, TicketOffice, VehicleClass } from '../types';
 
-type VehicleFilter = 'all' | VehicleClass;
+// 'tickets' shows only ticket offices / machines; 'all' shows them too.
+type VehicleFilter = 'all' | VehicleClass | 'tickets';
 const FILTER_OPTIONS: Array<{ value: VehicleFilter; label: string }> = [
   { value: 'all', label: 'All' },
   { value: 'metro', label: 'Metro' },
   { value: 'tram', label: 'Tram' },
   { value: 'trolleybus', label: 'Trolley' },
   { value: 'bus', label: 'Bus' },
+  { value: 'tickets', label: 'Tickets' },
 ];
 
 // Polls match info.stb's AVL cadence; the per-line vehicle fetch is
 // the only thing that actually leaves the backend.
 const ARRIVALS_REFRESH_MS = 10_000;
 
+// The backend loads ticket offices from info.stb after it starts; until
+// then the request can fail or time out, so retry a few times.
+const TICKET_OFFICES_RETRY_MS = 15_000;
+const TICKET_OFFICES_ATTEMPTS = 6;
+
+// How soon an incomplete route shape (failed, degraded, a direction
+// missing) is asked for again. See the shape cache in MapPage.
+const SHAPE_RETRY_MS = 60_000;
+
+function shapeComplete(s: RouteShapeResponse | null): boolean {
+  return !!s && !s.degraded && s.tour.length > 1 && s.retour.length > 1;
+}
+
+// The newer shape, except where it lost a direction the older one had.
+function mergeShapes(prev: RouteShapeResponse | null, next: RouteShapeResponse): RouteShapeResponse {
+  if (!prev) return next;
+  return {
+    ...next,
+    tour: next.tour.length > 1 ? next.tour : prev.tour,
+    retour: next.retour.length > 1 ? next.retour : prev.retour,
+  };
+}
+
 // Module-level so MapView's React.memo doesn't see a fresh array each render.
 const CATALOG_DATA_SOURCES: TransitSource[] = ['info.stb', 'mo-bi', 'GTFS'];
 
 export function MapPage() {
+  const t = useT();
   const arrivalsSource = useSettings((s) => s.arrivalsSource);
   const arrivalsHorizonSec = useSettings((s) => s.arrivalsHorizonSec);
   const mapVehiclesPerLine = useSettings((s) => s.mapVehiclesPerLine);
   const [stops, setStops] = useState<Stop[]>([]);
   const [vehicleFilter, setVehicleFilter] = useState<VehicleFilter>('all');
   const [selected, setSelected] = useState<Stop | null>(null);
+  // A mode picked from the selected stop's badges on the map: the panel
+  // and the map then show only that mode's vehicles. Null = all.
+  const [selectedMode, setSelectedMode] = useState<SurfaceMode | null>(null);
   // Mutually exclusive with the stop arrivals panel — clicking a vehicle
   // replaces the arrivals panel, closing it brings the arrivals back.
   const [selectedVehicle, setSelectedVehicle] = useState<ApproachingVehicle | null>(null);
+  const [ticketOffices, setTicketOffices] = useState<TicketOffice[]>([]);
+  // Mutually exclusive with a selected stop.
+  const [selectedOffice, setSelectedOffice] = useState<TicketOffice | null>(null);
+  // The ways to buy a ticket (TicketsPanel), from the ticket button on the
+  // map or from a ticket office's panel; over an office it steps back to it.
+  const [ticketsOpen, setTicketsOpen] = useState(false);
   const [arrivals, setArrivals] = useState<StopArrivalsResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [arrivalsError, setArrivalsError] = useState<string | null>(null);
@@ -52,6 +96,21 @@ export function MapPage() {
     setUserLat(p.lat); setUserLon(p.lon);
   };
   const [userVersion, setUserVersion] = useState(0);
+  const [focusTarget, setFocusTarget] = useState<FocusTarget | null>(null);
+  // Every pick of a stop or mode, even the one already selected, puts the
+  // map back to following its approaching vehicles (MapView).
+  const [followKey, setFollowKey] = useState(0);
+  const [searchOpen, setSearchOpen] = useState(false);
+  // The map recentres itself on the first fix of each visit once the
+  // permission is already granted — no second tap on the locate button
+  // after the very first grant. Only the first fix: later watchPosition
+  // updates must not yank the map back while the user is panning.
+  const autoCentredRef = useRef(false);
+  const centreOnFirstFix = useCallback(() => {
+    if (autoCentredRef.current) return;
+    autoCentredRef.current = true;
+    setUserVersion((v) => v + 1);
+  }, []);
   const [locating, setLocating] = useState(false);
   // True once we know geolocation can't deliver — permission denied or
   // the API exists but the platform has no location provider.
@@ -67,6 +126,22 @@ export function MapPage() {
     return () => { cancelled = true; };
   }, []);
 
+  useEffect(() => {
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const load = (attempt: number) => {
+      fetchTicketOffices()
+        .then((d) => !cancelled && setTicketOffices(d))
+        .catch(() => {
+          if (!cancelled && attempt + 1 < TICKET_OFFICES_ATTEMPTS) {
+            timer = setTimeout(() => load(attempt + 1), TICKET_OFFICES_RETRY_MS);
+          }
+        });
+    };
+    load(0);
+    return () => { cancelled = true; if (timer) clearTimeout(timer); };
+  }, []);
+
   // Filter stops by the selected vehicle class. 'all' is a passthrough;
   // for a specific class we keep only stops whose `classes` array
   // includes it. Stops without `classes` (older backend response) fall
@@ -74,8 +149,13 @@ export function MapPage() {
   // filter, since we can't claim they serve that vehicle type.
   const visibleStops = useMemo(() => {
     if (vehicleFilter === 'all') return stops;
+    if (vehicleFilter === 'tickets') return [];
     return stops.filter((s) => s.classes?.includes(vehicleFilter));
   }, [stops, vehicleFilter]);
+  const visibleOffices = useMemo(
+    () => (vehicleFilter === 'all' || vehicleFilter === 'tickets' ? ticketOffices : []),
+    [ticketOffices, vehicleFilter],
+  );
 
   // Clean up any watch on unmount.
   useEffect(() => () => {
@@ -124,6 +204,7 @@ export function MapPage() {
           (p) => {
             if (cancelled) return;
             setUserLoc({ lat: p.coords.latitude, lon: p.coords.longitude });
+            centreOnFirstFix();
             if (watchIdRef.current == null) {
               watchIdRef.current = navigator.geolocation.watchPosition(
                 (pp) => setUserLoc({ lat: pp.coords.latitude, lon: pp.coords.longitude }),
@@ -146,7 +227,7 @@ export function MapPage() {
       if (detachListener) detachListener();
       if (status) status.onchange = null;
     };
-  }, [geoSupported]);
+  }, [geoSupported, centreOnFirstFix]);
 
   const requestLocation = () => {
     if (!geoSupported) return;
@@ -154,6 +235,7 @@ export function MapPage() {
 
     const onSuccess = (p: GeolocationPosition) => {
       setUserLoc({ lat: p.coords.latitude, lon: p.coords.longitude });
+      autoCentredRef.current = true;
       setUserVersion((v) => v + 1);
       setLocating(false);
       if (watchIdRef.current == null) {
@@ -223,7 +305,7 @@ export function MapPage() {
           withPositions: true,
           // 'all' = no filter; anything else restricts both the panel
           // and the per-line upstream vehicle fetches server-side.
-          classes: vehicleFilter === 'all' ? undefined : [vehicleFilter],
+          classes: vehicleFilter === 'all' || vehicleFilter === 'tickets' ? undefined : [vehicleFilter],
           signal: c.signal,
         });
         if (!c.signal.aborted && !cancelled) {
@@ -247,39 +329,59 @@ export function MapPage() {
     };
   }, [selected, arrivalsSource, arrivalsHorizonSec, vehicleFilter]);
 
+  // What the panel shows: everything, or only the mode picked from the
+  // stop's badges (filtered here rather than refetched, so switching
+  // mode doesn't blank the panel).
+  const shownArrivals = useMemo(
+    () => (arrivals && selectedMode ? { ...arrivals, lines: arrivals.lines.filter((L) => L.class === selectedMode) } : arrivals),
+    [arrivals, selectedMode],
+  );
+
+  // The lines the arrivals panel shows. The map follows the panel, so
+  // the two can never contradict each other.
+  const panelLines = useMemo(() => visibleLines(shownArrivals), [shownArrivals]);
+
   // Shape cache shared with StopApproachPolylines. Lives here so it
-  // survives stop re-clicks and is fetched once per page mount.
-  const shapeCacheRef = useRef<Map<string, RouteShapeResponse | null>>(new Map());
+  // survives stop re-clicks. A shape that came back failed, degraded or
+  // with a direction missing is asked for again after SHAPE_RETRY_MS:
+  // cached for good, one throttled reply left a line without approach
+  // paths until the page was reloaded. Each direction keeps the best
+  // copy seen, so a worse retry never erases a good one. Requests are
+  // not cancelled when the arrivals refresh, only when the page goes.
+  const shapeCacheRef = useRef<Map<string, { shape: RouteShapeResponse | null; at: number }>>(new Map());
+  const shapeInflightRef = useRef<Set<string>>(new Set());
+  const shapeAbortRef = useRef<AbortController | null>(null);
   const [shapesVersion, setShapesVersion] = useState(0);
   useEffect(() => {
-    if (!arrivals || mapVehiclesPerLine === 0) return;
-    const ids = new Set<string>();
-    for (const line of arrivals.lines) ids.add(String(line.id));
-    const controllers: AbortController[] = [];
-    let cancelled = false;
-    for (const id of ids) {
-      if (shapeCacheRef.current.has(id)) continue;
-      const ctrl = new AbortController();
-      controllers.push(ctrl);
-      fetchRouteShape(id, ctrl.signal)
+    const ctrl = new AbortController();
+    shapeAbortRef.current = ctrl;
+    return () => ctrl.abort();
+  }, []);
+  useEffect(() => {
+    if (mapVehiclesPerLine === 0) return;
+    const now = Date.now();
+    for (const line of panelLines) {
+      const id = String(line.id);
+      const hit = shapeCacheRef.current.get(id);
+      if (shapeInflightRef.current.has(id) || (hit && (shapeComplete(hit.shape) || now - hit.at < SHAPE_RETRY_MS))) continue;
+      shapeInflightRef.current.add(id);
+      fetchRouteShape(id, shapeAbortRef.current?.signal)
         .then((res) => {
-          if (cancelled) return;
-          shapeCacheRef.current.set(id, res);
-          setShapesVersion((v) => v + 1);
+          const prev = shapeCacheRef.current.get(id)?.shape ?? null;
+          shapeCacheRef.current.set(id, { shape: mergeShapes(prev, res), at: Date.now() });
         })
         .catch(() => {
-          if (cancelled) return;
-          shapeCacheRef.current.set(id, null);
-          setShapesVersion((v) => v + 1);
+          const prev = shapeCacheRef.current.get(id)?.shape ?? null;
+          shapeCacheRef.current.set(id, { shape: prev, at: Date.now() });
+        })
+        .finally(() => {
+          shapeInflightRef.current.delete(id);
+          if (!shapeAbortRef.current?.signal.aborted) setShapesVersion((v) => v + 1);
         });
     }
-    return () => {
-      cancelled = true;
-      for (const c of controllers) c.abort();
-    };
-  }, [arrivals, mapVehiclesPerLine]);
+  }, [panelLines, mapVehiclesPerLine]);
   const getShape = useCallback(
-    (routeId: string): RouteShapeResponse | null => shapeCacheRef.current.get(routeId) ?? null,
+    (routeId: string): RouteShapeResponse | null => shapeCacheRef.current.get(routeId)?.shape ?? null,
     [],
   );
 
@@ -287,23 +389,30 @@ export function MapPage() {
   // ETA-ascending from the backend so taking the first N keeps the
   // closest. Past-stop vehicles intentionally stay in the list — they
   // disappear once the upstream drops them.
+  //
+  // Only vehicles the arrivals panel lists get a marker (same lines,
+  // same entries): a vehicle drawn beside "No active service at this
+  // stop" — and an approach path leading to it — is just confusing.
   const approachingVehicles = useMemo<ApproachingVehicle[]>(() => {
     if (!arrivals || mapVehiclesPerLine === 0) return [];
     const out: ApproachingVehicle[] = [];
-    for (const line of arrivals.lines) {
+    for (const line of panelLines) {
       // direction=0 (tour) is the default for unspecified; drives the
       // marker flip on retour and which polyline half to project on.
       const dir: 0 | 1 = line.direction === 1 ? 1 : 0;
+      const lineColor = lineModeColor(line.class, line.color)
+        ?? (/^#?[0-9a-f]{6}$/i.test(line.color) ? `#${line.color.replace('#', '')}` : MODE_COLOR.bus);
       let taken = 0;
       for (const e of line.vehicles_upcoming) {
         if (taken >= mapVehiclesPerLine) break;
-        if (!e.is_live || e.lat == null || e.lon == null || !e.fleet) continue;
+        if (!e.is_live || !hasEta(e) || e.lat == null || e.lon == null || !e.fleet) continue;
         out.push({
           fleet: e.fleet,
           lat: e.lat,
           lon: e.lon,
           route_id: String(line.id),
           route_name: line.name,
+          line_color: lineColor,
           class: line.class,
           model: e.model || '',
           direction: dir,
@@ -315,7 +424,7 @@ export function MapPage() {
       }
     }
     return out;
-  }, [arrivals, mapVehiclesPerLine]);
+  }, [arrivals, panelLines, mapVehiclesPerLine]);
 
   const handleVehicleSelect = useCallback((v: ApproachingVehicle) => {
     setSelectedVehicle(v);
@@ -340,23 +449,113 @@ export function MapPage() {
   // 'all' is always compatible; a typed filter requires the class to
   // appear in the stop's served classes.
   useEffect(() => {
-    if (!selected) return;
     if (vehicleFilter === 'all') return;
-    if (!selected.classes?.includes(vehicleFilter)) {
+    if (selected && (vehicleFilter === 'tickets' || !selected.classes?.includes(vehicleFilter))) {
       setSelected(null);
     }
-  }, [vehicleFilter, selected]);
+    if (selectedOffice && vehicleFilter !== 'tickets') setSelectedOffice(null);
+    // A picked mode the filter now hides would leave an empty panel.
+    if (selectedMode && vehicleFilter !== selectedMode) setSelectedMode(null);
+  }, [vehicleFilter, selected, selectedOffice, selectedMode]);
+
+  useEffect(() => { if (!selected) setSelectedMode(null); }, [selected]);
 
   const handleStopSelect = useCallback((stop: Stop) => {
+    setTicketsOpen(false);
     setSelected(stop);
+    setFollowKey((k) => k + 1);
+    setSelectedMode(null);
+    setSelectedVehicle(null);
+    setSelectedOffice(null);
+  }, []);
+
+  // A badge tapped on the map: that stop, only that mode. Tapping the
+  // picked badge again shows every mode.
+  const selectedRef = useRef<Stop | null>(null);
+  selectedRef.current = selected;
+  const selectedModeRef = useRef<SurfaceMode | null>(null);
+  selectedModeRef.current = selectedMode;
+  const handleModePick = useCallback((stop: Stop, mode: SurfaceMode) => {
+    const same = selectedRef.current?.stop_id === stop.stop_id;
+    setSelected((prev) => (prev?.stop_id === stop.stop_id ? prev : stop));
+    setSelectedMode(same && selectedModeRef.current === mode ? null : mode);
+    setFollowKey((k) => k + 1);
+    setTicketsOpen(false);
+    setVehicleFilter((f) => (f === 'all' || f === mode ? f : 'all'));
+    setSelectedVehicle(null);
+    setSelectedOffice(null);
+  }, []);
+
+  // A stop picked in search: show everything again if the vehicle-type
+  // filter would hide it, select it, and fly there.
+  const handleSearchPick = useCallback((stop: Stop) => {
+    setVehicleFilter((f) => (f === 'all' || (f !== 'tickets' && stop.classes?.includes(f)) ? f : 'all'));
+    handleStopSelect(stop);
+    setFocusTarget({
+      key: Date.now(),
+      bounds: [[stop.stop_lat, stop.stop_lon], [stop.stop_lat, stop.stop_lon]],
+      clear: 'panel',
+    });
+  }, [handleStopSelect]);
+
+  // A station with several stops: show them all while one is chosen.
+  const handleSearchPreview = useCallback((station: Station) => {
+    setFocusTarget({ key: Date.now(), bounds: station.bounds, clear: 'search' });
+  }, []);
+
+  const handleOfficeSelect = useCallback((office: TicketOffice) => {
+    setTicketsOpen(false);
+    setSelectedOffice(office);
+    setSelected(null);
     setSelectedVehicle(null);
   }, []);
 
+  // A click on empty map acts like the open panel's close button: the
+  // vehicle panel steps back to the stop's arrivals, anything else
+  // deselects (which brings the locate button back).
+  const handleMapClick = useCallback(() => {
+    if (ticketsOpen) setTicketsOpen(false);
+    else if (selectedVehicle) setSelectedVehicle(null);
+    else if (selected) setSelected(null);
+    else if (selectedOffice) setSelectedOffice(null);
+  }, [ticketsOpen, selectedVehicle, selected, selectedOffice]);
+
+  // The ticket button on the map: the ways to buy, in place of any other
+  // panel. Pressed again, it closes them.
+  const toggleTickets = useCallback(() => {
+    setTicketsOpen((open) => !open);
+    setSelected(null);
+    setSelectedVehicle(null);
+    setSelectedOffice(null);
+  }, []);
+
+  // "Points of sale": the map shows only ticket offices and machines,
+  // framed on the three nearest to the user when their location is known.
+  const showPointsOfSale = useCallback(() => {
+    setTicketsOpen(false);
+    setSelectedOffice(null);
+    setVehicleFilter('tickets');
+    if (!userLoc || ticketOffices.length === 0) return;
+    const d2 = (o: TicketOffice) => (o.lat - userLoc.lat) ** 2 + ((o.lon - userLoc.lon) * Math.cos((userLoc.lat * Math.PI) / 180)) ** 2;
+    const nearest = [...ticketOffices].sort((a, b) => d2(a) - d2(b)).slice(0, 3);
+    const lats = [userLoc.lat, ...nearest.map((o) => o.lat)];
+    const lons = [userLoc.lon, ...nearest.map((o) => o.lon)];
+    setFocusTarget({
+      key: Date.now(),
+      bounds: [[Math.min(...lats), Math.min(...lons)], [Math.max(...lats), Math.max(...lons)]],
+      clear: 'search',
+    });
+  }, [userLoc, ticketOffices]);
+
   // Memoised so MapView's React.memo doesn't see fresh refs each render.
+  // A new object per mode too, so picking a mode frames that mode's
+  // approaching vehicles (FitApproach fits once per object).
   const selectedStopLatLon = useMemo(
     () => (selected ? { lat: selected.stop_lat, lon: selected.stop_lon } : null),
-    [selected],
+    [selected, selectedMode],
   );
+  // Any right-hand panel (stop, vehicle or ticket office) is open.
+  const panelOpen = selected != null || selectedVehicle != null || selectedOffice != null || ticketsOpen || loading;
   const selectedVehicleKey = useMemo(
     () => (selectedVehicle ? approachingVehicleKey(selectedVehicle) : null),
     [selectedVehicle],
@@ -369,8 +568,16 @@ export function MapPage() {
           stops={visibleStops}
           selectedId={selected?.stop_id ?? null}
           onSelect={handleStopSelect}
+          ticketOffices={visibleOffices}
+          selectedOfficeId={selectedOffice?.id ?? null}
+          onSelectOffice={handleOfficeSelect}
+          onMapClick={handleMapClick}
           userLocation={userLoc}
           flyToUserVersion={userVersion}
+          focusTarget={focusTarget}
+          followKey={followKey}
+          selectedMode={selectedMode}
+          onPickMode={handleModePick}
           dataSources={CATALOG_DATA_SOURCES}
           approachingVehicles={approachingVehicles}
           onApproachingVehicleSelect={handleVehicleSelect}
@@ -379,13 +586,47 @@ export function MapPage() {
           getShape={getShape}
           shapesVersion={shapesVersion}
         />
-        <FloatingHeader />
+        <TopBar hideWordmarkOnMobile={searchOpen}>
+          <StopSearch
+            stops={stops}
+            near={userLoc}
+            onPickStop={handleSearchPick}
+            onPreviewStation={handleSearchPreview}
+            onOpenChange={setSearchOpen}
+          />
+          <FavouritesButton stops={stops} selectedId={selected?.stop_id ?? null} onPick={handleSearchPick} />
+        </TopBar>
         <VehicleFilterBar
           value={vehicleFilter}
           onChange={setVehicleFilter}
-          hideOnMobile={selected != null || selectedVehicle != null}
+          t={t}
+          hideOnMobile={selected != null || selectedVehicle != null || selectedOffice != null || ticketsOpen}
         />
-        {geoSupported && !geoUnavailable && !selected && !loading && (
+        <button
+          type="button"
+          onClick={toggleTickets}
+          aria-label={t('Buy a ticket')}
+          aria-pressed={ticketsOpen}
+          title={t('Buy a ticket')}
+          // Bottom-right, level with the locate button; above the phone's
+          // bottom sheet while a panel is open, as that button does.
+          className={`
+            absolute right-4 z-10
+            w-10 h-10 rounded-full
+            bg-[color:var(--color-canvas-2)]
+            border border-[color:var(--color-line)]
+            hover:bg-[color:var(--color-surface-2)]
+            shadow-[var(--shadow-pop)]
+            flex items-center justify-center
+            transition-colors
+            ${panelOpen
+              ? 'bottom-[calc(60dvh+0.75rem)] md:bottom-[calc(max(env(safe-area-inset-bottom),1rem)+3.25rem)]'
+              : 'bottom-[calc(max(env(safe-area-inset-bottom),1rem)+3.25rem)]'}
+          `}
+        >
+          <TicketIcon size={22} color={PLACE_COLOR.ticket} />
+        </button>
+        {geoSupported && !geoUnavailable && (
           <button
             onClick={() => {
               if (userLoc && !locating) {
@@ -396,8 +637,11 @@ export function MapPage() {
               }
             }}
             disabled={locating}
-            aria-label={userLoc ? 'Centre map on my location' : 'Find my location'}
-            className="
+            aria-label={userLoc ? t('Centre map on my location') : t('Find my location')}
+            // Bottom-left, stacked above the filter pill. While a panel
+            // is open it rides above the mobile bottom sheet; on md+ the
+            // panel sits beside the map, so the offset never changes.
+            className={`
               absolute left-4 z-10
               w-12 h-12 rounded-full
               bg-[color:var(--color-surface)]
@@ -408,16 +652,17 @@ export function MapPage() {
               shadow-[var(--shadow-pop)]
               flex items-center justify-center
               transition-colors
-            "
-            // Stack above the filter pill at the bottom-left corner.
-            style={{ bottom: 'calc(max(env(safe-area-inset-bottom), 1rem) + 3.25rem)' }}
+              ${panelOpen
+                ? 'bottom-[calc(60dvh+0.75rem)] md:bottom-[calc(max(env(safe-area-inset-bottom),1rem)+3.25rem)]'
+                : 'bottom-[calc(max(env(safe-area-inset-bottom),1rem)+3.25rem)]'}
+            `}
           >
             <CrosshairIcon spinning={locating} />
           </button>
         )}
       </main>
 
-      {(selected || loading || selectedVehicle) && (
+      {(selected || loading || selectedVehicle || selectedOffice || ticketsOpen) && (
         <div
           className="
             pointer-events-none md:pointer-events-auto
@@ -426,7 +671,19 @@ export function MapPage() {
             md:shrink-0 md:h-full
           "
         >
-          {selectedVehicle ? (
+          {ticketsOpen ? (
+            <TicketsPanel
+              onClose={() => { setTicketsOpen(false); setSelectedOffice(null); }}
+              onBack={selectedOffice ? () => setTicketsOpen(false) : undefined}
+              onPointsOfSale={showPointsOfSale}
+            />
+          ) : selectedOffice ? (
+            <TicketOfficePanel
+              office={selectedOffice}
+              onClose={() => setSelectedOffice(null)}
+              onBuyTicket={() => setTicketsOpen(true)}
+            />
+          ) : selectedVehicle ? (
             <VehicleInfoPanel
               vehicle={selectedVehicle}
               onClose={() => setSelectedVehicle(null)}
@@ -439,9 +696,15 @@ export function MapPage() {
             />
           ) : (
             <ArrivalsPanel
+              stopId={selected?.stop_id}
+              stopClasses={selected?.classes}
+              regionalBus={selected?.regional_bus_only}
               loading={loading}
               error={arrivalsError}
-              data={arrivals}
+              data={shownArrivals}
+              mode={selectedMode}
+              modeColor={selected && selectedMode ? modeColor(selected, selectedMode) : undefined}
+              onClearMode={() => setSelectedMode(null)}
               onClose={() => setSelected(null)}
               dataUpdatedAt={dataUpdatedAt}
               refreshMs={ARRIVALS_REFRESH_MS}
@@ -454,10 +717,11 @@ export function MapPage() {
 }
 
 function VehicleFilterBar({
-  value, onChange, hideOnMobile,
+  value, onChange, hideOnMobile, t,
 }: {
   value: VehicleFilter;
   onChange: (v: VehicleFilter) => void;
+  t: Translate;
   // Mobile-only hide. On phones the panel slides up from the bottom
   // and would otherwise stack on top of this pill.
   hideOnMobile?: boolean;
@@ -470,9 +734,13 @@ function VehicleFilterBar({
         left: '1rem',
       }}
     >
+      {/* Scrolls sideways when the labels outgrow a phone (Romanian:
+          "Toate … Bilete" is wider than 390 px). */}
       <div className="
         pointer-events-auto
         inline-flex items-center
+        max-w-[calc(100vw-2rem)] overflow-x-auto
+        [scrollbar-width:none] [&::-webkit-scrollbar]:hidden
         bg-[color:var(--color-surface)]
         border border-[color:var(--color-line)]
         rounded-full p-1
@@ -485,6 +753,7 @@ function VehicleFilterBar({
               key={opt.value}
               onClick={() => onChange(opt.value)}
               className={`
+                shrink-0 whitespace-nowrap
                 min-h-[32px] px-3 py-1 rounded-full
                 text-[12px] font-semibold
                 transition-colors
@@ -493,7 +762,7 @@ function VehicleFilterBar({
                   : 'text-[color:var(--color-text-2)] hover:text-[color:var(--color-text-1)]'}
               `}
             >
-              {opt.label}
+              {t(opt.label)}
             </button>
           );
         })}
@@ -502,25 +771,28 @@ function VehicleFilterBar({
   );
 }
 
-function FloatingHeader() {
+// Wordmark and stop search along the top of the map, favourites star at
+// the right end. On phones the wordmark steps aside while the search is
+// open, for a wider box.
+function TopBar({ hideWordmarkOnMobile, children }: { hideWordmarkOnMobile: boolean; children: React.ReactNode }) {
   return (
     <div
-      className="
-        pointer-events-none absolute left-3 z-10
-      "
+      className="pointer-events-none absolute left-3 right-3 z-20 flex items-start gap-2"
       style={{ top: 'max(env(safe-area-inset-top), 0.75rem)' }}
     >
-      <div className="
-        pointer-events-auto
-        flex items-center gap-3
+      <div className={`
+        pointer-events-auto shrink-0
+        ${hideWordmarkOnMobile ? 'hidden md:flex' : 'flex'} items-center gap-3
+        min-h-[40px]
         bg-[color:var(--color-canvas-2)]
         border border-[color:var(--color-line)]
         rounded-full
-        pl-3 pr-4 py-1.5
+        pl-3 pr-4
         shadow-[var(--shadow-pop)]
-      ">
+      `}>
         <Wordmark size="sm" />
       </div>
+      {children}
     </div>
   );
 }

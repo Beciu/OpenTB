@@ -44,8 +44,14 @@ export function projectOntoSegment(pt: LatLon, a: LatLon, b: LatLon): LatLon {
   return [qy, qx / cos0];
 }
 
+// A vehicle up to this far beyond the station along the shape still
+// counts as at the station (distance 0): GPS jitter on a vehicle
+// dwelling at the platform must not flip it to "passed".
+const AT_STATION_TOLERANCE_M = 25;
+
 // Compute distance along a route shape from a vehicle position to a station
-// position. Returns null if the vehicle has already passed the station.
+// position. Returns 'past' if the vehicle has already passed the station,
+// null if either point is too far from the shape to match.
 export function distanceAlongShape(
   vehicle: LatLon,
   station: LatLon,
@@ -92,12 +98,13 @@ export function distanceAlongShape(
   if (vehicleIdx === null || vehicleProj === null) return null;
   if (stationIdx === null || stationProj === null) return null;
 
-  if (vehicleIdx < stationIdx) {
-    let d = cumulative[stationIdx] - cumulative[vehicleIdx];
-    d += haversine(shape[vehicleIdx], vehicleProj);
-    d += haversine(shape[stationIdx], stationProj);
-    return d;
-  }
-  if (vehicleIdx === stationIdx) return 0;
-  return 'past';
+  // Position of each point along the shape: start of its segment plus
+  // the offset into it. Comparing these (rather than segment indices)
+  // tells before from after when both sit on the same, possibly long,
+  // segment.
+  const vehicleAt = cumulative[vehicleIdx] + haversine(shape[vehicleIdx], vehicleProj);
+  const stationAt = cumulative[stationIdx] + haversine(shape[stationIdx], stationProj);
+  const d = stationAt - vehicleAt;
+  if (d >= 0) return d;
+  return d >= -AT_STATION_TOLERANCE_M ? 0 : 'past';
 }

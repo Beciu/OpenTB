@@ -5,8 +5,10 @@
 import { useState } from 'react';
 import { postAcReport } from '../api';
 import type { AcStatus, EquipmentStatus, VehicleClass } from '../types';
+import { useLang, useT, vehicleClassLabel, type Translate } from '../lib/i18n';
 import { VehicleGlyph } from './VehicleGlyph';
 import { RefreshProgressBar } from './RefreshProgressBar';
+import { AC_TONE_COLOR, AcIcon, acTone } from './AcBadge';
 
 export type VehicleInfo = {
   fleet: string;
@@ -37,10 +39,12 @@ export function VehicleInfoPanel({
   // Line short-name ("104", "M5") for the "Line" row.
   line?: string;
 }) {
+  const t = useT();
+  const lang = useLang();
   return (
     <aside
       className="
-        natb-scroll
+        opentb-scroll
         pointer-events-auto z-10
         bg-[color:var(--color-canvas-2)]
         border-t border-[color:var(--color-line)] md:border-t-0 md:border-l
@@ -62,9 +66,9 @@ export function VehicleInfoPanel({
         flex items-start justify-between gap-3
       ">
         <div className="min-w-0">
-          <p className="text-[12px] desktop:text-[11px] text-[color:var(--color-text-3)]">Vehicle</p>
+          <p className="text-[12px] desktop:text-[11px] text-[color:var(--color-text-3)]">{t('Vehicle')}</p>
           <h2 className="text-[18px] desktop:text-[16px] font-semibold capitalize truncate text-[color:var(--color-text-1)]">
-            {vehicle.model || 'Unknown'}
+            {vehicle.model || t('Unknown')}
           </h2>
           <p className="mt-0.5 text-[12px] desktop:text-[11px] text-[color:var(--color-text-2)] truncate">
             #{vehicle.fleet}
@@ -72,7 +76,7 @@ export function VehicleInfoPanel({
         </div>
         <button
           onClick={onClose}
-          aria-label="Close"
+          aria-label={t('Close')}
           className="
             shrink-0 -mr-1
             w-11 h-11 desktop:w-9 desktop:h-9 rounded-full
@@ -88,26 +92,33 @@ export function VehicleInfoPanel({
         )}
       </header>
 
-      <div className="bg-[color:var(--color-canvas)] py-5 flex justify-center border-b border-[color:var(--color-line-soft)]">
-        <VehicleGlyph model={vehicle.model} cls={vehicle.class} className="h-20 w-auto" />
+      <div className="bg-[color:var(--color-canvas)] px-4 py-5 flex justify-center border-b border-[color:var(--color-line-soft)]">
+        <VehicleGlyph model={vehicle.model} fleet={vehicle.fleet} cls={vehicle.class} bodyPx={28} />
       </div>
 
       <div className="px-4 py-3 space-y-3">
         <dl className="card p-3 divide-y divide-[color:var(--color-line-soft)]">
-          {line && <Row label="Line" value={line} />}
-          <Row label="Model" value={vehicle.model || '—'} />
-          <Row label="Fleet number" value={vehicle.fleet} mono />
-          <Row label="Type" value={capitalize(vehicle.class)} />
+          {line && <Row label={t('Line')} value={line} />}
+          <Row label={t('Model')} value={vehicle.model || t('Unknown')} />
+          <Row label={t('Fleet number')} value={vehicle.fleet} mono />
+          <Row label={t('Type')} value={vehicleClassLabel(lang, vehicle.class)} />
           {showDirection && vehicle.direction != null && (
-            <Row label="Direction" value={vehicle.direction === 0 ? 'Tour' : 'Retour'} />
+            <Row label={t('Direction')} value={vehicle.direction === 0 ? t('Tour') : t('Retour')} />
           )}
           {(() => {
-            const { value, tone } = describePassengers(vehicle.passenger_sensor, vehicle.on_board);
-            return <Row label="Passengers" value={value} tone={tone} />;
+            const { value, tone } = describePassengers(vehicle.passenger_sensor, vehicle.on_board, t);
+            return <Row label={t('Passengers')} value={value} tone={tone} />;
           })()}
           {(() => {
-            const { value, tone } = describeAc(vehicle.ac);
-            return <Row label="Air conditioning" value={value} tone={tone} />;
+            const tone = acTone(vehicle.ac);
+            return (
+              <Row
+                label={t('Air conditioning')}
+                value={describeAc(vehicle.ac, t)}
+                color={AC_TONE_COLOR[tone]}
+                icon={<AcIcon tone={tone} size={15} />}
+              />
+            );
           })()}
         </dl>
 
@@ -123,16 +134,16 @@ export function VehicleInfoPanel({
 }
 
 // Distinct labels per state so community-confirmed reports read
-// differently from spec-only ones.
-function describeAc(ac: AcStatus | undefined): { value: string; tone?: 'ok' | 'danger' } {
+// differently from spec-only ones. Colour and icon come from AcBadge.
+function describeAc(ac: AcStatus | undefined, t: Translate): string {
   switch (ac) {
-    case 'equipped':            return { value: 'Has AC', tone: 'ok' };
-    case 'reported_functional': return { value: 'Confirmed working', tone: 'ok' };
-    case 'reported_broken':     return { value: 'Reported broken', tone: 'danger' };
-    case 'not_equipped':        return { value: 'No AC' };
+    case 'equipped':            return t('Has AC');
+    case 'reported_functional': return t('Confirmed working');
+    case 'reported_broken':     return t('Reported broken');
+    case 'not_equipped':        return t('No AC');
     case 'unknown':
     case undefined:
-    default:                    return { value: 'Unknown' };
+    default:                    return t('Unknown');
   }
 }
 
@@ -141,16 +152,17 @@ function describeAc(ac: AcStatus | undefined): { value: string; tone?: 'ok' | 'd
 function describePassengers(
   sensor: EquipmentStatus | undefined,
   onBoard: number | null | undefined,
+  t: Translate,
 ): { value: string; tone?: 'ok' | 'danger' } {
   switch (sensor) {
     case 'equipped':
       return onBoard == null
-        ? { value: 'Sensor offline' }
+        ? { value: t('Sensor offline') }
         : { value: String(onBoard) };
-    case 'not_equipped': return { value: 'No sensor' };
+    case 'not_equipped': return { value: t('No sensor') };
     case 'unknown':
     case undefined:
-    default:             return { value: 'Unknown' };
+    default:             return { value: t('Unknown') };
   }
 }
 
@@ -162,6 +174,7 @@ function AcReportControls({
   vehicleNumber: string;
   currentAc: AcStatus;
 }) {
+  const t = useT();
   const [busy, setBusy] = useState<'broken' | 'functional' | null>(null);
   const [feedback, setFeedback] = useState<{ kind: 'success' | 'error'; text: string } | null>(null);
 
@@ -172,8 +185,8 @@ function AcReportControls({
     setFeedback({
       kind: res.ok ? 'success' : 'error',
       text: res.ok
-        ? (status === 'broken' ? 'Reported broken' : 'Confirmed working')
-        : (res.message || 'Couldn\'t submit. Try again.'),
+        ? (status === 'broken' ? t('Reported broken') : t('Confirmed working'))
+        : (res.message || t('Couldn\'t submit. Try again.')),
     });
     setBusy(null);
   };
@@ -181,7 +194,9 @@ function AcReportControls({
   return (
     <div className="card p-3">
       <p className="text-[12px] text-[color:var(--color-text-2)]">
-        Was the AC actually {currentAc === 'reported_broken' ? 'broken' : 'working'} on this trip?
+        {currentAc === 'reported_broken'
+          ? t('Was the AC actually broken on this trip?')
+          : t('Was the AC actually working on this trip?')}
       </p>
       <div className="grid grid-cols-2 gap-2 mt-2">
         <button
@@ -189,14 +204,14 @@ function AcReportControls({
           disabled={busy !== null}
           className="btn-secondary py-2 text-[12px]"
         >
-          {busy === 'broken' ? 'Submitting…' : 'Report broken'}
+          {busy === 'broken' ? t('Submitting…') : t('Report broken')}
         </button>
         <button
           onClick={() => submit('functional')}
           disabled={busy !== null}
           className="btn-secondary py-2 text-[12px]"
         >
-          {busy === 'functional' ? 'Submitting…' : 'Confirm working'}
+          {busy === 'functional' ? t('Submitting…') : t('Confirm working')}
         </button>
       </div>
       {feedback && (
@@ -217,12 +232,15 @@ function AcReportControls({
 }
 
 function Row({
-  label, value, mono, tone,
+  label, value, mono, tone, color, icon,
 }: {
   label: string;
   value: string;
   mono?: boolean;
   tone?: 'ok' | 'danger';
+  // An explicit colour for the value, over `tone`.
+  color?: string;
+  icon?: React.ReactNode;
 }) {
   const valueColor =
     tone === 'ok' ? 'text-[color:var(--color-ok)]' :
@@ -231,16 +249,15 @@ function Row({
   return (
     <div className="flex items-center justify-between gap-3 py-2 first:pt-0 last:pb-0">
       <dt className="text-[12px] text-[color:var(--color-text-2)]">{label}</dt>
-      <dd className={`text-[14px] truncate ${valueColor} ${mono ? '[font-family:var(--font-mono)]' : ''}`}>
+      <dd
+        className={`text-[14px] truncate flex items-center gap-1.5 ${color ? '' : valueColor} ${mono ? '[font-family:var(--font-mono)]' : ''}`}
+        style={color ? { color } : undefined}
+      >
+        {icon}
         {value}
       </dd>
     </div>
   );
-}
-
-function capitalize(s: string): string {
-  if (!s) return s;
-  return s[0].toUpperCase() + s.slice(1);
 }
 
 function CloseIcon() {

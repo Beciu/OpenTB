@@ -1,4 +1,4 @@
-# NaTB — single docker-compose stack for the whole project.
+# OpenTB — single docker-compose stack for the whole project.
 #
 # Self-hostable: the API is intentionally open, no API key. CORS is set
 # to `*` by default so the public backend works for any frontend.
@@ -17,12 +17,12 @@
 services:
   db:
     image: postgres:18-alpine
-    container_name: natb-db
+    container_name: opentb-db
     restart: unless-stopped
     environment:
-      POSTGRES_USER:     ${POSTGRES_USER:-natb}
+      POSTGRES_USER:     ${POSTGRES_USER:-opentb}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-me}
-      POSTGRES_DB:       ${POSTGRES_DB:-natb}
+      POSTGRES_DB:       ${POSTGRES_DB:-opentb}
       TZ:                ${TZ:-Europe/Bucharest}
       PGTZ:              ${TZ:-Europe/Bucharest}
     # Uncomment to expose Postgres on the host for ad-hoc psql / GUI access.
@@ -32,9 +32,9 @@ services:
       # Postgres 18 stores data in a major-version subdirectory under this
       # path (e.g. /var/lib/postgresql/18/docker), so that pg_upgrade can
       # find both old and new versions side-by-side on upgrade.
-      - natb-pg-data:/var/lib/postgresql
+      - opentb-pg-data:/var/lib/postgresql
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-natb} -d ${POSTGRES_DB:-natb}"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-opentb} -d ${POSTGRES_DB:-opentb}"]
       interval: 5s
       timeout: 3s
       retries: 10
@@ -43,14 +43,14 @@ services:
     build:
       context: ./backend
       dockerfile: Dockerfile
-    image: natb-backend:latest
-    container_name: natb-backend
+    image: opentb-backend:latest
+    container_name: opentb-backend
     restart: unless-stopped
     env_file:
       - .env
     environment:
       PORT: 3000
-      DATABASE_URL: postgresql://${POSTGRES_USER:-natb}:${POSTGRES_PASSWORD:-change-me}@db:5432/${POSTGRES_DB:-natb}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-opentb}:${POSTGRES_PASSWORD:-change-me}@db:5432/${POSTGRES_DB:-opentb}
       TZ: ${TZ:-Europe/Bucharest}
       # Force single-worker info.stb access. With >1, the cooldown gate
       # releases multiple permits simultaneously when the wait ends, and
@@ -68,8 +68,8 @@ services:
     build:
       context: ./frontend
       dockerfile: Dockerfile
-    image: natb-frontend:latest
-    container_name: natb-frontend
+    image: opentb-frontend:latest
+    container_name: opentb-frontend
     restart: unless-stopped
     environment:
       API_UPSTREAM: http://backend:3000
@@ -81,4 +81,4 @@ services:
         condition: service_started
 
 volumes:
-  natb-pg-data:
+  opentb-pg-data:

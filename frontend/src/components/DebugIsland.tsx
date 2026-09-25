@@ -5,6 +5,7 @@
 // quietly serving GTFS shapes/stops.
 
 import { useSettings } from '../store';
+import { useT } from '../lib/i18n';
 
 type Source = 'info_stb' | 'gtfs' | 'mobi' | 'unknown';
 
@@ -34,6 +35,7 @@ function sourceLabel(s: Source): string {
 }
 
 export function DebugIsland({ facts }: { facts: DebugFact[] }) {
+  const t = useT();
   const debugMode = useSettings((s) => s.debugMode);
   if (!debugMode || facts.length === 0) return null;
 
@@ -52,10 +54,10 @@ export function DebugIsland({ facts }: { facts: DebugFact[] }) {
       "
       style={{ top: '0.75rem' }}
       role="status"
-      aria-label="Data source debug overlay"
+      aria-label={t('Data source debug overlay')}
     >
       <p className="text-[10px] uppercase tracking-wider font-bold text-[color:var(--color-text-3)] mb-1">
-        Debug · data source
+        {t('Debug · data source')}
       </p>
       <ul className="space-y-1">
         {facts.map((f, i) => (
@@ -65,12 +67,12 @@ export function DebugIsland({ facts }: { facts: DebugFact[] }) {
               style={{ background: dotColor(f.source) }}
               aria-hidden
             />
-            <span className="text-[color:var(--color-text-2)]">{f.label}:</span>
+            <span className="text-[color:var(--color-text-2)]">{t(f.label)}:</span>
             <span className="font-semibold text-[color:var(--color-text-1)]">
-              {sourceLabel(f.source)}
+              {t(sourceLabel(f.source))}
             </span>
             {f.note && (
-              <span className="text-[color:var(--color-text-3)]">· {f.note}</span>
+              <span className="text-[color:var(--color-text-3)]">· {t(f.note)}</span>
             )}
           </li>
         ))}

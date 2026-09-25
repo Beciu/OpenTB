@@ -5,10 +5,13 @@ import type { Alert } from '../types';
 import { formatRelativeDate } from '../format';
 import { PageHeader } from '../components/PageHeader';
 import { LineTag } from '../components/LineTag';
+import { useLocale, useT } from '../lib/i18n';
 
 const REFRESH_MS = 5 * 60 * 1000;
 
 export function AlertsPage() {
+  const t = useT();
+  const locale = useLocale();
   const [alerts, setAlerts] = useState<Alert[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
@@ -33,14 +36,15 @@ export function AlertsPage() {
   }, []);
 
   return (
-    <div className="natb-scroll h-full overflow-y-auto pb-6">
+    <div className="opentb-scroll h-full overflow-y-auto pb-6">
       <PageHeader
-        title="Alerts"
+        title={t('Alerts')}
         subtitle={
-          error ? 'Couldn’t reach the alerts feed.' :
-          alerts === null ? 'Fetching from STB…' :
-          alerts.length === 0 ? 'All systems running normally.' :
-          `${alerts.length} active alert${alerts.length === 1 ? '' : 's'}${updatedAt ? ' · just updated' : ''}`
+          error ? t('Couldn’t reach the alerts feed.') :
+          alerts === null ? t('Fetching from STB…') :
+          alerts.length === 0 ? t('All systems running normally.') :
+          t(alerts.length === 1 ? '{n} active alert' : '{n} active alerts', { n: alerts.length }) +
+            (updatedAt ? t(' · just updated') : '')
         }
       />
 
@@ -63,23 +67,23 @@ export function AlertsPage() {
             </div>
             <div>
               <p className="text-[14px] font-semibold text-[color:var(--color-text-1)]">
-                No active alerts
+                {t('No active alerts')}
               </p>
               <p className="text-[12px] text-[color:var(--color-text-2)] mt-0.5">
-                The STB feed shows no service disruptions right now.
+                {t('The STB feed shows no service disruptions right now.')}
               </p>
             </div>
           </div>
         )}
         <div className="space-y-3">
-          {alerts?.map((a) => <AlertCard key={a.id} a={a} />)}
+          {alerts?.map((a) => <AlertCard key={a.id} a={a} locale={locale} />)}
         </div>
       </div>
     </div>
   );
 }
 
-function AlertCard({ a }: { a: Alert }) {
+function AlertCard({ a, locale }: { a: Alert; locale: string }) {
   const stripe = stripeBackground(a.lines);
   return (
     <article className="card overflow-hidden">
@@ -100,12 +104,12 @@ function AlertCard({ a }: { a: Alert }) {
           )}
           {a.message && (
             <div
-              className="prose-natb mt-3 text-[13px]"
+              className="prose-opentb mt-3 text-[13px]"
               dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(a.message) }}
             />
           )}
           <p className="text-[11px] text-[color:var(--color-text-3)] mt-3">
-            {formatRelativeDate(a.created_at)}
+            {formatRelativeDate(a.created_at, locale)}
           </p>
         </div>
       </div>
@@ -131,7 +135,7 @@ function stripeBackground(lines: Alert['lines']): string {
     seen.add(c);
     colours.push(c);
   }
-  if (colours.length === 0) return '#E66D4D';
+  if (colours.length === 0) return '#33AA44';
   if (colours.length === 1) return colours[0];
   // Equal-segment vertical gradient using hard colour stops.
   const step = 100 / colours.length;

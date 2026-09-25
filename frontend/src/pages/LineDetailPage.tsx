@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import L from 'leaflet';
-import { MapContainer, TileLayer, Polyline, useMap } from 'react-leaflet';
+import { MapContainer, TileLayer, Polyline, useMap, useMapEvents } from 'react-leaflet';
 import DOMPurify from 'dompurify';
 import {
   fetchAlerts,
@@ -24,23 +24,23 @@ import type {
 import { formatRelativeDate } from '../format';
 import { useSettings } from '../store';
 import { PageHeader } from '../components/PageHeader';
+import { useLocale, useT, type Translate } from '../lib/i18n';
 import { ArrivalsPanel } from '../components/ArrivalsPanel';
-import { markerSize } from '../components/vehicleImages';
-import { vehicleIconHtml } from '../components/vehicleMarker';
+import { useVehicleMarkers } from '../components/useVehicleMarkers';
 import { Wordmark } from '../components/Wordmark';
 import { LineTag } from '../components/LineTag';
 import { DeviationTag } from '../components/DeviationTag';
 import { VehicleInfoPanel } from '../components/VehicleInfoPanel';
-import { BUCHAREST_CENTER, BUCHAREST_MAX_BOUNDS, MAP_TILE } from '../components/mapConfig';
+import { BUCHAREST_CENTER, BUCHAREST_MAX_BOUNDS, MAP_TILE, PLACE_COLOR, lineModeColor } from '../components/mapConfig';
 import { MapAutoInvalidate } from '../components/MapAutoInvalidate';
 import { DebugIsland, type DebugFact } from '../components/DebugIsland';
 import { DataSourceAttribution, type TransitSource } from '../components/DataSourceAttribution';
 
-const VEHICLE_REFRESH_MS = 10_000;
-// Matches info.stb's observed upstream refresh cadence for the
-// per-stop arrivals endpoint (~30 s).
-const ARRIVALS_REFRESH_MS = 30_000;
-const TRACE_INTERVAL_MS = 22;
+// Map vehicles and the stop panel refresh together, every 10 s.
+const REFRESH_MS = 10_000;
+// The direction trace runs the whole line in this long, whatever its
+// length, then rests TRACE_PAUSE_MS before starting over.
+const TRACE_MS = 3_500;
 const TRACE_PAUSE_MS = 1_200;
 
 type Direction = 'tour' | 'retour' | 'both';
@@ -51,6 +51,8 @@ export function LineDetailPage() {
   // single direction (tour or retour). Anything else (omitted, or any
   // unrecognised value) falls back to the default 'both' view.
   const [searchParams] = useSearchParams();
+  const t = useT();
+  const locale = useLocale();
   const urlDir = searchParams.get('dir');
   const directionFromUrl: Direction =
     urlDir === 'tour' || urlDir === 'retour' ? urlDir : 'both';
@@ -139,31 +141,6 @@ export function LineDetailPage() {
     return () => { cancelled = true; };
   }, [routeId]);
 
-  // 10s vehicle position poll. Skipped entirely when the policy says no
-  // live vehicles for this class (metro/rail).
-  useEffect(() => {
-    if (!routeId || !route) return;
-    if (!route.capabilities.live_vehicles) {
-      setVehicles(null);
-      setVehiclesSource(null);
-      return;
-    }
-    let cancelled = false;
-    const tick = async () => {
-      try {
-        const d = await fetchRouteVehicles(routeId);
-        if (!cancelled) {
-          setVehicles(d.vehicles ?? []);
-          setVehiclesSource(d.source ?? null);
-          setVehiclesUpdatedAt(Date.now());
-        }
-      } catch { /* keep stale */ }
-    };
-    tick();
-    const t = setInterval(tick, VEHICLE_REFRESH_MS);
-    return () => { cancelled = true; clearInterval(t); };
-  }, [routeId, route]);
-
   // Keep the selected vehicle's metadata in sync with the live poll so
   // the info panel reflects fresh passenger count / AC / position
   // each tick (and the refresh bar's countdown corresponds to data that
@@ -181,48 +158,68 @@ export function LineDetailPage() {
     setSelectedVehicle(null);
   }, [direction]);
 
-  // Arrivals fetch when a stop is selected
+  // One 10 s cycle drives both the map's vehicles and the selected stop's
+  // arrivals, so the map and the side panel (and its refresh bar) update
+  // in the same moment, as in InfoTB. Selecting a stop restarts the cycle:
+  // both are fetched right away and the next refresh lands REFRESH_MS
+  // after that response. Vehicles are skipped when the class has no live
+  // data (metro/rail).
   const arrivalsAbortRef = useRef<AbortController | null>(null);
   useEffect(() => {
-    arrivalsAbortRef.current?.abort();
-    if (!selectedStop) {
-      setArrivals(null); setArrivalsError(null); setArrivalsLoading(false);
-      setArrivalsUpdatedAt(null);
-      return;
+    if (!routeId || !route) return;
+    const liveVehicles = route.capabilities.live_vehicles;
+    if (!liveVehicles) {
+      setVehicles(null);
+      setVehiclesSource(null);
     }
-    // Stop changed — drop stale data so the loading skeleton replaces
-    // the previous stop's arrivals during the new fetch.
-    setArrivals(null);
-    setArrivalsError(null);
-    setArrivalsUpdatedAt(null);
-    let timer: ReturnType<typeof setInterval> | null = null;
-    const load = async () => {
+    // New stop (or none) — drop stale arrivals so the loading skeleton
+    // replaces the previous stop's data during the new fetch.
+    setArrivals(null); setArrivalsError(null); setArrivalsUpdatedAt(null);
+    setArrivalsLoading(false);
+    if (!liveVehicles && !selectedStop) return;
+
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const tick = async () => {
       const c = new AbortController();
       arrivalsAbortRef.current = c;
-      setArrivalsLoading(true); setArrivalsError(null);
-      try {
-        const d = await fetchStopArrivals(String(selectedStop.stop_id), {
-          source: arrivalsSource,
-          horizonSec: arrivalsHorizonSec,
-          signal: c.signal,
-        });
-        if (!c.signal.aborted) {
-          setArrivals(d);
-          setArrivalsUpdatedAt(Date.now());
-        }
-      } catch (err) {
-        if (!c.signal.aborted) setArrivalsError((err as Error).message);
-      } finally {
-        if (!c.signal.aborted) setArrivalsLoading(false);
+      if (selectedStop) { setArrivalsLoading(true); setArrivalsError(null); }
+      const [veh, arr] = await Promise.allSettled([
+        liveVehicles ? fetchRouteVehicles(routeId) : Promise.resolve(null),
+        selectedStop
+          ? fetchStopArrivals(String(selectedStop.stop_id), {
+              source: arrivalsSource,
+              horizonSec: arrivalsHorizonSec,
+              signal: c.signal,
+            })
+          : Promise.resolve(null),
+      ]);
+      if (cancelled) return;
+      const now = Date.now();
+      // A failed vehicle poll keeps the previous positions.
+      if (veh.status === 'fulfilled' && veh.value) {
+        setVehicles(veh.value.vehicles ?? []);
+        setVehiclesSource(veh.value.source ?? null);
+        setVehiclesUpdatedAt(now);
       }
+      if (selectedStop) {
+        if (arr.status === 'fulfilled' && arr.value) {
+          setArrivals(arr.value);
+          setArrivalsUpdatedAt(now);
+        } else if (arr.status === 'rejected') {
+          setArrivalsError((arr.reason as Error).message);
+        }
+        setArrivalsLoading(false);
+      }
+      timer = setTimeout(tick, REFRESH_MS);
     };
-    load();
-    timer = setInterval(load, ARRIVALS_REFRESH_MS);
+    tick();
     return () => {
-      if (timer) clearInterval(timer);
+      cancelled = true;
+      if (timer) clearTimeout(timer);
       arrivalsAbortRef.current?.abort();
     };
-  }, [selectedStop, arrivalsSource, arrivalsHorizonSec]);
+  }, [routeId, route, selectedStop, arrivalsSource, arrivalsHorizonSec]);
 
   // Shape per direction. Both are still passed to the map in `both`
   // mode — the JSX below conditionally renders each one's static and
@@ -342,15 +339,20 @@ export function LineDetailPage() {
   const liveCapable = route?.capabilities.live_vehicles ?? false;
   const subtitle = route
     ? liveCapable
-      ? `${directionVehicles.length} vehicle${directionVehicles.length === 1 ? '' : 's'} live · ${routeStops.length} stops`
-      : `${routeStops.length} stops · timetable only`
-    : 'Loading route…';
+      ? t(
+          directionVehicles.length === 1
+            ? '{n} vehicle live · {stops} stops'
+            : '{n} vehicles live · {stops} stops',
+          { n: directionVehicles.length, stops: routeStops.length },
+        )
+      : t('{n} stops · timetable only', { n: routeStops.length })
+    : t('Loading route…');
 
   return (
     <div className="relative h-full w-full flex flex-col md:flex-row">
       <main className="relative flex-1 flex flex-col min-w-0 min-h-0">
         <PageHeader
-          title={route ? `Line ${route.route_short_name}` : 'Line'}
+          title={route ? t('Line {name}', { name: route.route_short_name }) : t('Line')}
           subtitle={subtitle}
           trailing={
             <Link
@@ -368,7 +370,7 @@ export function LineDetailPage() {
                 transition-colors
               "
             >
-              <BackIcon /> Lines
+              <BackIcon /> {t('Lines')}
             </Link>
           }
         />
@@ -379,20 +381,21 @@ export function LineDetailPage() {
           disabled={!shape}
           tourLabel={routeStopsByDir?.tour.at(-1)?.stop_name}
           retourLabel={routeStopsByDir?.retour.at(-1)?.stop_name}
+          t={t}
         />
 
         <div className="relative flex-1 min-h-0">
           {error && (
             <div className="absolute inset-0 z-10 flex items-center justify-center bg-[color:var(--color-canvas)]">
               <div className="card p-5 text-center max-w-xs">
-                <p className="text-[14px] font-semibold text-[color:var(--color-danger)]">Couldn't load route</p>
+                <p className="text-[14px] font-semibold text-[color:var(--color-danger)]">{t('Couldn’t load route')}</p>
                 <p className="mt-1 text-[12px] text-[color:var(--color-text-2)]">{error}</p>
               </div>
             </div>
           )}
           {!shape && !error && (
             <div className="absolute inset-0 z-10 flex items-center justify-center bg-[color:var(--color-canvas)]">
-              <p className="text-[13px] text-[color:var(--color-text-2)]">Fetching route shape…</p>
+              <p className="text-[13px] text-[color:var(--color-text-2)]">{t('Fetching route shape…')}</p>
             </div>
           )}
           <FloatingWordmark />
@@ -438,7 +441,7 @@ export function LineDetailPage() {
                   weight: 5,
                   opacity: 0.85,
                   renderer: mapRenderer,
-                  className: 'natb-route-line',
+                  className: 'opentb-route-line',
                 }}
               />
             )}
@@ -450,7 +453,7 @@ export function LineDetailPage() {
                   weight: 5,
                   opacity: 0.85,
                   renderer: mapRenderer,
-                  className: 'natb-route-line',
+                  className: 'opentb-route-line',
                 }}
               />
             )}
@@ -475,16 +478,20 @@ export function LineDetailPage() {
             {visibleShape.length > 0 && (
               <FitBounds shape={visibleShape} />
             )}
+            <MapClick onClick={closePanel} />
             <RouteStops
               stops={routeStops}
               selectedId={selectedStop?.stop_id ?? null}
               onSelect={onSelectStop}
+              color={lineStopColor(route?.class, route?.route_color)}
             />
             {liveCapable && (
               <VehicleMarkers
                 vehicles={directionVehicles}
                 selectedKey={vehicleKey(selectedVehicle)}
                 onSelect={onSelectVehicle}
+                tourShape={tourShape}
+                retourShape={retourShape}
               />
             )}
           </MapContainer>
@@ -495,6 +502,8 @@ export function LineDetailPage() {
           alerts={filteredAlerts}
           routeName={route?.route_short_name ?? ''}
           deviationStatus={route?.deviation_status ?? null}
+          t={t}
+          locale={locale}
         />
       </main>
 
@@ -514,7 +523,7 @@ export function LineDetailPage() {
               data={arrivals}
               onClose={closePanel}
               dataUpdatedAt={arrivalsUpdatedAt}
-              refreshMs={ARRIVALS_REFRESH_MS}
+              refreshMs={REFRESH_MS}
             />
           )}
           {selectedVehicle && (
@@ -522,7 +531,7 @@ export function LineDetailPage() {
               vehicle={selectedVehicle}
               onClose={closePanel}
               dataUpdatedAt={vehiclesUpdatedAt}
-              refreshMs={VEHICLE_REFRESH_MS}
+              refreshMs={REFRESH_MS}
               showDirection={direction === 'both'}
               line={route?.route_short_name}
             />
@@ -559,7 +568,7 @@ function FloatingWordmark() {
 /* ---------- Direction toggle ---------- */
 
 function DirectionToggle({
-  value, onChange, disabled, tourLabel, retourLabel,
+  value, onChange, disabled, tourLabel, retourLabel, t,
 }: {
   value: Direction;
   onChange: (d: Direction) => void;
@@ -569,6 +578,7 @@ function DirectionToggle({
   // arrived yet, or the array is empty.
   tourLabel?: string;
   retourLabel?: string;
+  t: Translate;
 }) {
   const btnBase =
     'min-h-[40px] desktop:min-h-0 px-4 py-2 desktop:py-1 rounded-full text-[12px] font-semibold ' +
@@ -592,27 +602,27 @@ function DirectionToggle({
         rounded-full p-1
       ">
         <button
-          onClick={() => onChange('tour')}
-          className={`${btnBase} ${value === 'tour' ? btnActive : btnIdle}`}
-          title={tourLabel ? `Toward ${tourLabel}` : 'Tour'}
-        >
-          <ArrowRightIcon />
-          <span className="truncate">{tourLabel ?? 'Tour'}</span>
-        </button>
-        <button
           onClick={() => onChange('both')}
           className={`${btnBase} ${value === 'both' ? btnActive : btnIdle}`}
-          title="Show both directions"
+          title={t('Show both directions')}
         >
-          <BothDirectionsIcon /> Both
+          <BothDirectionsIcon /> {t('Both')}
+        </button>
+        <button
+          onClick={() => onChange('tour')}
+          className={`${btnBase} ${value === 'tour' ? btnActive : btnIdle}`}
+          title={tourLabel ? t('Toward {name}', { name: tourLabel }) : t('Tour')}
+        >
+          <ArrowRightIcon />
+          <span className="truncate">{tourLabel ?? t('Tour')}</span>
         </button>
         <button
           onClick={() => onChange('retour')}
           className={`${btnBase} ${value === 'retour' ? btnActive : btnIdle}`}
-          title={retourLabel ? `Toward ${retourLabel}` : 'Retour'}
+          title={retourLabel ? t('Toward {name}', { name: retourLabel }) : t('Retour')}
         >
           <ArrowLeftIcon />
-          <span className="truncate">{retourLabel ?? 'Retour'}</span>
+          <span className="truncate">{retourLabel ?? t('Retour')}</span>
         </button>
       </div>
     </div>
@@ -621,14 +631,15 @@ function DirectionToggle({
 
 /* ---------- Animated trace polyline ---------- */
 
-// Imperative — bypasses react-leaflet entirely. The previous react
-// approach called setState every TRACE_INTERVAL_MS, which entered the
-// React commit cycle each tick; during a zoom animation the commit
-// could land between Leaflet's zoom-start CSS transform and its post-
-// zoom reprojection, causing the visible "wrong place, then snap"
-// behaviour. Going imperative gives us a single L.polyline whose
-// _latlngs we mutate directly with `setLatLngs`, fully synchronous
-// with Leaflet's own update cycle, and pause cleanly during zoom.
+// Imperative, bypassing react-leaflet: one L.polyline whose points are
+// replaced with `setLatLngs` on every animation frame, in step with
+// Leaflet's own update cycle. Driving it through React state let a
+// commit land between Leaflet's zoom-start CSS transform and its
+// post-zoom reprojection ("wrong place, then snap").
+//
+// The trace grows by distance, not by vertex, so it keeps an even pace
+// through curves (dense vertices) and straights (sparse ones), and it
+// takes TRACE_MS end to end on any line.
 function AnimatedPolyline({
   shape, direction, renderer,
 }: {
@@ -638,7 +649,7 @@ function AnimatedPolyline({
 
   useEffect(() => {
     if (shape.length < 2) return;
-    const color = direction === 'tour' ? '#E66D4D' : '#5DD3FA';
+    const color = direction === 'tour' ? '#33AA44' : '#5DD3FA';
     const poly = L.polyline([], {
       color,
       weight: 4,
@@ -648,43 +659,18 @@ function AnimatedPolyline({
       // The stops live in their own pane above this. Same non-scaling
       // stroke class so the trace keeps a constant pixel width through
       // zoom (no width pump from the CSS scale).
-      className: 'natb-route-line',
+      className: 'opentb-route-line',
     }).addTo(map);
 
-    let i = 1;
-    let timer: ReturnType<typeof setInterval> | null = null;
-    let pause: ReturnType<typeof setTimeout> | null = null;
-    let zooming = false;
-
-    const onZoomStart = () => { zooming = true; };
-    // `zoomend` fires after Leaflet has already reprojected the
-    // renderer's drawing surface for the new zoom — safe to resume.
-    const onZoomEnd = () => { zooming = false; };
-    map.on('zoomstart', onZoomStart);
-    map.on('zoomend', onZoomEnd);
-
-    const tick = () => {
-      if (zooming) return;
-      if (i >= shape.length) {
-        if (timer) clearInterval(timer);
-        timer = null;
-        pause = setTimeout(() => {
-          i = 1;
-          poly.setLatLngs([]);
-          timer = setInterval(tick, TRACE_INTERVAL_MS);
-        }, TRACE_PAUSE_MS);
-        return;
-      }
-      poly.setLatLngs(shape.slice(0, i + 1) as L.LatLngExpression[]);
-      i++;
-    };
-    timer = setInterval(tick, TRACE_INTERVAL_MS);
+    const cum = arcLengths(shape);
+    const stop = runTrace(map, (ms) => {
+      const f = Math.min(1, ms / TRACE_MS);
+      poly.setLatLngs(partialPath(shape, cum, f) as L.LatLngExpression[]);
+      return f < 1;
+    }, () => poly.setLatLngs([]));
 
     return () => {
-      map.off('zoomstart', onZoomStart);
-      map.off('zoomend', onZoomEnd);
-      if (timer) clearInterval(timer);
-      if (pause) clearTimeout(pause);
+      stop();
       map.removeLayer(poly);
     };
   }, [shape, direction, map, renderer]);
@@ -692,17 +678,19 @@ function AnimatedPolyline({
   return null;
 }
 
-// Variant for `both` direction mode. Two L.polylines — tour and retour —
+// Variant for `both` direction mode. Two L.polylines, tour and retour,
 // drawn in sequence and shown together until the cycle resets:
-//   1. tour grows progressively from start to end
-//   2. retour grows progressively, tour stays fully drawn alongside
+//   1. tour grows from start to end
+//   2. retour grows, tour stays fully drawn alongside
 //   3. once retour reaches its end, TRACE_PAUSE_MS pause, then BOTH
 //      clear and the cycle restarts
+// Each direction takes TRACE_MS, as when it's shown alone, so the pair
+// takes twice that.
 // Two separate polylines (not one concatenated path) so there's no
 // spurious straight segment connecting tour-end → retour-start across
 // the map.
-// Colour is a "fusion" hot pink that combines the warm of the tour
-// coral with the cool of the retour cyan, distinct from either.
+// Colour is a "fusion" teal that blends the tour green with the
+// retour cyan, distinct from either.
 function CombinedAnimatedPolyline({
   tour, retour, renderer,
 }: {
@@ -713,71 +701,112 @@ function CombinedAnimatedPolyline({
   useEffect(() => {
     if (tour.length < 2 && retour.length < 2) return;
     const opts: L.PolylineOptions = {
-      color: '#E66DD3',
+      color: '#48BE9F',
       weight: 4,
       opacity: 1,
       renderer,
-      className: 'natb-route-line',
+      className: 'opentb-route-line',
     };
     const tourPoly = L.polyline([], opts).addTo(map);
     const retourPoly = L.polyline([], opts).addTo(map);
 
-    let phase: 'tour' | 'retour' = 'tour';
-    let i = 1;
-    let timer: ReturnType<typeof setInterval> | null = null;
-    let pause: ReturnType<typeof setTimeout> | null = null;
-    let zooming = false;
+    const tourCum = arcLengths(tour);
+    const retourCum = arcLengths(retour);
+    const tourMs = tour.length >= 2 ? TRACE_MS : 0;
+    const retourMs = retour.length >= 2 ? TRACE_MS : 0;
 
-    const onZoomStart = () => { zooming = true; };
-    const onZoomEnd = () => { zooming = false; };
-    map.on('zoomstart', onZoomStart);
-    map.on('zoomend', onZoomEnd);
-
-    const tick = () => {
-      if (zooming) return;
-      if (phase === 'tour') {
-        // Empty or completed → leave tour painted at its current length
-        // and hand off to retour on the next tick (no inter-segment pause,
-        // it should feel continuous).
-        if (tour.length < 2 || i >= tour.length) {
-          phase = 'retour';
-          i = 1;
-          return;
-        }
-        tourPoly.setLatLngs(tour.slice(0, i + 1) as L.LatLngExpression[]);
-        i++;
-      } else {
-        // Retour finished (or empty) → pause with both lines visible,
-        // then clear both and restart from tour.
-        if (retour.length < 2 || i >= retour.length) {
-          if (timer) clearInterval(timer);
-          timer = null;
-          pause = setTimeout(() => {
-            tourPoly.setLatLngs([]);
-            retourPoly.setLatLngs([]);
-            phase = 'tour';
-            i = 1;
-            timer = setInterval(tick, TRACE_INTERVAL_MS);
-          }, TRACE_PAUSE_MS);
-          return;
-        }
-        retourPoly.setLatLngs(retour.slice(0, i + 1) as L.LatLngExpression[]);
-        i++;
+    const stop = runTrace(map, (ms) => {
+      if (tourMs) {
+        tourPoly.setLatLngs(partialPath(tour, tourCum, Math.min(1, ms / tourMs)) as L.LatLngExpression[]);
       }
-    };
-    timer = setInterval(tick, TRACE_INTERVAL_MS);
+      if (retourMs && ms > tourMs) {
+        retourPoly.setLatLngs(partialPath(retour, retourCum, Math.min(1, (ms - tourMs) / retourMs)) as L.LatLngExpression[]);
+      }
+      return ms < tourMs + retourMs;
+    }, () => {
+      tourPoly.setLatLngs([]);
+      retourPoly.setLatLngs([]);
+    });
 
     return () => {
-      map.off('zoomstart', onZoomStart);
-      map.off('zoomend', onZoomEnd);
-      if (timer) clearInterval(timer);
-      if (pause) clearTimeout(pause);
+      stop();
       map.removeLayer(tourPoly);
       map.removeLayer(retourPoly);
     };
   }, [tour, retour, map, renderer]);
 
   return null;
+}
+
+// Drives a trace: `draw(ms)` runs every animation frame with the time
+// since the cycle began and returns false once the cycle is drawn; then,
+// after TRACE_PAUSE_MS, `reset()` clears it and the cycle starts over.
+// The clock stands still during a zoom (Leaflet reprojects at zoomend)
+// and while the tab is hidden, so the trace picks up where it was.
+// Returns the stop function.
+function runTrace(map: L.Map, draw: (ms: number) => boolean, reset: () => void): () => void {
+  let elapsed = 0;
+  let last: number | null = null;
+  let zooming = false;
+  let raf = 0;
+  let pause: ReturnType<typeof setTimeout> | null = null;
+  const onZoomStart = () => { zooming = true; };
+  const onZoomEnd = () => { zooming = false; };
+  map.on('zoomstart', onZoomStart);
+  map.on('zoomend', onZoomEnd);
+
+  const frame = (now: number) => {
+    // Cap the step so a frame after a hidden tab doesn't jump ahead.
+    const dt = last == null ? 0 : Math.min(now - last, 100);
+    last = now;
+    if (zooming) { raf = requestAnimationFrame(frame); return; }
+    elapsed += dt;
+    if (draw(elapsed)) { raf = requestAnimationFrame(frame); return; }
+    pause = setTimeout(() => {
+      pause = null;
+      reset();
+      elapsed = 0;
+      last = null;
+      raf = requestAnimationFrame(frame);
+    }, TRACE_PAUSE_MS);
+  };
+  raf = requestAnimationFrame(frame);
+
+  return () => {
+    map.off('zoomstart', onZoomStart);
+    map.off('zoomend', onZoomEnd);
+    cancelAnimationFrame(raf);
+    if (pause) clearTimeout(pause);
+  };
+}
+
+// Cumulative distance along `shape` at each vertex, in equirectangular
+// metres (exact enough within a city).
+function arcLengths(shape: LatLon[]): number[] {
+  const out = [0];
+  for (let i = 1; i < shape.length; i++) {
+    const [la0, lo0] = shape[i - 1], [la1, lo1] = shape[i];
+    const kx = 111_320 * Math.cos((((la0 + la1) / 2) * Math.PI) / 180);
+    out.push(out[i - 1] + Math.hypot((lo1 - lo0) * kx, (la1 - la0) * 110_540));
+  }
+  return out;
+}
+
+// The first `frac` (0..1) of `shape` by distance, ending on the exact
+// point between two vertices.
+function partialPath(shape: LatLon[], cum: number[], frac: number): LatLon[] {
+  const total = cum[cum.length - 1];
+  if (frac >= 1 || total <= 0) return shape;
+  const target = frac * total;
+  let lo = 1, hi = cum.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (cum[mid] < target) lo = mid + 1; else hi = mid;
+  }
+  const seg = cum[lo] - cum[lo - 1];
+  const f = seg > 0 ? (target - cum[lo - 1]) / seg : 0;
+  const a = shape[lo - 1], b = shape[lo];
+  return [...shape.slice(0, lo), [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f]];
 }
 
 // Fits the map to the route's shape ONCE per page mount, the first time
@@ -801,8 +830,8 @@ function FitBounds({ shape }: { shape: LatLon[] }) {
 /* ---------- Stops along the route ---------- */
 
 function ensureStopsPane(map: L.Map) {
-  if (!map.getPane('natb-stops')) {
-    const pane = map.createPane('natb-stops');
+  if (!map.getPane('opentb-stops')) {
+    const pane = map.createPane('opentb-stops');
     pane.style.zIndex = '450';
     pane.style.pointerEvents = 'auto';
   }
@@ -815,12 +844,20 @@ function ensureStopsPane(map: L.Map) {
 // and the dots glide rather than getting redrawn frame-by-frame
 // through Leaflet's renderer code path (which is what made the SVG /
 // canvas circleMarker version look clunky against the vehicles).
+// The route's mode colour, as on the catalog map's stop outlines;
+// regional (purple) bus lines keep their purple.
+function lineStopColor(cls: string | undefined, routeColor: string | undefined): string {
+  return lineModeColor(cls, routeColor) ?? PLACE_COLOR.surface;
+}
+
 function RouteStops({
-  stops, selectedId, onSelect,
+  stops, selectedId, onSelect, color,
 }: {
   stops: Stop[];
   selectedId: Stop['stop_id'] | null;
   onSelect: (s: Stop) => void;
+  // Outline colour: the route's mode colour (lineStopColor).
+  color: string;
 }) {
   const map = useMap();
   const layerRef = useRef<L.LayerGroup | null>(null);
@@ -836,8 +873,8 @@ function RouteStops({
     const group = L.layerGroup();
     for (const s of stops) {
       const m = L.marker([s.stop_lat, s.stop_lon], {
-        icon: stopIcon(false),
-        pane: 'natb-stops',
+        icon: stopIcon(false, color),
+        pane: 'opentb-stops',
         // Faster reaction than the default 250 ms.
         riseOnHover: false,
         keyboard: false,
@@ -846,7 +883,7 @@ function RouteStops({
         direction: 'top',
         offset: [0, -8],
         opacity: 0.95,
-        className: 'natb-stop-tooltip',
+        className: 'opentb-stop-tooltip',
       });
       m.on('click', () => onSelect(s));
       group.addLayer(m);
@@ -859,42 +896,50 @@ function RouteStops({
       layerRef.current = null;
       markersById.current.clear();
     };
-  }, [stops, map, onSelect]);
+  }, [stops, map, onSelect, color]);
 
   useEffect(() => {
     for (const [id, m] of markersById.current) {
       const isSel = String(id) === String(selectedId);
-      m.setIcon(stopIcon(isSel));
+      m.setIcon(stopIcon(isSel, color));
       if (isSel) m.setZIndexOffset(1000);
       else m.setZIndexOffset(0);
     }
-  }, [selectedId]);
+  }, [selectedId, color, stops]);
 
   return null;
 }
 
-// Default = 12 px white-fill circle with a dark ring, selected = 18 px
-// coral-fill. Sized so the click target is the marker icon itself; the
+// Clicks on the map background close the open panel (stop and vehicle
+// markers don't bubble their clicks here).
+function MapClick({ onClick }: { onClick: () => void }) {
+  useMapEvents({ click: onClick });
+  return null;
+}
+
+// Default = 12 px light circle ringed in the route's colour, selected =
+// 18 px filled with that colour. Sized so the click target is the marker icon itself; the
 // border doubles as a thin outline. iconAnchor centers the dot exactly
 // on the stop's lat/lng. The styling could live in styles.css but
 // keeping it inline avoids a class swap on each setIcon call.
-function stopIcon(selected: boolean): L.DivIcon {
+function stopIcon(selected: boolean, color: string): L.DivIcon {
   const size = selected ? 18 : 12;
   const border = selected ? 3 : 2;
-  const fill = selected ? '#E66D4D' : '#ECEEF2';
+  const fill = selected ? color : '#ECEEF2';
+  const ring = selected ? '#ECEEF2' : color;
   const html = `<div style="
     width: ${size}px;
     height: ${size}px;
     border-radius: 50%;
     background: ${fill};
-    border: ${border}px solid #0c0f15;
+    border: ${border}px solid ${ring};
     box-sizing: border-box;
     box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
     transition: width 120ms ease, height 120ms ease, background 120ms ease;
   "></div>`;
   return L.divIcon({
     html,
-    className: 'natb-stop-marker',
+    className: 'opentb-stop-marker',
     iconSize: [size, size],
     iconAnchor: [size / 2, size / 2],
   });
@@ -907,50 +952,23 @@ function vehicleKey(v: RouteVehicle | null): string | null {
   return `${v.id}`;
 }
 
+const routeVehicleKey = (v: RouteVehicle) => String(v.id);
+
 function VehicleMarkers({
-  vehicles, selectedKey, onSelect,
+  vehicles, selectedKey, onSelect, tourShape, retourShape,
 }: {
   vehicles: RouteVehicle[];
   selectedKey: string | null;
   onSelect: (v: RouteVehicle) => void;
+  // Route polylines per direction, to face each vehicle the way it travels.
+  tourShape: LatLon[];
+  retourShape: LatLon[];
 }) {
-  const map = useMap();
-  const layerRef = useRef<L.LayerGroup | null>(null);
-
-  useEffect(() => {
-    if (layerRef.current) map.removeLayer(layerRef.current);
-    if (vehicles.length === 0) return;
-    const group = L.layerGroup();
-    for (const v of vehicles) {
-      const key = vehicleKey(v);
-      const isSel = key !== null && key === selectedKey;
-      const { w, h } = markerSize(v.model, v.class, isSel);
-      const size: [number, number] = [w, h];
-      const icon = L.divIcon({
-        html: vehicleIconHtml(v.model, v.class, isSel, v.direction),
-        className: 'natb-bus-wrapper',
-        iconSize: size,
-        iconAnchor: [size[0] / 2, size[1] / 2],
-      });
-      const m = L.marker([v.lat, v.lon], { icon, riseOnHover: true, keyboard: false });
-      m.on('click', () => onSelect(v));
-      const tooltipText = v.model || v.class;
-      m.bindTooltip(tooltipText, {
-        direction: 'top',
-        offset: [0, -10],
-        opacity: 0.95,
-        className: 'natb-stop-tooltip',
-      });
-      group.addLayer(m);
-    }
-    group.addTo(map);
-    layerRef.current = group;
-    return () => {
-      if (layerRef.current) map.removeLayer(layerRef.current);
-      layerRef.current = null;
-    };
-  }, [vehicles, selectedKey, map, onSelect]);
-
+  const shapeOf = useCallback(
+    (v: RouteVehicle) => (v.direction === 0 ? tourShape : retourShape),
+    [tourShape, retourShape],
+  );
+  useVehicleMarkers(vehicles, routeVehicleKey, selectedKey, onSelect, 0, shapeOf);
   return null;
 }
 
@@ -958,10 +976,12 @@ function VehicleMarkers({
 /* ---------- Alerts bar ---------- */
 
 function AlertsBar({
-  alerts, routeName, deviationStatus,
+  alerts, routeName, deviationStatus, t, locale,
 }: {
   alerts: Alert[] | null;
   routeName: string;
+  t: Translate;
+  locale: string;
   // Combined deviation verdict for this route (geometry + alert classifier).
   // Drives the trailing DeviationTag and the colour of the status dot.
   deviationStatus: DeviationStatus | null;
@@ -979,7 +999,7 @@ function AlertsBar({
         text-[12px] text-[color:var(--color-text-2)]
       ">
         <span className="w-2 h-2 rounded-full bg-[color:var(--color-ok)]" />
-        Line {routeName} is running normally.
+        {t('Line {name} is running normally.', { name: routeName })}
       </div>
     );
   }
@@ -999,15 +1019,16 @@ function AlertsBar({
           style={{ background: dotColor }}
         />
         <span className="text-[13px] font-semibold text-[color:var(--color-text-1)]">
-          {alerts.length} alert{alerts.length > 1 ? 's' : ''} on line {routeName}
+          {t(alerts.length === 1 ? '{n} alert on line {name}' : '{n} alerts on line {name}',
+            { n: alerts.length, name: routeName })}
         </span>
         {deviationStatus && <DeviationTag status={deviationStatus} />}
         <span className="ml-auto text-[12px] text-[color:var(--color-text-3)]">
-          {open ? 'Hide' : 'Show'}
+          {open ? t('Hide') : t('Show')}
         </span>
       </button>
       {open && (
-        <div className="natb-scroll px-4 pb-4 max-h-64 overflow-y-auto space-y-2.5 border-t border-[color:var(--color-line-soft)] pt-3">
+        <div className="opentb-scroll px-4 pb-4 max-h-64 overflow-y-auto space-y-2.5 border-t border-[color:var(--color-line-soft)] pt-3">
           {alerts.map((a) => (
             <article key={a.id} className="card p-3">
               <h3 className="text-[13px] font-semibold text-[color:var(--color-text-1)]">{a.title}</h3>
@@ -1022,12 +1043,12 @@ function AlertsBar({
               )}
               {a.message && (
                 <div
-                  className="prose-natb mt-2 text-[12px]"
+                  className="prose-opentb mt-2 text-[12px]"
                   dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(a.message) }}
                 />
               )}
               <p className="text-[11px] text-[color:var(--color-text-3)] mt-2">
-                {formatRelativeDate(a.created_at)}
+                {formatRelativeDate(a.created_at, locale)}
               </p>
             </article>
           ))}

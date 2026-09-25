@@ -15,17 +15,18 @@ import type { VehicleClass } from '../types';
 // model-specific photo, falls back to a per-class generic SVG, then
 // to an inline silhouette if neither image is reachable. `selected`
 // adds a gold drop-shadow + uses the size multiplier from
-// `markerSize`. `direction === 1` (retour) flips the image
-// horizontally so it always faces along travel direction.
+// `markerSize`. `mirrored` flips the image horizontally so the vehicle
+// faces its direction of travel (see lib/facing).
 export function vehicleIconHtml(
   model: string,
   cls: VehicleClass,
   selected: boolean,
-  direction: 0 | 1,
+  mirrored: boolean,
+  fleet?: string,
 ): string {
-  const url = modelImage(model) ?? classImage(cls);
-  const { w: W, h: H } = markerSize(model, cls, selected);
-  const flip = direction === 1 ? 'transform: scaleX(-1);' : '';
+  const url = modelImage(model, fleet) ?? classImage(cls);
+  const { w: W, h: H } = markerSize(model, cls, selected, fleet);
+  const flip = mirrored ? 'transform: scaleX(-1);' : '';
 
   if (url) {
     const filter = selected

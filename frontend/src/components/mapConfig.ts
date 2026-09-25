@@ -16,6 +16,48 @@ export const BUCHAREST_MAX_BOUNDS: [[number, number], [number, number]] = [
   [BUCHAREST_CENTER[0] + dLat, BUCHAREST_CENTER[1] + dLon],
 ];
 
+// Stop outline colours on both maps: surface stops (bus, tram,
+// trolleybus) red, metro stations blue, ticket offices green. A selected
+// stop is filled with its own colour.
+export const PLACE_COLOR = {
+  surface: '#E0352B',
+  metro: '#1F6FE0',
+  ticket: '#33AA44',
+} as const;
+
+// The catalog map colours a surface stop by what serves it, in the
+// colours STB gives each mode's lines (the tiles on the Lines tab): tram
+// red, trolleybus green, bus blue. A stop served by several has its
+// outline split between them — see stopMarkers.ts.
+export const MODE_COLOR = {
+  tram: '#BE1622',
+  trolleybus: '#008D36',
+  bus: '#1D71B8',
+} as const;
+export type SurfaceMode = keyof typeof MODE_COLOR;
+// Regional bus lines (the 4xx into Ilfov) are purple on the Lines tab; a
+// stop only they call at is purple too (Stop.regional_bus_only).
+export const REGIONAL_BUS_COLOR = '#662483';
+export const SURFACE_MODES: SurfaceMode[] = ['tram', 'trolleybus', 'bus'];
+
+// Night lines (N...) and the Bucharest City Tour keep their own Lines-tab
+// colours too.
+export const NIGHT_BUS_COLOR = '#2D2E83';
+export const CITY_TOUR_COLOR = '#00B0F0';
+const OWN_COLOR_BUS_LINES = [REGIONAL_BUS_COLOR, NIGHT_BUS_COLOR, CITY_TOUR_COLOR];
+
+// A line's mode colour: tram red, trolleybus green, bus blue, metro blue;
+// regional, night and City Tour bus lines keep their Lines-tab colour.
+// Null for a class with no mode colour.
+export function lineModeColor(cls: string | undefined, routeColor: string | null | undefined): string | null {
+  if (cls === 'metro') return PLACE_COLOR.metro;
+  if (cls === 'bus') {
+    const own = OWN_COLOR_BUS_LINES.find((c) => c.slice(1) === routeColor?.replace('#', '').toUpperCase());
+    if (own) return own;
+  }
+  return cls && cls in MODE_COLOR ? MODE_COLOR[cls as SurfaceMode] : null;
+}
+
 export const MAP_TILE = {
   attribution:
     '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',

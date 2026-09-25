@@ -10,6 +10,8 @@ import type {
   Stop,
   StopArrivalsResponse,
   StopArrivalsSource,
+  TicketOffice,
+  TicketOfficesResponse,
   VehicleClass,
 } from './types';
 
@@ -135,6 +137,13 @@ export function fetchRouteVehicles(
 
 export function fetchAlerts(signal?: AbortSignal): Promise<AlertsResponse> {
   return getJSON<AlertsResponse>('/api/v1/alerts', { signal });
+}
+
+/* ---------- Ticket offices ---------- */
+
+export async function fetchTicketOffices(signal?: AbortSignal): Promise<TicketOffice[]> {
+  const res = await getJSON<TicketOfficesResponse>('/api/v1/ticket-offices', { signal });
+  return res.ticket_offices ?? [];
 }
 
 /* ---------- AC reports ---------- */

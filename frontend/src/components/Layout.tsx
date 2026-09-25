@@ -1,4 +1,5 @@
 import { NavLink, Outlet } from 'react-router-dom';
+import { useT } from '../lib/i18n';
 
 type TabDef = {
   to: string;
@@ -10,18 +11,19 @@ const tabs: TabDef[] = [
   { to: '/',         label: 'Map',      Icon: MapIcon },
   { to: '/lines',    label: 'Lines',    Icon: LinesIcon },
   { to: '/alerts',   label: 'Alerts',   Icon: AlertsIcon },
-  { to: '/faulty',   label: 'Faulty',   Icon: FaultyIcon },
+  { to: '/faulty',   label: 'AC',       Icon: AcIcon },
   { to: '/settings', label: 'Settings', Icon: SettingsIcon },
 ];
 
 export function Layout() {
+  const t = useT();
   return (
     <div className="flex flex-col h-full w-full bg-[color:var(--color-canvas)]">
       <main className="flex-1 min-h-0 relative">
         <Outlet />
       </main>
       <nav
-        aria-label="Primary navigation"
+        aria-label={t('Primary navigation')}
         className="
           shrink-0 z-30
           bg-[color:var(--color-canvas-2)]
@@ -30,11 +32,11 @@ export function Layout() {
         "
       >
         <ul className="grid grid-cols-5 max-w-3xl mx-auto px-2 py-1.5 desktop:py-1 gap-1">
-          {tabs.map((t) => (
-            <li key={t.to}>
+          {tabs.map((tab) => (
+            <li key={tab.to}>
               <NavLink
-                to={t.to}
-                end={t.to === '/'}
+                to={tab.to}
+                end={tab.to === '/'}
                 className={({ isActive }) => `
                   flex md:flex-row flex-col items-center justify-center
                   gap-1 desktop:gap-2
@@ -47,9 +49,9 @@ export function Layout() {
               >
                 {({ isActive }) => (
                   <>
-                    <t.Icon active={isActive} />
+                    <tab.Icon active={isActive} />
                     <span className={`text-[11px] desktop:text-[12px] font-semibold whitespace-nowrap ${isActive ? '' : 'opacity-90'}`}>
-                      {t.label}
+                      {t(tab.label)}
                     </span>
                   </>
                 )}
@@ -125,33 +127,18 @@ function AlertsIcon({ active }: IconProps) {
   );
 }
 
-function FaultyIcon({ active }: IconProps) {
-  // A report flag — universal "flag this" pictogram. The pole on the left
-  // and a swallow-tail pennant going right keeps the icon clearly
-  // asymmetric (no resemblance to four-fold asterisks).
-  //
-  // Coords intentionally shift the pole and pennant 1 unit right of the
-  // most natural drawing position (x=5 → x=6) so the visible bounding
-  // box (x=6..18) is centered on the 24-unit viewBox. Without this the
-  // icon sat noticeably to the left of the "Faulty" label below it in
-  // the mobile bottom nav (every other icon is symmetric around x=12,
-  // so the misalignment was only on this one).
+function AcIcon({ active }: IconProps) {
+  // Snowflake — the usual air-conditioning pictogram, for the AC reports
+  // tab. Three spokes through the centre with a chevron near each tip,
+  // symmetric around (12, 12) like the other tab icons; heavier stroke
+  // when active, as there's no fill to switch on.
   const c = iconColor(active);
   return (
     <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden>
-      <path
-        d="M6 21V4"
-        stroke={c}
-        strokeWidth={active ? 2.2 : 1.8}
-        strokeLinecap="round"
-      />
-      <path
-        d="M6 4 H18 L15 8 L18 12 H6 Z"
-        fill={active ? c : 'none'}
-        stroke={c}
-        strokeWidth={active ? 0 : 1.8}
-        strokeLinejoin="round"
-      />
+      <g stroke={c} strokeWidth={active ? 2.2 : 1.8} strokeLinecap="round" strokeLinejoin="round">
+        <path d="M12 21V3M4.21 16.5l15.58-9M4.21 7.5l15.58 9" />
+        <path d="M14.3 3.9 12 5.8 9.7 3.9M20.16 9.94l-2.79-1.04.49-2.94M17.86 18.04l-.49-2.94 2.79-1.04M9.7 20.1l2.3-1.9 2.3 1.9M3.84 14.06l2.79 1.04-.49 2.94M6.14 5.96l.49 2.94-2.79 1.04" />
+      </g>
     </svg>
   );
 }

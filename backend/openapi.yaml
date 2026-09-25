@@ -1,6 +1,6 @@
 openapi: 3.1.0
 info:
-  title: NaTB API
+  title: OpenTB API
   version: 1.0.0
   description: |
     Public REST API over Bucharest's public-transport data. Merges TPBI's
@@ -39,7 +39,7 @@ info:
   license:
     name: MIT
   contact:
-    url: https://github.com/yourorg/natb
+    url: https://github.com/yourorg/opentb
 
 servers:
   - url: /
@@ -363,6 +363,27 @@ paths:
               schema: { $ref: '#/components/schemas/AlertsResponse' }
         '400':
           $ref: '#/components/responses/InvalidFilter'
+
+  /api/v1/ticket-offices:
+    get:
+      tags: [ticket-offices]
+      summary: Ticket offices and ticket machines
+      description: |
+        Every ticket point info.stb publishes for Bucharest and Ilfov,
+        with address and weekly opening hours. Loaded from info.stb at
+        startup and refreshed daily; the first call after boot may wait
+        for that load.
+      responses:
+        '200':
+          description: All ticket points, sorted by name.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TicketOfficesResponse' }
+        '503':
+          description: info.stb unreachable and nothing cached yet.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
 
   /api/v1/ac-reports:
     get:
@@ -823,6 +844,43 @@ components:
         notifications:
           type: array
           items: { $ref: '#/components/schemas/Alert' }
+
+    OpeningHours:
+      type: string
+      nullable: true
+      description: |
+        "HH:MM-HH:MM" ("00:00-24:00" = non-stop); null = closed that day.
+        Values info.stb sends in any other shape are passed through.
+      example: "06:00-20:00"
+
+    TicketOffice:
+      type: object
+      properties:
+        id: { type: string, description: info.stb stop id. }
+        name: { type: string, example: "Piata Progresul" }
+        kind:
+          type: string
+          enum: [office, machine]
+          description: "`machine` for ticket vending machines (named \"TVM …\")."
+        address: { type: string, nullable: true, example: "Sos. Giurgiului nr. 79, sector 4" }
+        lat: { type: number }
+        lon: { type: number }
+        hours:
+          type: object
+          nullable: true
+          description: Null when info.stb returned no detail card for this office.
+          properties:
+            weekday: { $ref: '#/components/schemas/OpeningHours' }
+            saturday: { $ref: '#/components/schemas/OpeningHours' }
+            sunday: { $ref: '#/components/schemas/OpeningHours' }
+        has_disability: { type: boolean }
+
+    TicketOfficesResponse:
+      type: object
+      properties:
+        ticket_offices:
+          type: array
+          items: { $ref: '#/components/schemas/TicketOffice' }
 
     AcReportsResponse:
       type: object

@@ -27,10 +27,10 @@
 }
 
 /*
- * NaTB — "Cozy Transit"
+ * OpenTB — "Cozy Transit"
  *
  * Soft dark slate with warm undertone, never pure black. Generous spacing,
- * visible card surfaces, friendly coral primary accent, gold for live data.
+ * visible card surfaces, STB-green primary accent, gold for live data.
  * Sentence case labels, normal-weight numbers in the body face. Real icons
  * in the nav. The dark mode of a transit app you'd use every day.
  */
@@ -48,15 +48,16 @@
   --color-text-2:      #A2A8B5;     /* muted text */
   --color-text-3:      #6E7484;     /* faint text / hints */
 
-  --color-primary:     #E66D4D;     /* coral — buttons, active tab, focus */
-  --color-primary-soft:#E66D4D24;   /* translucent fill */
-  --color-primary-ink: #1c2027;     /* text on top of coral */
+  --color-primary:     #33AA44;     /* STB green — buttons, active tab, focus */
+  --color-primary-soft:#33AA4424;   /* translucent fill */
+  --color-primary-ink: #1c2027;     /* text on top of green */
 
   --color-gold:        #F4B43A;     /* live data — ETA, signal */
   --color-ok:          #4ADE80;
   --color-warn:        #F4B43A;
   --color-danger:      #EF6B5A;
   --color-info:        #5DD3FA;
+  --color-ac:          #4D9BFF;     /* has AC: the blue snowflake */
 
   --shadow-card: 0 1px 0 rgb(255 255 255 / 0.04) inset, 0 4px 12px -2px rgb(0 0 0 / 0.45);
   --shadow-pop:  0 8px 24px -4px rgb(0 0 0 / 0.55);
@@ -68,6 +69,73 @@
 
   --font-display: 'Inter', 'Helvetica Neue', 'Segoe UI', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
   --font-mono:    ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+}
+
+/* ---------- AMOLED theme ----------
+ * Same palette as dark, dropped onto true black: on an OLED panel a
+ * #000 pixel is an unlit pixel, so the canvas and the nav strip cost no
+ * power and the green reads brighter against them. Cards sit a couple
+ * of steps above black instead of relying on shadows, which are
+ * invisible here, and the text greys are nudged up to hold contrast. */
+:root[data-theme='amoled'] {
+  --color-canvas:      #000000;
+  --color-canvas-2:    #000000;
+  --color-surface:     #0C0F13;
+  --color-surface-2:   #161A21;
+  --color-surface-3:   #20262F;
+  --color-line:        #272D37;
+  --color-line-soft:   #13171D;
+
+  --color-text-1:      #ECEEF2;
+  --color-text-2:      #A8AFBC;
+  --color-text-3:      #737A88;
+
+  --color-primary:     #33AA44;
+  --color-primary-soft:#33AA4426;
+  --color-primary-ink: #000000;
+
+  --color-gold:        #F4B43A;
+  --color-ok:          #4ADE80;
+  --color-warn:        #F4B43A;
+  --color-danger:      #EF6B5A;
+  --color-info:        #5DD3FA;
+
+  --shadow-card: 0 0 0 1px rgb(255 255 255 / 0.05);
+  --shadow-pop:  0 8px 24px -4px rgb(0 0 0 / 0.9), 0 0 0 1px rgb(255 255 255 / 0.06);
+}
+
+/* ---------- Light theme ----------
+ * Dark is the default (the tokens in @theme above). `data-theme="light"`
+ * on <html> — set by main.tsx from the Settings choice — redefines the
+ * same tokens, so every component follows without knowing about themes.
+ * Accents that carry meaning (green, gold, red) are darkened here so
+ * they stay legible on white instead of glowing. */
+:root[data-theme='light'] {
+  --color-canvas:      #F4F6F9;
+  --color-canvas-2:    #FFFFFF;
+  --color-surface:     #FFFFFF;
+  --color-surface-2:   #EDF0F5;
+  --color-surface-3:   #E2E6EE;
+  --color-line:        #D3D9E3;
+  --color-line-soft:   #E6EAF1;
+
+  --color-text-1:      #1B1F27;
+  --color-text-2:      #545C6B;
+  --color-text-3:      #858D9C;
+
+  --color-primary:     #2E9C3E;
+  --color-primary-soft:#2E9C3E1F;
+  --color-primary-ink: #FFFFFF;
+
+  --color-gold:        #A8710F;
+  --color-ok:          #1E9E4A;
+  --color-warn:        #A8710F;
+  --color-danger:      #C9382A;
+  --color-info:        #1E7FA8;
+  --color-ac:          #1D6FD8;
+
+  --shadow-card: 0 1px 2px rgb(16 24 40 / 0.06), 0 4px 12px -4px rgb(16 24 40 / 0.10);
+  --shadow-pop:  0 8px 24px -6px rgb(16 24 40 / 0.18);
 }
 
 html,
@@ -141,6 +209,30 @@ body,
 
 /* ---------- Map: a softer, friendlier dark filter ---------- */
 
+/* Tiles go a step darker than the dark theme so the map doesn't glow
+ * against a black frame; the container colour matches their average so
+ * the seams between tiles don't flash while panning. */
+:root[data-theme='amoled'] .leaflet-container {
+  background: #2e3137;
+}
+:root[data-theme='amoled'] .leaflet-tile-container .leaflet-tile {
+  filter: brightness(0.38) contrast(1.1) saturate(0.68);
+}
+:root[data-theme='amoled'] .leaflet-control-attribution {
+  background: rgb(0 0 0 / 0.85) !important;
+}
+
+:root[data-theme='light'] .leaflet-container {
+  background: #E8EBF0;
+}
+/* OSM tiles are drawn for light UIs already — just take the edge off. */
+:root[data-theme='light'] .leaflet-tile-container .leaflet-tile {
+  filter: saturate(0.85) brightness(1.02);
+}
+:root[data-theme='light'] .leaflet-control-attribution {
+  background: rgb(255 255 255 / 0.88) !important;
+}
+
 .leaflet-container {
   /* Match the *dimmed* tile colour rather than the dark canvas so the
    * sub-pixel gaps Leaflet leaves between adjacent tiles during pan/zoom
@@ -201,17 +293,17 @@ body,
 }
 
 /* Bus pictogram marker on the line-detail map */
-.natb-bus-wrapper {
+.opentb-bus-wrapper {
   background: transparent !important;
   border: none !important;
   cursor: pointer;
 }
-.natb-bus-wrapper svg {
+.opentb-bus-wrapper svg {
   display: block;
   filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.6));
   transition: transform 140ms ease;
 }
-.natb-bus-wrapper:hover svg {
+.opentb-bus-wrapper:hover svg {
   transform: scale(1.12);
 }
 
@@ -223,7 +315,7 @@ body,
  * vehicles. `non-scaling-stroke` is an SVG attribute exposed as a CSS
  * property; canvas-rendered lines ignore it (the line-detail map uses
  * SVG for polylines specifically so this applies). */
-.natb-route-line {
+.opentb-route-line {
   vector-effect: non-scaling-stroke;
 }
 
@@ -231,14 +323,14 @@ body,
  * marker's <div> sits inside a Leaflet wrapper; we strip the wrapper's
  * defaults (background / border) so only our inline-styled inner div
  * shows. Cursor on the wrapper because hits land there. */
-.natb-stop-marker {
+.opentb-stop-marker {
   background: transparent !important;
   border: none !important;
   cursor: pointer;
 }
 
 /* Stop tooltip — dark theme (used on the line-detail map) */
-.natb-stop-tooltip {
+.opentb-stop-tooltip {
   background: var(--color-canvas-2) !important;
   color: var(--color-text-1) !important;
   border: 1px solid var(--color-line) !important;
@@ -247,16 +339,16 @@ body,
   font-size: 11px !important;
   box-shadow: var(--shadow-pop) !important;
 }
-.natb-stop-tooltip::before {
+.opentb-stop-tooltip::before {
   border-top-color: var(--color-line) !important;
 }
 
-/* Cluster bubble — coral pill */
-.natb-cluster-wrapper {
+/* Cluster bubble: a green disc with a soft ring of the same green. */
+.opentb-cluster-wrapper {
   background: transparent !important;
   border: none !important;
 }
-.natb-cluster {
+.opentb-cluster {
   width: 36px;
   height: 36px;
   background: var(--color-primary);
@@ -267,40 +359,98 @@ body,
   font-weight: 700;
   font-size: 13px;
   border-radius: 18px;
-  box-shadow: 0 2px 8px rgb(0 0 0 / 0.4), 0 0 0 3px rgb(230 109 77 / 0.15);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.4), 0 0 0 3px color-mix(in srgb, var(--color-primary) 25%, transparent);
+}
+
+/* Mode badges (ModeBadges.tsx): each disc starts inside its stop dot at
+   the dot's size and glides out along its share of the outline; when the
+   map moves it snaps back in (.is-back) three times as fast. On the
+   selected stop the picked mode grows with a halo in its own colour
+   (.is-active) and the others step back (.is-dim). */
+.opentb-mode-badge {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+}
+.opentb-mode-badge-disc {
+  position: absolute;
+  width: 48px;
+  height: 48px;
+  margin: -24px 0 0 -24px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 0 0 2px #ECEEF2, 0 4px 12px rgb(0 0 0 / 0.45);
+  cursor: pointer;
+  transform: translate(0, 0) scale(0.25);
+  opacity: 0;
+  transition:
+    transform 420ms cubic-bezier(0.2, 0.9, 0.3, 1.12),
+    opacity 180ms ease-out,
+    box-shadow 300ms ease-out;
+}
+.opentb-mode-badge.is-out .opentb-mode-badge-disc {
+  transform: translate(var(--dx), var(--dy)) scale(1);
+  opacity: 1;
+}
+.opentb-mode-badge.is-out.is-active .opentb-mode-badge-disc {
+  transform: translate(var(--dx), var(--dy)) scale(1.2);
+  box-shadow:
+    0 0 0 2.5px #ECEEF2,
+    0 0 0 8px color-mix(in srgb, var(--mode) 40%, transparent),
+    0 6px 16px rgb(0 0 0 / 0.5);
+}
+.opentb-mode-badge.is-out.is-dim .opentb-mode-badge-disc {
+  transform: translate(var(--dx), var(--dy)) scale(0.84);
+  opacity: 0.6;
+}
+.opentb-mode-badge.is-back .opentb-mode-badge-disc {
+  transition:
+    transform 130ms cubic-bezier(0.4, 0, 1, 1),
+    opacity 110ms ease-in;
+  transition-delay: 0ms !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  .opentb-mode-badge-disc {
+    transform: translate(var(--dx), var(--dy));
+    transition: opacity 150ms ease-out;
+  }
 }
 
 /* ---------- Sanitised alert HTML — friendly prose ---------- */
 
-.prose-natb {
+.prose-opentb {
   font-family: var(--font-display);
   color: var(--color-text-1);
   line-height: 1.55;
   word-break: break-word;
 }
-.prose-natb p {
+.prose-opentb p {
   margin: 0.45em 0;
 }
-.prose-natb a {
+.prose-opentb a {
   color: var(--color-primary);
   text-decoration: underline;
   text-underline-offset: 2px;
 }
-.prose-natb ul {
+.prose-opentb ul {
   list-style: disc;
   padding-left: 1.2em;
   margin: 0.45em 0;
 }
-.prose-natb ol {
+.prose-opentb ol {
   list-style: decimal;
   padding-left: 1.4em;
   margin: 0.45em 0;
 }
-.prose-natb strong {
+.prose-opentb strong {
   font-weight: 600;
   color: var(--color-text-1);
 }
-.prose-natb code {
+.prose-opentb code {
   font-family: var(--font-mono);
   font-size: 0.92em;
   background: var(--color-surface-2);
@@ -308,35 +458,46 @@ body,
   border-radius: 4px;
 }
 
-/* Drain animation for the arrivals-panel refresh countdown bar. */
-@keyframes natb-refresh-tick {
+/* Drain animation for the panel refresh countdown bar. */
+@keyframes opentb-refresh-tick {
   from { transform: scaleX(1); }
   to   { transform: scaleX(0); }
+}
+
+/* A stop's star filling in when it's saved as a favourite. */
+.opentb-star-pop { animation: opentb-star-pop 320ms cubic-bezier(0.34, 1.56, 0.64, 1); }
+@keyframes opentb-star-pop {
+  0%   { transform: scale(0.6); }
+  60%  { transform: scale(1.25); }
+  100% { transform: scale(1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .opentb-star-pop { animation: none; }
 }
 
 
 /* Custom scrollbar tuned to the dark palette. Applied to the arrivals
  * panel + line-detail alerts list. Falls back to defaults on Firefox <128
  * via the scrollbar-* properties. */
-.natb-scroll {
+.opentb-scroll {
   scrollbar-width: thin;
   scrollbar-color: var(--color-line) transparent;
 }
-.natb-scroll::-webkit-scrollbar {
+.opentb-scroll::-webkit-scrollbar {
   width: 6px;
   height: 6px;
 }
-.natb-scroll::-webkit-scrollbar-track {
+.opentb-scroll::-webkit-scrollbar-track {
   background: transparent;
 }
-.natb-scroll::-webkit-scrollbar-thumb {
+.opentb-scroll::-webkit-scrollbar-thumb {
   background: var(--color-line);
   border-radius: 3px;
   transition: background-color 120ms ease;
 }
-.natb-scroll::-webkit-scrollbar-thumb:hover {
+.opentb-scroll::-webkit-scrollbar-thumb:hover {
   background: var(--color-text-3);
 }
-.natb-scroll::-webkit-scrollbar-corner {
+.opentb-scroll::-webkit-scrollbar-corner {
   background: transparent;
 }

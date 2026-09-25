@@ -450,6 +450,27 @@ async function readCachedPair(routeId: string): Promise<{
   return { tour, retour, fetchedAt: new Date(oldest) };
 }
 
+// One direction of the stored info.stb polyline, read without refreshing
+// it: arrivals must not wait on the upstream, and the sweep keeps these
+// rows current. Even a stale one beats the GTFS shape for placing live
+// vehicles, because GTFS doesn't know about a line's current deviation
+// (tram 1 rerouted via Piata Eroii Revolutiei passed 1.9 km from its
+// GTFS shape, so none of its trams was ever listed at those stops).
+// Memoised for a minute since every arrivals poll asks for each line.
+const POLYLINE_MEMO_MS = 60_000;
+const polylineMemo = new Map<string, { at: number; value: LatLon[] | null }>();
+
+export async function getCachedPolyline(routeId: string, direction: 0 | 1): Promise<LatLon[] | null> {
+  const key = `${routeId}:${direction}`;
+  const hit = polylineMemo.get(key);
+  if (hit && Date.now() - hit.at < POLYLINE_MEMO_MS) return hit.value;
+  const pair = await readCachedPair(routeId);
+  const poly = pair ? (direction === 0 ? pair.tour : pair.retour) : [];
+  const value = poly.length >= 2 ? poly : null;
+  polylineMemo.set(key, { at: Date.now(), value });
+  return value;
+}
+
 export async function getOrFetchPolyline(
   routeId: string,
   lineId: number,
@@ -486,7 +507,16 @@ export async function getOrFetchPolyline(
   });
 
   if (sfResult && sfResult.skipped === false) {
-    return { tour: sfResult.result.tour, retour: sfResult.result.retour, degraded: false };
+    // A direction whose fetch failed comes back empty (info.stb throttles
+    // when a busy stop asks for twenty-odd lines at once). Hand out the
+    // stored line for it rather than none: an empty direction left the
+    // map with no approach path for every vehicle travelling that way.
+    const { tour, retour } = sfResult.result;
+    return {
+      tour: tour.length > 0 ? tour : cached?.tour ?? [],
+      retour: retour.length > 0 ? retour : cached?.retour ?? [],
+      degraded: tour.length === 0 || retour.length === 0,
+    };
   }
   // Skipped (cooldown) or threw. Serve cache if any, else empty.
   if (cached) {
@@ -570,7 +600,14 @@ export async function getOrFetchStops(
   });
 
   if (sfResult && sfResult.skipped === false) {
-    return { tour: sfResult.result.tour, retour: sfResult.result.retour, degraded: false };
+    // As for polylines: a direction that failed to refresh keeps its
+    // stored stops instead of coming back empty.
+    const { tour, retour } = sfResult.result;
+    return {
+      tour: tour.length > 0 ? tour : cached?.tour ?? [],
+      retour: retour.length > 0 ? retour : cached?.retour ?? [],
+      degraded: tour.length === 0 || retour.length === 0,
+    };
   }
   if (cached) {
     return { tour: cached.tour, retour: cached.retour, degraded: true };

@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { fetchRoutes } from '../api';
 import type { Route, VehicleClass } from '../types';
 import { PageHeader } from '../components/PageHeader';
+import { useT, type Translate } from '../lib/i18n';
 
 function useDebounced<T>(value: T, ms: number): T {
   const [v, setV] = useState(value);
@@ -26,6 +27,7 @@ const TYPE_LABEL: Record<VehicleClass, string> = {
 const TYPE_ORDER: VehicleClass[] = ['metro', 'rail', 'tram', 'trolleybus', 'bus', 'unknown'];
 
 export function LinesPage() {
+  const t = useT();
   const [routes, setRoutes] = useState<Route[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState('');
@@ -57,28 +59,32 @@ export function LinesPage() {
   }, [filtered]);
 
   return (
-    <div className="natb-scroll h-full overflow-y-auto pb-6">
+    <div className="opentb-scroll h-full overflow-y-auto pb-6">
       <PageHeader
-        title="Lines"
-        subtitle={routes ? `${routes.length} routes — search by line number` : 'Loading…'}
+        title={t('Lines')}
+        subtitle={
+          routes
+            ? t('{n} routes, search by number', { n: routes.length })
+            : t('Loading…')
+        }
       />
 
       <div className="px-4 pt-4 max-w-3xl mx-auto">
-        <SearchField value={query} onChange={setQuery} />
+        <SearchField value={query} onChange={setQuery} t={t} />
       </div>
 
       <div className="max-w-3xl mx-auto px-4">
         {error && (
           <p className="mt-4 text-[13px] text-[color:var(--color-danger)]">
-            Failed to load lines. {error}
+            {t('Failed to load lines. {error}', { error })}
           </p>
         )}
         {!error && !routes && <Skeleton />}
         {!error && routes && filtered.length === 0 && (
           <div className="mt-6 card p-5 text-center">
-            <p className="text-[14px] text-[color:var(--color-text-1)]">No matching lines</p>
+            <p className="text-[14px] text-[color:var(--color-text-1)]">{t('No matching lines')}</p>
             <p className="mt-1 text-[12px] text-[color:var(--color-text-3)]">
-              Try a different number or clear the search.
+              {t('Try a different number or clear the search.')}
             </p>
           </div>
         )}
@@ -90,7 +96,7 @@ export function LinesPage() {
             <section key={cls} className="mt-6">
               <header className="flex items-center gap-3 mb-2">
                 <h2 className="text-[14px] font-semibold text-[color:var(--color-text-1)]">
-                  {TYPE_LABEL[cls]}
+                  {t(TYPE_LABEL[cls])}
                 </h2>
                 <span className="text-[12px] text-[color:var(--color-text-3)]">
                   {entries.length}
@@ -139,7 +145,7 @@ export function LinesPage() {
   );
 }
 
-function SearchField({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+function SearchField({ value, onChange, t }: { value: string; onChange: (v: string) => void; t: Translate }) {
   return (
     <div className="
       flex items-center gap-2
@@ -155,8 +161,8 @@ function SearchField({ value, onChange }: { value: string; onChange: (v: string)
         type="text"
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        placeholder="Search line number"
-        aria-label="Search line number"
+        placeholder={t('Search line number')}
+        aria-label={t('Search line number')}
         className="
           flex-1 bg-transparent outline-none
           py-2.5
@@ -167,7 +173,7 @@ function SearchField({ value, onChange }: { value: string; onChange: (v: string)
       {value && (
         <button
           onClick={() => onChange('')}
-          aria-label="Clear"
+          aria-label={t('Clear')}
           className="text-[color:var(--color-text-3)] hover:text-[color:var(--color-text-1)] py-1"
         >
           <CloseIcon />

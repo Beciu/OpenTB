@@ -52,6 +52,9 @@ export type Stop = {
   // Optional for endpoints that don't surface it (e.g. inline stops on
   // a route response) — treat absence as "unknown, show always".
   classes?: VehicleClass[];
+  // True when every bus calling here is a regional line (the purple 4xx
+  // lines); absent otherwise. The map draws those stops purple.
+  regional_bus_only?: boolean;
 };
 
 /* ---------- Routes ---------- */
@@ -100,8 +103,14 @@ export type UpcomingEntry = {
   // one, since info.stb gives one arriving_time per line, not per
   // vehicle. We do not fabricate ETAs.
   arriving_time: number | null;
+  // The same moment as unix seconds (null whenever arriving_time is).
+  arriving_unix?: number | null;
   // True ⇔ entry came from live AVL data. False ⇔ from schedule.
   is_live: boolean;
+  // Live entries: registration plate from mo-bi when it matched the
+  // vehicle, and how far it still travels to the stop along the route.
+  plate?: string;
+  distance_m?: number;
   // Live entries carry per-vehicle metadata; schedule entries don't.
   fleet?: string;
   model?: string;
@@ -224,3 +233,25 @@ export type AcReportsResponse = {
   broken: string[];
 };
 
+
+/* ---------- Ticket offices ---------- */
+
+// "HH:MM-HH:MM" ("00:00-24:00" = non-stop); null = closed that day.
+export type OpeningHours = string | null;
+
+export type TicketOffice = {
+  id: string;
+  name: string;
+  // 'machine' = ticket vending machine ("TVM …"); 'office' = staffed.
+  kind: 'office' | 'machine';
+  address: string | null;
+  lat: number;
+  lon: number;
+  // Null when the backend got no opening hours for this office.
+  hours: { weekday: OpeningHours; saturday: OpeningHours; sunday: OpeningHours } | null;
+  has_disability: boolean;
+};
+
+export type TicketOfficesResponse = {
+  ticket_offices: TicketOffice[];
+};

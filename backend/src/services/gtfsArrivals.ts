@@ -276,3 +276,41 @@ function buildServicesSql(dates: LocalDate[]) {
   `);
   return sql.join(dateFragments, sql` UNION ALL `);
 }
+
+// Scheduled departures (absolute unix seconds) for one route at one
+// stop, straight from the local GTFS timetable.
+//
+// Mode-A lines normally take their schedule from info.stb's own hour
+// grid and never blend GTFS in, because during a deviation info.stb
+// drops the affected stops while GTFS still claims they're served. This
+// helper is the one exception: when info.stb publishes an *empty* grid
+// for a platform its own route_stops list still says the line serves
+// (N111 at Lunca Jaristei, 2026-09-23 — one platform full, the other
+// blank), the choice is GTFS times or nothing at all.
+//
+// `directionId` is info.stb's direction. GTFS direction ids agree with
+// it in the data we have, but rather than trust that, we prefer rows
+// that match and fall back to every row at the platform — a platform
+// serves one direction anyway, so the stop id already disambiguates.
+export async function getGtfsScheduleTimes(
+  stopId: string,
+  routeId: string,
+  directionId: 0 | 1 | null,
+  fromUnix: number,
+  toUnix: number,
+): Promise<number[]> {
+  const rows = await getGtfsArrivalsForStop(stopId, {
+    mode: 'window',
+    fromUnix,
+    toUnix,
+    unique: false,
+    limit: 500,
+    routeId,
+  });
+  if (rows.length === 0) return [];
+  const matching = directionId == null
+    ? rows
+    : rows.filter((r) => r.direction_id === directionId);
+  const use = matching.length > 0 ? matching : rows;
+  return [...new Set(use.map((r) => r.arriving_unix))].sort((a, b) => a - b);
+}

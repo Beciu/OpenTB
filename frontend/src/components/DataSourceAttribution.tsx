@@ -13,6 +13,7 @@
 
 import { useEffect } from 'react';
 import { useMap } from 'react-leaflet';
+import { useT, type Translate } from '../lib/i18n';
 
 export type TransitSource = 'info.stb' | 'mo-bi' | 'GTFS';
 
@@ -30,9 +31,9 @@ const SOURCE_URL: Record<TransitSource, string> = {
 // (same way the OSM credit works). Each source becomes an `<a>` with
 // `target="_blank"` and `rel="noopener noreferrer"` so the click opens
 // the upstream's site in a new tab without leaking the back-reference.
-// Coral text matches --color-primary so the credit reads as branded
+// Green text matches --color-primary so the credit reads as branded
 // without being loud.
-function formatSources(sources: TransitSource[]): string {
+function formatSources(sources: TransitSource[], t: Translate): string {
   const seen = new Set<TransitSource>();
   const ordered: TransitSource[] = [];
   for (const s of sources) {
@@ -42,14 +43,15 @@ function formatSources(sources: TransitSource[]): string {
   }
   if (ordered.length === 0) return '';
   const links = ordered.map((s) =>
-    `<a href="${SOURCE_URL[s]}" target="_blank" rel="noopener noreferrer" style="color:#E66D4D">${s}</a>`,
+    `<a href="${SOURCE_URL[s]}" target="_blank" rel="noopener noreferrer" style="color:#33AA44">${s}</a>`,
   );
-  return `Transit data: ${links.join(' | ')}`;
+  return t('Transit data: {sources}', { sources: links.join(' | ') });
 }
 
 export function DataSourceAttribution({ sources }: { sources: TransitSource[] }) {
+  const t = useT();
   const map = useMap();
-  const text = formatSources(sources);
+  const text = formatSources(sources, t);
   useEffect(() => {
     if (!text) return;
     const ctrl = map.attributionControl;

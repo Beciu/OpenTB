@@ -4,13 +4,28 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#1c2027" />
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=3" />
-    <link rel="apple-touch-icon" href="/icon-192.png?v=3" />
+    <!-- Defaults for logo style C; main.tsx swaps all three to the style
+         chosen in Settings (lib/brand.ts). -->
+    <link rel="icon" type="image/svg+xml" href="/brand/favicon-c.svg" />
+    <link rel="apple-touch-icon" href="/brand/icon-c-apple-180.png" />
+    <link rel="manifest" href="/manifest-c.webmanifest" />
     <!-- Warm the DNS / TLS handshake to the OSM tile CDN before the
          map mounts and starts firing tile requests. Shaves the first
          tile's time-to-first-byte by ~100-300 ms on cold connections. -->
     <link rel="preconnect" href="https://tile.openstreetmap.org" crossorigin />
-    <title>NaTB — Bucharest transit</title>
+    <title>OpenTB, transit in Bucharest</title>
+    <script>
+      // Paint in the stored theme from the first frame. Settings live in
+      // the zustand persist blob; a bad/absent value just means dark.
+      try {
+        var colors = { dark: '#1c2027', light: '#F4F6F9', amoled: '#000000' };
+        var s = JSON.parse(localStorage.getItem('opentb-settings') || '{}');
+        var t = s && s.state && colors[s.state.theme] ? s.state.theme : 'dark';
+        document.documentElement.dataset.theme = t;
+        document.querySelector('meta[name="theme-color"]')
+          .setAttribute('content', colors[t]);
+      } catch (e) { document.documentElement.dataset.theme = 'dark'; }
+    </script>
   </head>
   <body>
     <div id="root"></div>

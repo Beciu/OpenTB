@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import type { StopArrivalsSource } from './types';
+import { DEFAULT_LOGO_STYLE, type LogoStyle } from './lib/brand';
 
 type SettingsState = {
   arrivalsSource: StopArrivalsSource;
@@ -23,7 +24,24 @@ type SettingsState = {
   // fallback. No effect on data fetched, only on UI overlays.
   debugMode: boolean;
   setDebugMode: (b: boolean) => void;
+  // Which of the four logo colour schemes the app wears (see lib/brand).
+  logoStyle: LogoStyle;
+  setLogoStyle: (s: LogoStyle) => void;
+  // Live vehicles glide to each new position instead of jumping.
+  vehicleGlide: boolean;
+  setVehicleGlide: (b: boolean) => void;
+  // Colour theme. Dark is the default; 'light' and 'amoled' swap the
+  // palette via data-theme on <html> (see styles.css).
+  theme: Theme;
+  setTheme: (t: Theme) => void;
+  // Interface language. Only English strings exist so far; the choice is
+  // stored (and sets <html lang>) so translations can slot in later.
+  language: Language;
+  setLanguage: (l: Language) => void;
 };
+
+export type Language = 'en' | 'ro';
+export type Theme = 'dark' | 'light' | 'amoled';
 
 export const useSettings = create<SettingsState>()(
   persist(
@@ -55,7 +73,15 @@ export const useSettings = create<SettingsState>()(
       setArrivalsHorizonSec: (s) => set({ arrivalsHorizonSec: Math.max(60, Math.min(24 * 3600, Math.floor(s))) }),
       debugMode: false,
       setDebugMode: (b) => set({ debugMode: !!b }),
+      logoStyle: DEFAULT_LOGO_STYLE,
+      setLogoStyle: (s) => set({ logoStyle: s }),
+      vehicleGlide: true,
+      setVehicleGlide: (b) => set({ vehicleGlide: !!b }),
+      theme: 'dark',
+      setTheme: (t) => set({ theme: t }),
+      language: 'en',
+      setLanguage: (l) => set({ language: l }),
     }),
-    { name: 'natb-settings' },
+    { name: 'opentb-settings' },
   ),
 );

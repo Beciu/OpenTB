@@ -11,9 +11,10 @@ import {
   getStop,
   getChildPlatformStopIds,
   getStopClassesMap,
+  getRegionalBusOnlyStops,
 } from '../services/gtfs.js';
 import { fetchStopArrivals, type StopArrivalsRaw } from '../services/stbInfo.js';
-import { getGtfsArrivalsForStop } from '../services/gtfsArrivals.js';
+import { getGtfsArrivalsForStop, getGtfsScheduleTimes } from '../services/gtfsArrivals.js';
 import {
   computeUpcomingForLine,
   ctxFromInfoStbLine,
@@ -50,9 +51,10 @@ stopsRouter.get('/stops', async (c) => {
     return c.json({ error: 'INVALID_FILTER' }, 400);
   }
 
-  const [stops, classesByStop] = await Promise.all([
+  const [stops, classesByStop, regionalBusOnly] = await Promise.all([
     getAllStops(),
     getStopClassesMap(),
+    getRegionalBusOnlyStops(),
   ]);
 
   const out = [];
@@ -78,12 +80,21 @@ stopsRouter.get('/stops', async (c) => {
       // inherit from their platform children. Used by the frontend to
       // filter the map by vehicle type without per-stop lookups.
       classes: cls,
+      // Present (true) only when every bus serving the stop is a
+      // regional line; the map colours those stops purple.
+      ...(regionalBusOnly.has(s.stop_id) ? { regional_bus_only: true } : {}),
     });
   }
   return c.json(out);
 });
 
 type Bbox = { west: number; south: number; east: number; north: number };
+
+// GTFS stores route colours bare ("BE1622"); info.stb's own lines come
+// with the '#'. Arrivals mixes both, so give every line the same form.
+function hexColor(c: string): string {
+  return c && !c.startsWith('#') ? `#${c}` : c;
+}
 
 function parseBbox(q: string | undefined): Bbox | null | 'invalid' {
   if (!q) return null;
@@ -576,7 +587,10 @@ stopsRouter.get('/stops/:stopId/arrivals', async (c) => {
   type MobiLiveKey = string;
   const mobiLiveByKey = new Map<MobiLiveKey, number>();
   const mobiLiveKey = (name: string, dir: number | null) => `${name}|${dir ?? 'x'}`;
-  if (wantsInfoStb && modeBGroups.size > 0) {
+  // Skip the per-stop mo-bi calls too while that upstream is sick: each
+  // one costs its 5 s timeout, and it only adds a live ETA to the
+  // handful of regional lines info.stb does not carry.
+  if (wantsInfoStb && modeBGroups.size > 0 && upstreamHealth.isHealthy('mo_bi')) {
     const mobiResults = await Promise.allSettled(
       gtfsStopIds.map((id) => fetchNextArrivals(id)),
     );
@@ -617,11 +631,23 @@ stopsRouter.get('/stops/:stopId/arrivals', async (c) => {
     const istbScheduleEntries: UpcomingEntry[] = [];
     if (wantsGtfs) {
       const allTimes: number[] = [];
+      // Empty grid on every platform = info.stb has no schedule to give
+      // for a stop its own route_stops list says this line serves. Only
+      // then does the local GTFS timetable stand in.
+      let gridPresent = false;
       for (const psid of gtfsStopIds) {
         const tt = await getTimetable(g.info_stb_line_id, psid, g.direction_id);
         if (!tt) continue;
+        if (tt.payload.hours.length > 0) gridPresent = true;
         const anchor = tt.degraded ? todayYmd : tt.cachedAtDate;
         allTimes.push(...projectTimetableToWindow(tt.payload, anchor, windowMin, windowMax));
+      }
+      if (!gridPresent) {
+        for (const psid of gtfsStopIds) {
+          allTimes.push(
+            ...await getGtfsScheduleTimes(psid, g.route_id, g.direction_id, windowMin, windowMax),
+          );
+        }
       }
       allTimes.sort((a, b) => a - b);
       for (const t of allTimes) {
@@ -687,7 +713,7 @@ stopsRouter.get('/stops/:stopId/arrivals', async (c) => {
       id: g.route_id,
       name: g.route_short_name,
       class: g.class,
-      color: g.route_color,
+      color: hexColor(g.route_color),
       direction: g.direction_id,
       direction_name: g.direction_name,
       has_disability: null,
@@ -729,7 +755,7 @@ stopsRouter.get('/stops/:stopId/arrivals', async (c) => {
       id: head.route_id,
       name: head.route_short_name,
       class: head.class,
-      color: head.route_color,
+      color: hexColor(head.route_color),
       direction: head.direction_id,
       direction_name: head.trip_headsign,
       has_disability: null,

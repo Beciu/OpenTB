@@ -509,26 +509,62 @@ export async function getChildPlatformStopIds(parentId: string): Promise<string[
 // platform children appear in trips.
 let stopClassesCache: Map<string, VehicleClass[]> | null = null;
 
+// Stops whose buses are all regional lines. Regional lines are the ones
+// the feed colours purple (the 4xx lines into Ilfov, whoever runs them);
+// the map draws such stops purple instead of city-bus blue. Built by the
+// same query as the classes map.
+const REGIONAL_BUS_COLOR = '662483';
+let regionalBusOnlyCache: Set<string> | null = null;
+
 export function invalidateStopClassesCache(): void {
   stopClassesCache = null;
+  regionalBusOnlyCache = null;
+}
+
+export async function getRegionalBusOnlyStops(): Promise<Set<string>> {
+  if (!regionalBusOnlyCache) await getStopClassesMap();
+  return regionalBusOnlyCache ?? new Set();
 }
 
 export async function getStopClassesMap(): Promise<Map<string, VehicleClass[]>> {
   if (stopClassesCache) return stopClassesCache;
   // Single aggregated read: one row per stop with the distinct route_types
   // seen. Much cheaper than streaming every stop_time and grouping in JS.
-  const rows = await db.execute<{ stop_id: string; route_types: string[] }>(sql`
-    SELECT st.stop_id, array_agg(DISTINCT r.route_type) AS route_types
+  const rows = await db.execute<{ stop_id: string; route_types: string[]; kinds: string[] }>(sql`
+    SELECT st.stop_id, array_agg(DISTINCT r.route_type) AS route_types,
+      array_agg(DISTINCT r.route_type || ':' || upper(coalesce(r.route_color, ''))) AS kinds
     FROM ${stopTimesTable} st
     JOIN ${tripsTable} t ON t.trip_id = st.trip_id
     JOIN ${routesTable} r ON r.route_id = t.route_id
     GROUP BY st.stop_id
   `);
   const out = new Map<string, VehicleClass[]>();
+  const regionalOnly = new Set<string>();
   for (const r of rows.rows) {
     const classes = new Set<VehicleClass>();
     for (const rt of r.route_types) classes.add(classifyRouteType(rt));
     out.set(r.stop_id, [...classes]);
+    const busColors = r.kinds
+      .map((k) => k.split(':'))
+      .filter(([type]) => classifyRouteType(type) === 'bus')
+      .map(([, color]) => color);
+    if (busColors.length > 0 && busColors.every((c) => c === REGIONAL_BUS_COLOR)) regionalOnly.add(r.stop_id);
+  }
+  regionalBusOnlyCache = regionalOnly;
+  // Lines only info.stb knows (routesMapping's stb-* routes) aren't in
+  // stop_times; add their modes from the stop lists info.stb gave for
+  // them, so a stop tram 11 calls at isn't drawn as bus-only.
+  const stbOnly = await db.execute<{ stop_id: string; route_type: string }>(sql`
+    SELECT DISTINCT e->>'stop_id' AS stop_id, r.route_type
+    FROM route_stops rs
+    JOIN ${routesTable} r ON r.route_id = rs.route_id,
+         jsonb_array_elements(rs.stops) e
+    WHERE r.route_id LIKE 'stb-%'
+  `);
+  for (const row of stbOnly.rows) {
+    const cls = classifyRouteType(row.route_type);
+    const have = out.get(row.stop_id);
+    if (have && !have.includes(cls)) have.push(cls);
   }
   // Backfill parent stations: union their platform-children's classes.
   const parents = await db.execute<{ stop_id: string; child_id: string }>(sql`
