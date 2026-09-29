@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { MapView, type FocusTarget } from '../components/MapView';
-import { MODE_COLOR, PLACE_COLOR, lineModeColor, type SurfaceMode } from '../components/mapConfig';
+import {
+  MODE_COLOR, PLACE_COLOR, inServiceArea, isMetroLine, lineModeColor, metroLineOf, type StopMode,
+} from '../components/mapConfig';
 import { modeColor } from '../components/stopMarkers';
 import { StopSearch } from '../components/StopSearch';
 import { FavouritesButton } from '../components/FavouriteStops';
@@ -12,6 +14,8 @@ import { VehicleInfoPanel } from '../components/VehicleInfoPanel';
 import { TicketOfficePanel } from '../components/TicketOfficePanel';
 import { TicketIcon, TicketsPanel } from '../components/TicketsPanel';
 import { Wordmark } from '../components/Wordmark';
+import { WeatherStrip } from '../components/WeatherStrip';
+import { useMeasureWeatherFit, useWeatherFit } from '../lib/weatherFit';
 import { fetchRouteShape, fetchStopArrivals, fetchStops, fetchTicketOffices } from '../api';
 import { hasEta, visibleLines } from '../lib/arrivals';
 import { useT, type Translate } from '../lib/i18n';
@@ -28,6 +32,11 @@ const FILTER_OPTIONS: Array<{ value: VehicleFilter; label: string }> = [
   { value: 'bus', label: 'Bus' },
   { value: 'tickets', label: 'Tickets' },
 ];
+
+// The vehicle class a badge pick belongs to: a metro line is metro.
+function modeClass(mode: StopMode): VehicleClass {
+  return isMetroLine(mode) ? 'metro' : mode;
+}
 
 // Polls match info.stb's AVL cadence; the per-line vehicle fetch is
 // the only thing that actually leaves the backend.
@@ -64,12 +73,14 @@ export function MapPage() {
   const arrivalsSource = useSettings((s) => s.arrivalsSource);
   const arrivalsHorizonSec = useSettings((s) => s.arrivalsHorizonSec);
   const mapVehiclesPerLine = useSettings((s) => s.mapVehiclesPerLine);
+  const weatherHours = useSettings((s) => s.weatherHours);
+  const weatherFit = useWeatherFit((s) => s.fit);
   const [stops, setStops] = useState<Stop[]>([]);
   const [vehicleFilter, setVehicleFilter] = useState<VehicleFilter>('all');
   const [selected, setSelected] = useState<Stop | null>(null);
   // A mode picked from the selected stop's badges on the map: the panel
   // and the map then show only that mode's vehicles. Null = all.
-  const [selectedMode, setSelectedMode] = useState<SurfaceMode | null>(null);
+  const [selectedMode, setSelectedMode] = useState<StopMode | null>(null);
   // Mutually exclusive with the stop arrivals panel — clicking a vehicle
   // replaces the arrivals panel, closing it brings the arrivals back.
   const [selectedVehicle, setSelectedVehicle] = useState<ApproachingVehicle | null>(null);
@@ -91,8 +102,11 @@ export function MapPage() {
     () => (userLat == null || userLon == null ? null : { lat: userLat, lon: userLon }),
     [userLat, userLon],
   );
+  // A fix outside the map's pan limit counts as no position: there is
+  // nowhere on the map to put the dot, and nothing near it to rank or
+  // frame. Flying "to the user" then shows the whole city (FlyToUser).
   const setUserLoc = (p: { lat: number; lon: number } | null) => {
-    if (p == null) { setUserLat(null); setUserLon(null); return; }
+    if (p == null || !inServiceArea(p.lat, p.lon)) { setUserLat(null); setUserLon(null); return; }
     setUserLat(p.lat); setUserLon(p.lon);
   };
   const [userVersion, setUserVersion] = useState(0);
@@ -333,7 +347,9 @@ export function MapPage() {
   // stop's badges (filtered here rather than refetched, so switching
   // mode doesn't blank the panel).
   const shownArrivals = useMemo(
-    () => (arrivals && selectedMode ? { ...arrivals, lines: arrivals.lines.filter((L) => L.class === selectedMode) } : arrivals),
+    () => (arrivals && selectedMode
+      ? { ...arrivals, lines: arrivals.lines.filter((L) => (isMetroLine(selectedMode) ? metroLineOf(L.name) === selectedMode : L.class === selectedMode)) }
+      : arrivals),
     [arrivals, selectedMode],
   );
 
@@ -455,7 +471,7 @@ export function MapPage() {
     }
     if (selectedOffice && vehicleFilter !== 'tickets') setSelectedOffice(null);
     // A picked mode the filter now hides would leave an empty panel.
-    if (selectedMode && vehicleFilter !== selectedMode) setSelectedMode(null);
+    if (selectedMode && vehicleFilter !== modeClass(selectedMode)) setSelectedMode(null);
   }, [vehicleFilter, selected, selectedOffice, selectedMode]);
 
   useEffect(() => { if (!selected) setSelectedMode(null); }, [selected]);
@@ -473,15 +489,15 @@ export function MapPage() {
   // picked badge again shows every mode.
   const selectedRef = useRef<Stop | null>(null);
   selectedRef.current = selected;
-  const selectedModeRef = useRef<SurfaceMode | null>(null);
+  const selectedModeRef = useRef<StopMode | null>(null);
   selectedModeRef.current = selectedMode;
-  const handleModePick = useCallback((stop: Stop, mode: SurfaceMode) => {
+  const handleModePick = useCallback((stop: Stop, mode: StopMode) => {
     const same = selectedRef.current?.stop_id === stop.stop_id;
     setSelected((prev) => (prev?.stop_id === stop.stop_id ? prev : stop));
     setSelectedMode(same && selectedModeRef.current === mode ? null : mode);
     setFollowKey((k) => k + 1);
     setTicketsOpen(false);
-    setVehicleFilter((f) => (f === 'all' || f === mode ? f : 'all'));
+    setVehicleFilter((f) => (f === 'all' || f === modeClass(mode) ? f : 'all'));
     setSelectedVehicle(null);
     setSelectedOffice(null);
   }, []);
@@ -579,6 +595,7 @@ export function MapPage() {
           selectedMode={selectedMode}
           onPickMode={handleModePick}
           dataSources={CATALOG_DATA_SOURCES}
+          weatherCredit
           approachingVehicles={approachingVehicles}
           onApproachingVehicleSelect={handleVehicleSelect}
           selectedApproachingVehicleKey={selectedVehicleKey}
@@ -594,7 +611,13 @@ export function MapPage() {
             onPreviewStation={handleSearchPreview}
             onOpenChange={setSearchOpen}
           />
-          <FavouritesButton stops={stops} selectedId={selected?.stop_id ?? null} onPick={handleSearchPick} />
+          {/* Top-right, spaced like the wordmark and the search. On phones
+              they step aside with the wordmark while the search is open.
+              Positioned, so the favourites menu hangs from its right edge. */}
+          <div className={`relative ml-auto shrink-0 ${searchOpen ? 'hidden md:flex' : 'flex'} items-start gap-2`}>
+            <FavouritesButton stops={stops} selectedId={selected?.stop_id ?? null} onPick={handleSearchPick} />
+            <WeatherStrip count={weatherFit == null ? weatherHours : Math.min(weatherHours, weatherFit)} />
+          </div>
         </TopBar>
         <VehicleFilterBar
           value={vehicleFilter}
@@ -699,6 +722,7 @@ export function MapPage() {
               stopId={selected?.stop_id}
               stopClasses={selected?.classes}
               regionalBus={selected?.regional_bus_only}
+              metroLines={selected?.metro_lines}
               loading={loading}
               error={arrivalsError}
               data={shownArrivals}
@@ -771,12 +795,16 @@ function VehicleFilterBar({
   );
 }
 
-// Wordmark and stop search along the top of the map, favourites star at
-// the right end. On phones the wordmark steps aside while the search is
+// Wordmark and stop search along the top of the map, favourites star and
+// weather at the right end. On phones the wordmark steps aside while the search is
 // open, for a wider box.
 function TopBar({ hideWordmarkOnMobile, children }: { hideWordmarkOnMobile: boolean; children: React.ReactNode }) {
+  // Works out how many hours of weather the bar has room for.
+  const barRef = useRef<HTMLDivElement>(null);
+  useMeasureWeatherFit(barRef);
   return (
     <div
+      ref={barRef}
       className="pointer-events-none absolute left-3 right-3 z-20 flex items-start gap-2"
       style={{ top: 'max(env(safe-area-inset-top), 0.75rem)' }}
     >

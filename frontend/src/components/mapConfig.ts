@@ -16,6 +16,13 @@ export const BUCHAREST_MAX_BOUNDS: [[number, number], [number, number]] = [
   [BUCHAREST_CENTER[0] + dLat, BUCHAREST_CENTER[1] + dLon],
 ];
 
+// Whether a point lies inside that pan limit, i.e. somewhere the map
+// can actually show.
+export function inServiceArea(lat: number, lon: number): boolean {
+  const [[s, w], [n, e]] = BUCHAREST_MAX_BOUNDS;
+  return lat >= s && lat <= n && lon >= w && lon <= e;
+}
+
 // Stop outline colours on both maps: surface stops (bus, tram,
 // trolleybus) red, metro stations blue, ticket offices green. A selected
 // stop is filled with its own colour.
@@ -39,6 +46,39 @@ export type SurfaceMode = keyof typeof MODE_COLOR;
 // stop only they call at is purple too (Stop.regional_bus_only).
 export const REGIONAL_BUS_COLOR = '#662483';
 export const SURFACE_MODES: SurfaceMode[] = ['tram', 'trolleybus', 'bus'];
+
+// Metro lines, as the GTFS feed colours them, except M2: the feed's
+// slate (#495676) reads as grey on the map, so it gets Metrorex's blue.
+// A station sign on the map is drawn in its lines' colours.
+export const METRO_LINE_COLOR = {
+  M1: '#F8C301',
+  M2: '#0F5FAF',
+  M3: '#DA251C',
+  M4: '#3C746B',
+  M5: '#F7951E',
+} as const;
+export type MetroLine = keyof typeof METRO_LINE_COLOR;
+
+export function isMetroLine(x: string | null | undefined): x is MetroLine {
+  return !!x && x in METRO_LINE_COLOR;
+}
+
+// "M5 → Râul Doamnei" and "M5" are both line M5; null when not metro.
+export function metroLineOf(name: string): MetroLine | null {
+  const m = /^M\d+/i.exec(name.trim())?.[0].toUpperCase();
+  return isMetroLine(m) ? m : null;
+}
+
+// What a stop's badges on the map offer to narrow its arrivals to: a
+// surface mode, or at a metro station one of its lines.
+export type StopMode = SurfaceMode | MetroLine;
+// The sign's own navy, for a metro stop with no known line.
+export const METRO_SIGN_NAVY = '#2e3092';
+
+export function metroLineColors(lines: string[] | undefined): string[] {
+  const colors = (lines ?? []).filter(isMetroLine).map((l) => METRO_LINE_COLOR[l]);
+  return colors.length > 0 ? colors : [METRO_SIGN_NAVY];
+}
 
 // Night lines (N...) and the Bucharest City Tour keep their own Lines-tab
 // colours too.

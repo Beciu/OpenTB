@@ -48,6 +48,25 @@ function formatSources(sources: TransitSource[], t: Translate): string {
   return t('Transit data: {sources}', { sources: links.join(' | ') });
 }
 
+// The weather strip's forecast (WeatherStrip), credited on the map it
+// floats over. Open-Meteo's data is CC BY 4.0, which asks for this.
+export function WeatherAttribution() {
+  const t = useT();
+  const map = useMap();
+  const text = t('Weather: {source}', {
+    source: '<a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer" style="color:#33AA44">Open-Meteo</a>',
+  });
+  useEffect(() => {
+    const ctrl = map.attributionControl;
+    if (!ctrl) return;
+    ctrl.addAttribution(text);
+    return () => {
+      ctrl.removeAttribution(text);
+    };
+  }, [map, text]);
+  return null;
+}
+
 export function DataSourceAttribution({ sources }: { sources: TransitSource[] }) {
   const t = useT();
   const map = useMap();

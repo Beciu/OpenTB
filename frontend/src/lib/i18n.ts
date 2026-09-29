@@ -234,6 +234,7 @@ const RO: Record<string, string> = {
   'About': 'Despre',
   'Version': 'Versiune',
   'Map data': 'Datele hărții',
+  'Weather data': 'Date meteo',
   'Lineage': 'Inspirație',
   'Inspired by NexTB': 'Inspirat de NexTB',
   'Independent project': 'Proiect independent',
@@ -259,6 +260,7 @@ const RO: Record<string, string> = {
 
   // --- Map attribution
   'Transit data: {sources}': 'Date de transport: {sources}',
+  'Weather: {source}': 'Vremea: {source}',
 
   // --- Stop search
   'Search stops': 'Caută stații',
@@ -323,6 +325,33 @@ const RO: Record<string, string> = {
     'Prețul apare pe factura de telefon sau se scade din creditul cartelei. SMS-ul costă {price} EUR + TVA în Orange, Vodafone și Telekom și e gratuit în Digi.',
   'Get it on {store}': 'Descarcă din {store}',
 
+  // --- Map settings
+  'Animate stop groups': 'Animează grupurile de stații',
+  'The green circles fly apart as you zoom in and together as you zoom out. Turn off for the smoothest zooming on slower phones.':
+    'Cercurile verzi se despart când mărești harta și se adună când o micșorezi. Dezactivează pentru cea mai fluidă mărire pe telefoanele mai lente.',
+
+  // --- Weather strip on the map
+  'Weather hours': 'Ore de vreme',
+  'How many hours ahead the weather on the map shows, starting with the current one.':
+    'Câte ore arată vremea de pe hartă, începând cu ora curentă.',
+  'The screen space does not allow more than {n} here, so the map shows {n}.':
+    'Spațiul de pe ecran nu permite mai mult de {n} aici, așa că harta arată {n}.',
+  'The screen space does not allow any hours here, so the weather is hidden.':
+    'Spațiul de pe ecran nu permite nicio oră aici, așa că vremea e ascunsă.',
+  '{n} h': '{n} h',
+  'Weather in Bucharest: {summary}. Forecast by Open-Meteo. Opens your weather app':
+    'Vremea în București: {summary}. Prognoză de la Open-Meteo. Deschide aplicația de vreme',
+  'Forecast by Open-Meteo · tap to open your weather app': 'Prognoză de la Open-Meteo · apasă pentru aplicația de vreme',
+  'Clear sky': 'Senin',
+  'Mostly clear': 'Predominant senin',
+  'Partly cloudy': 'Parțial noros',
+  'Cloudy': 'Noros',
+  'Fog': 'Ceață',
+  'Drizzle': 'Burniță',
+  'Rain': 'Ploaie',
+  'Snow': 'Ninsoare',
+  'Thunderstorm': 'Furtună',
+
   // --- Mode picked from a stop's badges on the map
   'Trams only': 'Doar tramvaie',
   'Trolleybuses only': 'Doar troleibuze',
@@ -331,6 +360,8 @@ const RO: Record<string, string> = {
   'No trams approaching right now.': 'Niciun tramvai nu se apropie acum.',
   'No trolleybuses approaching right now.': 'Niciun troleibuz nu se apropie acum.',
   'No buses approaching right now.': 'Niciun autobuz nu se apropie acum.',
+  '{line} only': 'Doar {line}',
+  'No {line} trains approaching right now.': 'Niciun tren {line} nu se apropie acum.',
 };
 
 const DICT: Record<Lang, Record<string, string>> = { en: {}, ro: RO };

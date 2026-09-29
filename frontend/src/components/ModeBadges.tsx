@@ -2,11 +2,17 @@ import { useEffect, useRef } from 'react';
 import L from 'leaflet';
 import { useMap } from 'react-leaflet';
 import type { Stop } from '../types';
-import type { SurfaceMode } from './mapConfig';
+import { isMetroLine, type StopMode } from './mapConfig';
 import { modeIconSvg } from './modeIcons';
-import { SELECTED_RADIUS, STOP_RADIUS, isMapPlace, modeColor, segments, stopModes } from './stopMarkers';
+import {
+  METRO_RADIUS, METRO_SELECTED_RADIUS, SELECTED_RADIUS, STOP_RADIUS,
+  badgeModes, isMapPlace, modeColor, segments,
+} from './stopMarkers';
 
-// Mode badges for stops served by more than one mode.
+// Mode badges for stops served by more than one mode, and for metro
+// stations on more than one line: there each badge is a metro train on
+// its line's colour (M1 yellow, M3 red...), and picking one narrows the
+// arrivals to that line. The station's sign itself is left as it is.
 //
 // Idle: once the map has sat still for IDLE_MS at a zoom where every
 // stop is drawn on its own, each such stop in view sends out a badge per
@@ -39,18 +45,20 @@ const STAGGER_MS = 70;
 // Match the transitions in styles.css.
 const GLIDE_MS = 420;
 const RETRACT_MS = 140;
-// A press this close to a stop dot is a tap on it.
-const TAP_SLOP = STOP_RADIUS + 6;
+// A press this close to a stop's dot or sign is a tap on it.
+const TAP_SLOP = 6;
 const PANE = 'opentbModeBadges';
 
 type Props = {
   stops: Stop[];
   selectedId: string | null;
-  selectedMode: SurfaceMode | null;
-  onPickMode: (stop: Stop, mode: SurfaceMode) => void;
+  selectedMode: StopMode | null;
+  onPickMode: (stop: Stop, mode: StopMode) => void;
 };
 
-type BadgeSet = { stop: Stop; modes: SurfaceMode[]; markers: L.Marker[] };
+type BadgeSet = { stop: Stop; modes: StopMode[]; markers: L.Marker[] };
+
+const isMetro = (s: Stop) => !!s.classes?.includes('metro');
 
 export function ModeBadges({ stops, selectedId, selectedMode, onPickMode }: Props) {
   const map = useMap();
@@ -68,10 +76,18 @@ export function ModeBadges({ stops, selectedId, selectedMode, onPickMode }: Prop
     let pinned: BadgeSet | null = null;
     let timer: ReturnType<typeof setTimeout> | null = null;
 
-    const eligible = (s: Stop) => isMapPlace(s) && stopModes(s).length > 1;
+    const eligible = (s: Stop) => isMapPlace(s) && badgeModes(s).length > 1;
+
+    // The radius of what the badges come out of: the dot, or the
+    // bigger metro sign.
+    const dotOf = (s: Stop) => {
+      const sel = s.stop_id === live.current.selectedId;
+      if (isMetro(s)) return sel ? METRO_SELECTED_RADIUS : METRO_RADIUS;
+      return sel ? SELECTED_RADIUS : STOP_RADIUS;
+    };
 
     const spots = (stop: Stop, n: number) => {
-      const dot = stop.stop_id === live.current.selectedId ? SELECTED_RADIUS : STOP_RADIUS;
+      const dot = dotOf(stop);
       // Four badges need a little more room to sit side by side.
       const reach = dot + GAP + BADGE / 2 + (n > 3 ? 6 : 0);
       return segments(n).map((p) => ({ dx: Math.cos(p.centre) * reach, dy: Math.sin(p.centre) * reach }));
@@ -80,7 +96,7 @@ export function ModeBadges({ stops, selectedId, selectedMode, onPickMode }: Prop
     const discOf = (m: L.Marker) => m.getElement()?.firstElementChild as HTMLElement | null | undefined;
 
     const build = (stop: Stop): BadgeSet => {
-      const modes = stopModes(stop);
+      const modes = badgeModes(stop);
       const at = spots(stop, modes.length);
       const markers = modes.map((mode, i) => {
         const color = modeColor(stop, mode);
@@ -89,7 +105,7 @@ export function ModeBadges({ stops, selectedId, selectedMode, onPickMode }: Prop
           iconSize: [0, 0],
           html: `<div class="opentb-mode-badge-disc" data-stop="${stop.stop_id}" data-mode="${mode}" style="background:${color};--mode:${color};`
             + `--dx:${at[i].dx.toFixed(1)}px;--dy:${at[i].dy.toFixed(1)}px;transition-delay:${i * STAGGER_MS}ms">`
-            + `${modeIconSvg(mode, color, Math.round(BADGE * 0.64))}</div>`,
+            + `${modeIconSvg(isMetroLine(mode) ? 'metro' : mode, color, Math.round(BADGE * 0.64))}</div>`,
         });
         const marker = L.marker([stop.stop_lat, stop.stop_lon], {
           icon, pane: PANE, keyboard: false, bubblingMouseEvents: false,
@@ -144,7 +160,7 @@ export function ModeBadges({ stops, selectedId, selectedMode, onPickMode }: Prop
         .map((s) => ({ s, at: map.latLngToContainerPoint([s.stop_lat, s.stop_lon]) }))
         .sort((a, b) => Math.hypot(a.at.x - mid.x, a.at.y - mid.y) - Math.hypot(b.at.x - mid.x, b.at.y - mid.y));
       for (const { s } of inView) {
-        const mine = addSpots(s, stopModes(s).length, CLEARANCE);
+        const mine = addSpots(s, badgeModes(s).length, CLEARANCE);
         const fits = mine.every((p) => placed.every((q) => Math.hypot(p.x - q.x, p.y - q.y) >= BADGE + Math.max(p.room, q.room)));
         if (!fits) continue;
         placed.push(...mine);
@@ -196,7 +212,7 @@ export function ModeBadges({ stops, selectedId, selectedMode, onPickMode }: Prop
       const p = map.mouseEventToContainerPoint(e as unknown as MouseEvent);
       const keep = idle.find((b) => {
         const c = map.latLngToContainerPoint([b.stop.stop_lat, b.stop.stop_lon]);
-        return Math.hypot(c.x - p.x, c.y - p.y) <= TAP_SLOP;
+        return Math.hypot(c.x - p.x, c.y - p.y) <= dotOf(b.stop) + TAP_SLOP;
       });
       hideIdle(true, keep);
       wait();

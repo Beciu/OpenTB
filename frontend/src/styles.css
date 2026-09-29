@@ -1,7 +1,5 @@
 @import 'tailwindcss';
 @import 'leaflet/dist/leaflet.css';
-@import 'leaflet.markercluster/dist/MarkerCluster.css';
-@import 'leaflet.markercluster/dist/MarkerCluster.Default.css';
 
 /*
  * `desktop:` — "viewport is desktop-sized AND this isn't a touch device."
@@ -343,25 +341,6 @@ body,
   border-top-color: var(--color-line) !important;
 }
 
-/* Cluster bubble: a green disc with a soft ring of the same green. */
-.opentb-cluster-wrapper {
-  background: transparent !important;
-  border: none !important;
-}
-.opentb-cluster {
-  width: 36px;
-  height: 36px;
-  background: var(--color-primary);
-  color: var(--color-primary-ink);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-weight: 700;
-  font-size: 13px;
-  border-radius: 18px;
-  box-shadow: 0 2px 8px rgb(0 0 0 / 0.4), 0 0 0 3px color-mix(in srgb, var(--color-primary) 25%, transparent);
-}
-
 /* Mode badges (ModeBadges.tsx): each disc starts inside its stop dot at
    the dot's size and glides out along its share of the outline; when the
    map moves it snaps back in (.is-back) three times as fast. On the
@@ -416,6 +395,36 @@ body,
 @media (prefers-reduced-motion: reduce) {
   .opentb-mode-badge-disc {
     transform: translate(var(--dx), var(--dy));
+    transition: opacity 150ms ease-out;
+  }
+}
+
+/* ---------- Pop-out hint (FavouriteStops' EmptyHint) ----------
+ * Grows out of the star's bottom edge (--origin-x across, the 10 px gap
+ * up) with the mode badges' overshooting glide, and snaps back into it
+ * as fast as they retract. */
+.opentb-pop {
+  transform-origin: var(--origin-x, 20px) -10px;
+  transform: scale(0.25);
+  opacity: 0;
+  transition:
+    transform 420ms cubic-bezier(0.2, 0.9, 0.3, 1.12),
+    opacity 180ms ease-out;
+}
+.opentb-pop.is-out {
+  transform: scale(1);
+  opacity: 1;
+}
+.opentb-pop.is-back {
+  transform: scale(0.25);
+  opacity: 0;
+  transition:
+    transform 130ms cubic-bezier(0.4, 0, 1, 1),
+    opacity 110ms ease-in;
+}
+@media (prefers-reduced-motion: reduce) {
+  .opentb-pop, .opentb-pop.is-back {
+    transform: none;
     transition: opacity 150ms ease-out;
   }
 }

@@ -2,6 +2,7 @@
 // rail share one id space sourced from TPBI's GTFS feed.
 
 import { Hono } from 'hono';
+import { etag } from 'hono/etag';
 import { sql } from 'drizzle-orm';
 import { db } from '../db/client.js';
 import { routes as routesTable } from '../db/schema.js';
@@ -12,6 +13,7 @@ import {
   getChildPlatformStopIds,
   getStopClassesMap,
   getRegionalBusOnlyStops,
+  getStopMetroLines,
 } from '../services/gtfs.js';
 import { fetchStopArrivals, type StopArrivalsRaw } from '../services/stbInfo.js';
 import { getGtfsArrivalsForStop, getGtfsScheduleTimes } from '../services/gtfsArrivals.js';
@@ -35,6 +37,13 @@ import { log } from '../log.js';
 
 export const stopsRouter = new Hono();
 
+// The stop catalog is ~1 MB (126 KB gzipped) and changes only with a
+// GTFS refresh. Browsers keep it 5 minutes, then ask again with its
+// ETag and get a bodiless 304 while it's unchanged; past that they may
+// show the copy they have while fetching a fresh one. Weak, so the tag
+// survives nginx gzipping the body.
+stopsRouter.use('/stops', etag({ weak: true }));
+
 /* ------------------------------- /api/stops -------------------------------- */
 
 // Optional filters:
@@ -51,10 +60,11 @@ stopsRouter.get('/stops', async (c) => {
     return c.json({ error: 'INVALID_FILTER' }, 400);
   }
 
-  const [stops, classesByStop, regionalBusOnly] = await Promise.all([
+  const [stops, classesByStop, regionalBusOnly, metroLines] = await Promise.all([
     getAllStops(),
     getStopClassesMap(),
     getRegionalBusOnlyStops(),
+    getStopMetroLines(),
   ]);
 
   const out = [];
@@ -83,8 +93,12 @@ stopsRouter.get('/stops', async (c) => {
       // Present (true) only when every bus serving the stop is a
       // regional line; the map colours those stops purple.
       ...(regionalBusOnly.has(s.stop_id) ? { regional_bus_only: true } : {}),
+      // Metro lines calling here ("M1", "M3"), for metro stops only; the
+      // map draws a station in its lines' colours.
+      ...(metroLines.has(s.stop_id) ? { metro_lines: metroLines.get(s.stop_id) } : {}),
     });
   }
+  c.header('Cache-Control', 'public, max-age=300, stale-while-revalidate=86400');
   return c.json(out);
 });
 

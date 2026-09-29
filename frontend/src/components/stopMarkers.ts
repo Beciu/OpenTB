@@ -1,6 +1,9 @@
 import L from 'leaflet';
 import type { Stop, TicketOffice } from '../types';
-import { MODE_COLOR, PLACE_COLOR, REGIONAL_BUS_COLOR, SURFACE_MODES, type SurfaceMode } from './mapConfig';
+import {
+  METRO_LINE_COLOR, MODE_COLOR, PLACE_COLOR, REGIONAL_BUS_COLOR, SURFACE_MODES,
+  isMetroLine, metroLineColors, type StopMode, type SurfaceMode,
+} from './mapConfig';
 import { SYMBOLS } from '../lib/materialSymbols';
 
 // Places on the catalog map, all drawn on one canvas:
@@ -10,7 +13,10 @@ import { SYMBOLS } from '../lib/materialSymbols';
 //   several modes the ring is split into one arc per mode with thin cuts
 //   across the centre: two modes on the diagonal, three in a "Y", four
 //   in an "X". Selected, the shares fill the dot like a pie.
-// - metro stations: the Metrorex logo itself, with no circle or ring.
+// - metro stations: the "M" of the signs at station entrances on white
+//   in a double-ruled square, letter and rules in the line's colour (M1
+//   yellow, M2 blue, M3 red, M4 green, M5 orange). A station on several
+//   lines is split into upright bands, one per line, left to right.
 // - ticket offices and machines: the Material Symbols ticket
 //   (confirmation_number), in STB green for offices and red for
 //   machines (the colours STB's own map of sales points uses), with no
@@ -18,9 +24,9 @@ import { SYMBOLS } from '../lib/materialSymbols';
 
 export const STOP_RADIUS = 6;
 export const SELECTED_RADIUS = 10;
-// Half the logo's width, give or take: its hit area and redraw box.
-const METRO_RADIUS = 12;
-const METRO_SELECTED_RADIUS = 17;
+// Half the sign's width, give or take: its hit area and redraw box.
+export const METRO_RADIUS = 12;
+export const METRO_SELECTED_RADIUS = 17;
 const ICON_RADIUS = 10;
 const ICON_SELECTED_RADIUS = 13;
 const RING = 2.5;
@@ -41,9 +47,17 @@ export function stopModes(s: Stop): SurfaceMode[] {
   return SURFACE_MODES.filter((m) => s.classes?.includes(m));
 }
 
+// What a stop's badges on the map offer (ModeBadges): a metro station
+// its lines in order (M1, M3), any other stop its surface modes.
+export function badgeModes(s: Stop): StopMode[] {
+  if (s.classes?.includes('metro')) return (s.metro_lines ?? []).filter(isMetroLine);
+  return stopModes(s);
+}
+
 // A mode's colour at this stop: buses are purple where only regional
-// lines call.
-export function modeColor(s: Stop, mode: SurfaceMode): string {
+// lines call; a metro line wears its own colour.
+export function modeColor(s: Stop, mode: StopMode): string {
+  if (isMetroLine(mode)) return METRO_LINE_COLOR[mode];
   return mode === 'bus' && s.regional_bus_only ? REGIONAL_BUS_COLOR : MODE_COLOR[mode];
 }
 
@@ -59,12 +73,12 @@ export function segments(n: number): Array<{ centre: number; half: number }> {
 
 export type PlaceLook =
   | { kind: 'ring'; colors: string[] }
-  | { kind: 'metro' }
+  | { kind: 'metro'; colors: string[] }
   | { kind: 'office' }
   | { kind: 'machine' };
 
 export function stopLook(s: Stop): PlaceLook {
-  if (s.classes?.includes('metro')) return { kind: 'metro' };
+  if (s.classes?.includes('metro')) return { kind: 'metro', colors: metroLineColors(s.metro_lines) };
   const modes = stopModes(s);
   // No known mode (a stop the feed gives no service for): the old red.
   return { kind: 'ring', colors: modes.length ? modes.map((m) => modeColor(s, m)) : [PLACE_COLOR.surface] };
@@ -78,7 +92,7 @@ type PlaceOptions = L.CircleMarkerOptions & { look: PlaceLook; selected: boolean
 
 export function placeOptions(look: PlaceLook, selected: boolean): PlaceOptions {
   if (look.kind === 'metro') {
-    // `weight` only widens Leaflet's redraw box to cover the logo's wings.
+    // `weight` only widens Leaflet's redraw box to cover the sign's shadow.
     return { look, selected, radius: selected ? METRO_SELECTED_RADIUS : METRO_RADIUS, weight: 4, color: PAPER, fillOpacity: 1 };
   }
   if (look.kind !== 'ring') {
@@ -145,11 +159,9 @@ function drawSplit(ctx: CanvasRenderingContext2D, x: number, y: number, rad: num
 }
 
 // The Metrorex logo (Wikimedia Commons, File:Metrorex_logo.svg) without
-// its black outer ring and lettering, which don't read at marker size:
-// grey wings, blue disc, red V, yellow M. Drawn centred on the blue
-// disc, LOGO_W wide in its own units.
-const LOGO_CX = 149.2;
-const LOGO_CY = 90.75;
+// its black outer ring and lettering, which don't read at small size:
+// grey wings, blue disc, red V, yellow M. LOGO_W wide in its own units.
+// Shown on the metro lines' pills in the arrivals panel.
 const LOGO_W = 300;
 const LOGO_PARTS: Array<{ fill: string; d: string }> = [
   { fill: '#939598', d: 'M262.48 35.3L217.7 79.14h-30.13l44.77-43.86zM82.3 80.22L36.45 35.3h30.14l45.87 44.93z' },
@@ -159,13 +171,7 @@ const LOGO_PARTS: Array<{ fill: string; d: string }> = [
   { fill: '#ed1d24', d: 'M234.3 62.94l-84.84 83.13L64.6 62.95h67.47l17.4 20.18 15.83-20.2z' },
   { fill: '#fff200', d: 'M76.12 137.96c-1-1.48-1.97-2.9-2.88-4.32-3.88-6.87-6.86-14.3-8.78-22.16l64.4-63.08 20.6 20.18 20.6-20.18 63.96 62.66c-2.3 9.63-6.2 18.64-11.4 26.73l-53.56-52.5-19.6 19.2-19.6-19.2z' },
 ];
-let logoPaths: Array<{ path: Path2D; fill: string }> | null = null;
-function metrorexLogo(): Array<{ path: Path2D; fill: string }> {
-  logoPaths ??= LOGO_PARTS.map((p) => ({ fill: p.fill, path: new Path2D(p.d) }));
-  return logoPaths;
-}
 
-// The same logo as an SVG string, for places outside the map (search).
 export function metrorexLogoSvg(width: number): string {
   // Down to the bottom of the red V; the lettering below is left out.
   const h = 150;
@@ -173,17 +179,65 @@ export function metrorexLogoSvg(width: number): string {
     + LOGO_PARTS.map((p) => `<path fill="${p.fill}" d="${p.d}"/>`).join('') + '</svg>';
 }
 
-function drawMetro(ctx: CanvasRenderingContext2D, x: number, y: number, rad: number, selected: boolean): void {
-  // The logo is as wide as the marker's hit circle plus a little.
-  const k = (2 * rad + 4) / LOGO_W;
-  ctx.translate(x, y);
+// The station-entrance sign: an M on white inside a square with a
+// second, thinner rule just inside it. On a 24-unit grid. The white stays
+// white; the letter and both rules take the line colours, one upright
+// band per line.
+const SIGN_W = 24;
+const SIGN_M = 'M6.6 17.6V6.4h3.1l2.3 4.9 2.3-4.9h3.1v11.2h-2.6v-6.9l-2.1 4.3h-1.4l-2.1-4.3v6.9z';
+
+// Each line's band: left and right edges, splitting the sign evenly.
+function bands(n: number): Array<[number, number]> {
+  const w = SIGN_W / n;
+  return Array.from({ length: n }, (_, i) => [i * w, (i + 1) * w]);
+}
+
+let clipIds = 0;
+
+export function metroSignSvg(size: number, colors: string[]): string {
+  const ink = (c: string) =>
+    `<rect x="1" y="1" width="22" height="22" rx="1.5" fill="none" stroke="${c}" stroke-width="2"/>`
+    + `<rect x="3.6" y="3.6" width="16.8" height="16.8" fill="none" stroke="${c}" stroke-width="0.9"/>`
+    + `<path fill="${c}" d="${SIGN_M}"/>`;
+  // Clip ids unique per drawing: several signs share one page.
+  const id = `metro-sign-${++clipIds}-`;
+  const parts = colors.length === 1 ? ink(colors[0]) : bands(colors.length).map(([a, b], i) =>
+    `<clipPath id="${id}${i}"><rect x="${a}" y="0" width="${b - a}" height="${SIGN_W}"/></clipPath>`
+    + `<g clip-path="url(#${id}${i})">${ink(colors[i])}</g>`).join('');
+  return `<svg width="${size}" height="${size}" viewBox="0 0 ${SIGN_W} ${SIGN_W}" aria-hidden="true">`
+    + `<rect x="1" y="1" width="22" height="22" rx="1.5" fill="#fff"/>${parts}</svg>`;
+}
+
+let signM: Path2D | null = null;
+
+function drawMetro(ctx: CanvasRenderingContext2D, x: number, y: number, rad: number, colors: string[], selected: boolean): void {
+  // The sign fits inside the marker's hit circle's square.
+  const k = (2 * rad) / SIGN_W;
+  ctx.translate(x - rad, y - rad);
   ctx.scale(k, k);
-  ctx.translate(-LOGO_CX, -LOGO_CY);
   if (selected) { ctx.shadowColor = 'rgb(0 0 0 / 0.55)'; ctx.shadowBlur = 8 / k; }
-  for (const p of metrorexLogo()) {
-    ctx.fillStyle = p.fill;
-    ctx.fill(p.path);
-  }
+  ctx.beginPath();
+  ctx.roundRect(1, 1, 22, 22, 1.5);
+  ctx.fillStyle = '#fff';
+  ctx.fill();
+  ctx.shadowColor = 'transparent';
+  const m = (signM ??= new Path2D(SIGN_M));
+  bands(colors.length).forEach(([a, b], i) => {
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(a, 0, b - a, SIGN_W);
+    ctx.clip();
+    ctx.strokeStyle = colors[i];
+    ctx.fillStyle = colors[i];
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(1, 1, 22, 22, 1.5);
+    ctx.stroke();
+    ctx.lineWidth = 0.9;
+    ctx.strokeRect(3.6, 3.6, 16.8, 16.8);
+    ctx.fill(m);
+    ctx.restore();
+  });
 }
 
 // Ticket places: office green, machine red.
@@ -220,7 +274,7 @@ function drawPlace(this: CanvasInternals): void {
   ctx.save();
   ctx.globalAlpha = 1;
   if (o.look.kind === 'ring') drawSplit(ctx, x, y, rad, o, o.look.colors);
-  else if (o.look.kind === 'metro') drawMetro(ctx, x, y, rad, o.selected);
+  else if (o.look.kind === 'metro') drawMetro(ctx, x, y, rad, o.look.colors, o.selected);
   else drawIcon(ctx, x, y, rad, o.look.kind, o.selected);
   ctx.restore();
 }

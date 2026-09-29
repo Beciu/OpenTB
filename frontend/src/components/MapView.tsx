@@ -1,13 +1,14 @@
-import { memo, useCallback, useEffect, useRef } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import L from 'leaflet';
-import 'leaflet.markercluster';
 import { MapContainer, TileLayer, useMap, useMapEvents } from 'react-leaflet';
 import type { Stop, TicketOffice } from '../types';
-import { BUCHAREST_CENTER, BUCHAREST_MAX_BOUNDS, MAP_TILE, type SurfaceMode } from './mapConfig';
+import { BUCHAREST_CENTER, BUCHAREST_MAX_BOUNDS, MAP_TILE, type StopMode } from './mapConfig';
 import { isMapPlace, officeLook, placeMarker, placeOptions, stopLook, type PlaceLook } from './stopMarkers';
+import { ClusterCanvasLayer } from './clusterCanvas';
+import { useSettings } from '../store';
 import { ModeBadges } from './ModeBadges';
 import { MapAutoInvalidate } from './MapAutoInvalidate';
-import { DataSourceAttribution, type TransitSource } from './DataSourceAttribution';
+import { DataSourceAttribution, WeatherAttribution, type TransitSource } from './DataSourceAttribution';
 import type { RouteShapeResponse } from '../types';
 import { ApproachingVehiclesLayer, type ApproachingVehicle } from './ApproachingVehiclesLayer';
 import { StopApproachPolylines, approachSlices } from './StopApproachPolylines';
@@ -39,11 +40,13 @@ type Props = {
   followKey?: number;
   // The mode picked from the selected stop's badges (ModeBadges), and
   // the handler for a badge tap.
-  selectedMode?: SurfaceMode | null;
-  onPickMode?: (stop: Stop, mode: SurfaceMode) => void;
+  selectedMode?: StopMode | null;
+  onPickMode?: (stop: Stop, mode: StopMode) => void;
   // Upstreams that contributed to this view; rendered next to OSM's
   // attribution. Omit when there's no transit overlay.
   dataSources?: TransitSource[];
+  // Credit Open-Meteo for the weather strip floating over this map.
+  weatherCredit?: boolean;
   // Approaching-vehicle overlay. Clicking a marker calls onSelect.
   approachingVehicles?: ApproachingVehicle[];
   onApproachingVehicleSelect?: (v: ApproachingVehicle) => void;
@@ -55,9 +58,17 @@ type Props = {
   shapesVersion?: number;
 };
 
-// Clustering is active below this zoom. While something is selected,
-// every other place is hidden at these zooms instead of being bubbled.
+// Clustering is active below this zoom. While it is, the stops are
+// only counted in the green bubbles (ClusterCanvasLayer), never drawn
+// one by one, not even a stop left on its own; ticket offices left on
+// their own still show. While something is selected, every other place
+// is hidden at these zooms instead of being bubbled.
 export const CLUSTER_OFF_ZOOM = 16;
+
+const CLUSTER_PANE = 'opentbClusters';
+
+// How far past the view (in view sizes) places are drawn one by one.
+const IN_VIEW_PAD = 0.5;
 
 // A stop or a ticket office on the catalog map, keyed `s:<stop_id>` /
 // `o:<office id>` so the two id spaces can't collide.
@@ -67,16 +78,27 @@ function PlaceCluster({
   stops, selectedId, onSelect, ticketOffices, selectedOfficeId, onSelectOffice,
 }: Pick<Props, 'stops' | 'selectedId' | 'onSelect' | 'ticketOffices' | 'selectedOfficeId' | 'onSelectOffice'>) {
   const map = useMap();
-  const clusterRef = useRef<L.MarkerClusterGroup | null>(null);
+  const animate = useSettings((s) => s.clusterAnimation);
+  // Places drawn one by one, on one canvas.
+  const groupRef = useRef<L.LayerGroup | null>(null);
+  const clustersRef = useRef<ClusterCanvasLayer | null>(null);
   const rendererRef = useRef<L.Renderer | null>(null);
   // Every marker we've ever built lives in the pool, keyed by place key,
   // so a filter toggle doesn't pay the construction cost twice.
   const markerPool = useRef(new Map<string, L.CircleMarker>());
   const lookByKey = useRef(new Map<string, PlaceLook>());
-  // Subset currently in the cluster — diffs are O(delta), not O(total).
-  const inClusterIds = useRef(new Set<string>());
-  // Stand-in for the selected place while the cluster is hidden.
+  // Keys currently in the group — diffs are O(delta), not O(total).
+  const inGroup = useRef(new Set<string>());
+  // Stand-in for the selected place while the others are hidden.
   const soloRef = useRef<L.CircleMarker | null>(null);
+  // Drawing places one by one (CLUSTER_OFF_ZOOM and closer). Turns off
+  // as a zoom-out past it starts, so no stop is left under the bubbles,
+  // and on once a zoom-in to it has ended, when the bubbles are gone.
+  const [near, setNear] = useState(() => Math.round(map.getZoom()) >= CLUSTER_OFF_ZOOM);
+  // Ticket offices the bubbles leave on their own, drawn as themselves.
+  const [singles, setSingles] = useState<Set<string>>(() => new Set());
+  // The view plus IN_VIEW_PAD each side, re-read after every pan/zoom.
+  const [area, setArea] = useState<L.LatLngBounds | null>(null);
 
   const selectedKey =
     selectedId != null ? `s:${selectedId}` :
@@ -84,145 +106,157 @@ function PlaceCluster({
     null;
 
   useEffect(() => {
-    const renderer = L.canvas({ padding: 2 });
-    const cluster = L.markerClusterGroup({
-      showCoverageOnHover: false,
-      spiderfyOnMaxZoom: false,
-      disableClusteringAtZoom: CLUSTER_OFF_ZOOM,
-      maxClusterRadius: 50,
-      iconCreateFunction: (c) => {
-        const n = c.getChildCount();
-        return L.divIcon({
-          html: `<div class="opentb-cluster">${n > 99 ? '99+' : n}</div>`,
-          className: 'opentb-cluster-wrapper',
-          iconSize: [36, 36],
-        });
+    // Covers the view plus half a screen each side: enough for a pan to
+    // show drawn stops, without a canvas many screens large to repaint.
+    const renderer = L.canvas({ padding: 0.5 });
+    const group = L.layerGroup().addTo(map);
+    const clusters = new ClusterCanvasLayer({
+      maxZoom: CLUSTER_OFF_ZOOM - 1,
+      animate: useSettings.getState().clusterAnimation,
+      pane: CLUSTER_PANE,
+      onSingles: (keys) => {
+        const offices = new Set(keys.filter((k) => k.startsWith('o:')));
+        setSingles((prev) => (prev.size === offices.size && [...offices].every((k) => prev.has(k)) ? prev : offices));
       },
     });
-    cluster.addTo(map);
-    clusterRef.current = cluster;
+    const pane = map.getPane(CLUSTER_PANE) ?? map.createPane(CLUSTER_PANE);
+    // Above the stops' and approach paths' canvas (400), below the mode
+    // badges (590) and vehicles (600).
+    pane.style.zIndex = '450';
+    clusters.addTo(map);
+    groupRef.current = group;
+    clustersRef.current = clusters;
     rendererRef.current = renderer;
+
+    const readArea = () => setArea(map.getBounds().pad(IN_VIEW_PAD));
+    const onZoomAnim = (e: L.ZoomAnimEvent) => { if (Math.round(e.zoom) < CLUSTER_OFF_ZOOM) setNear(false); };
+    const onZoomEnd = () => setNear(Math.round(map.getZoom()) >= CLUSTER_OFF_ZOOM);
+    readArea();
+    map.on('moveend', readArea);
+    map.on('zoomanim', onZoomAnim);
+    map.on('zoomend', onZoomEnd);
     return () => {
-      map.removeLayer(cluster);
+      map.off('moveend', readArea);
+      map.off('zoomanim', onZoomAnim);
+      map.off('zoomend', onZoomEnd);
+      map.removeLayer(group);
+      map.removeLayer(clusters);
       if (soloRef.current) map.removeLayer(soloRef.current);
       soloRef.current = null;
-      clusterRef.current = null;
+      groupRef.current = null;
+      clustersRef.current = null;
       rendererRef.current = null;
       markerPool.current.clear();
       lookByKey.current.clear();
-      inClusterIds.current.clear();
+      inGroup.current.clear();
     };
   }, [map]);
 
-  // Sync cluster contents to the current stops + ticket offices. Diff-
-  // based so we can batch via cluster.addLayers / removeLayers, which is
-  // far faster than per-marker addLayer for large changes.
-  useEffect(() => {
-    const cluster = clusterRef.current;
-    const renderer = rendererRef.current;
-    if (!cluster || !renderer) return;
+  useEffect(() => { clustersRef.current?.setAnimate(animate); }, [animate]);
 
-    const places: Place[] = [];
+  // Every place on the map, stops then ticket offices.
+  const places = useMemo(() => {
+    const out: Place[] = [];
     for (const s of stops) {
       // Skip GTFS sub-entries (entrance, node, boarding-area) — only
       // top-level stops/stations are clickable on the catalog map.
       if (!isMapPlace(s)) continue;
-      places.push({ key: `s:${s.stop_id}`, lat: s.stop_lat, lon: s.stop_lon, look: stopLook(s), onClick: () => onSelect(s) });
+      out.push({ key: `s:${s.stop_id}`, lat: s.stop_lat, lon: s.stop_lon, look: stopLook(s), onClick: () => onSelect(s) });
     }
     for (const o of ticketOffices ?? []) {
       if (!Number.isFinite(o.lat) || !Number.isFinite(o.lon)) continue;
-      places.push({ key: `o:${o.id}`, lat: o.lat, lon: o.lon, look: officeLook(o), onClick: () => onSelectOffice?.(o) });
+      out.push({ key: `o:${o.id}`, lat: o.lat, lon: o.lon, look: officeLook(o), onClick: () => onSelectOffice?.(o) });
     }
+    return out;
+  }, [stops, onSelect, ticketOffices, onSelectOffice]);
 
-    const wantedIds = new Set<string>();
-    const toAdd: L.CircleMarker[] = [];
+  // The bubbles are worked out from every place.
+  useEffect(() => {
+    clustersRef.current?.setPlaces(places.map(({ key, lat, lon }) => ({ key, lat, lon })));
+  }, [places]);
+
+  // Places drawn one by one: those in the area when near, the ticket
+  // offices the bubbles leave alone otherwise. Diffed against the group.
+  useEffect(() => {
+    const group = groupRef.current;
+    const renderer = rendererRef.current;
+    if (!group || !renderer) return;
+    const wanted = new Map<string, Place>();
     for (const p of places) {
-      wantedIds.add(p.key);
-      if (inClusterIds.current.has(p.key)) continue;
-      let marker = markerPool.current.get(p.key);
+      const show = near
+        ? p.key === selectedKey || !area || area.contains([p.lat, p.lon])
+        : singles.has(p.key);
+      if (show) wanted.set(p.key, p);
+    }
+    for (const key of inGroup.current) {
+      if (wanted.has(key)) continue;
+      const m = markerPool.current.get(key);
+      if (m) group.removeLayer(m);
+      inGroup.current.delete(key);
+    }
+    for (const [key, p] of wanted) {
+      if (inGroup.current.has(key)) continue;
+      let marker = markerPool.current.get(key);
       if (!marker) {
-        marker = placeMarker([p.lat, p.lon], p.look, false, {
-          // Force the renderer per marker — passing it on MapContainer
-          // alone isn't enough because the cluster group's internal layer
-          // management can bypass the map's default renderer in some
-          // versions.
+        marker = placeMarker([p.lat, p.lon], p.look, key === selectedKey, {
           renderer,
           // Keep the click on the marker so it doesn't also reach the
           // map, where a click on empty space means "deselect".
           bubblingMouseEvents: false,
         });
         marker.on('click', p.onClick);
-        markerPool.current.set(p.key, marker);
-        lookByKey.current.set(p.key, p.look);
+        markerPool.current.set(key, marker);
+        lookByKey.current.set(key, p.look);
       }
-      toAdd.push(marker);
+      group.addLayer(marker);
+      inGroup.current.add(key);
     }
-
-    const toRemove: L.CircleMarker[] = [];
-    for (const id of inClusterIds.current) {
-      if (wantedIds.has(id)) continue;
-      const m = markerPool.current.get(id);
-      if (m) toRemove.push(m);
-    }
-
-    if (toRemove.length > 0) cluster.removeLayers(toRemove);
-    if (toAdd.length > 0) cluster.addLayers(toAdd);
-    inClusterIds.current = wantedIds;
-  }, [stops, onSelect, ticketOffices, onSelectOffice]);
+  }, [places, near, area, singles, selectedKey]);
 
   // Highlight the selected marker via setStyle. We walk the pool (not
-  // just markers currently in the cluster) so a marker filtered-out then
-  // re-added still has the right style. setStyle on a marker not in any
-  // layer is a no-op-safe.
+  // just markers currently drawn) so a marker filtered-out then re-added
+  // still has the right style.
   useEffect(() => {
     for (const [key, m] of markerPool.current) {
       const isSel = key === selectedKey;
       const look = lookByKey.current.get(key);
       if (look) m.setStyle(placeOptions(look, isSel));
-      if (isSel && inClusterIds.current.has(key)) m.bringToFront();
+      if (isSel && map.hasLayer(m)) m.bringToFront();
     }
-  }, [selectedKey]);
+  }, [selectedKey, map]);
 
   // With a place selected, zoom levels that would cluster show only
-  // that place: the cluster layer comes off the map and a stand-in
-  // marker marks the selection. Zooming back in to CLUSTER_OFF_ZOOM
-  // restores every place. Driven by `zoomanim` (fires with the target
-  // zoom as the animation starts) so bubbles never flash on the way out.
+  // that place: the bubbles and the lone offices come off the map and a
+  // stand-in marker marks the selection. Zooming back in to
+  // CLUSTER_OFF_ZOOM restores every place.
   useEffect(() => {
-    const cluster = clusterRef.current;
-    if (!cluster) return;
-    const apply = (zoom: number) => {
-      const selMarker = selectedKey ? markerPool.current.get(selectedKey) : undefined;
-      // Rounded like the cluster layer rounds it (15.5 clusters as 16).
-      const hideOthers = selMarker != null && Math.round(zoom) < CLUSTER_OFF_ZOOM;
-      if (hideOthers) {
-        if (map.hasLayer(cluster)) map.removeLayer(cluster);
-        if (!soloRef.current) {
-          const look = lookByKey.current.get(selectedKey!);
-          if (look) {
-            soloRef.current = placeMarker(selMarker.getLatLng(), look, true, {
-              renderer: rendererRef.current ?? undefined,
-              bubblingMouseEvents: false,
-            }).addTo(map);
-          }
+    const group = groupRef.current;
+    const clusters = clustersRef.current;
+    if (!group || !clusters) return;
+    const selMarker = selectedKey ? markerPool.current.get(selectedKey) : undefined;
+    const hideOthers = selMarker != null && !near;
+    if (hideOthers) {
+      if (map.hasLayer(group)) map.removeLayer(group);
+      if (map.hasLayer(clusters)) map.removeLayer(clusters);
+      if (!soloRef.current) {
+        const look = lookByKey.current.get(selectedKey!);
+        if (look) {
+          soloRef.current = placeMarker(selMarker.getLatLng(), look, true, {
+            renderer: rendererRef.current ?? undefined,
+            bubblingMouseEvents: false,
+          }).addTo(map);
         }
-      } else {
-        if (soloRef.current) { map.removeLayer(soloRef.current); soloRef.current = null; }
-        if (!map.hasLayer(cluster)) map.addLayer(cluster);
       }
-    };
-    const onZoomAnim = (e: L.ZoomAnimEvent) => apply(e.zoom);
-    const onZoomEnd = () => apply(map.getZoom());
-    apply(map.getZoom());
-    map.on('zoomanim', onZoomAnim);
-    map.on('zoomend', onZoomEnd);
-    return () => {
-      map.off('zoomanim', onZoomAnim);
-      map.off('zoomend', onZoomEnd);
-      // The next run (new selection) rebuilds the stand-in if needed.
+    } else {
       if (soloRef.current) { map.removeLayer(soloRef.current); soloRef.current = null; }
-    };
-  }, [map, selectedKey]);
+      if (!map.hasLayer(group)) map.addLayer(group);
+      if (!map.hasLayer(clusters)) map.addLayer(clusters);
+    }
+  }, [map, selectedKey, near]);
+
+  useEffect(() => () => {
+    if (soloRef.current) { map.removeLayer(soloRef.current); soloRef.current = null; }
+  }, [map]);
 
   return null;
 }
@@ -371,6 +405,10 @@ function UserMarker({ pos }: { pos: { lat: number; lon: number } | null | undefi
 // on it would re-fire the flyTo on every GPS reading, locking the map
 // to the user's location and dragging it back whenever they panned
 // away. The ref keeps pos current without making it a trigger.
+//
+// Every bump follows a GPS fix, so no position at that moment means the
+// fix fell outside the service area (MapPage drops those): the map then
+// shows the whole city, centred, one step in from the furthest zoom out.
 function FlyToUser({ pos, version }: { pos: { lat: number; lon: number } | null | undefined; version: number }) {
   const map = useMap();
   const posRef = useRef(pos);
@@ -380,7 +418,10 @@ function FlyToUser({ pos, version }: { pos: { lat: number; lon: number } | null 
     if (version === lastVersion.current) return;
     lastVersion.current = version;
     const p = posRef.current;
-    if (!p) return;
+    if (!p) {
+      map.flyTo(BUCHAREST_CENTER, map.getMinZoom() + 1, { duration: 0.8 });
+      return;
+    }
     map.flyTo([p.lat, p.lon], 16, { duration: 0.8 });
   }, [version, map]);
   return null;
@@ -410,7 +451,7 @@ function FocusOn({ target }: { target: FocusTarget | null | undefined }) {
 // Memoized: the parent (MapPage) re-renders on every arrivals fetch,
 // loading state flip, geolocation tick, etc. — most of which don't
 // affect the map. Without memo each of those re-renders walks the
-// full Leaflet subtree (StopCluster, UserMarker, FlyToUser,
+// full Leaflet subtree (PlaceCluster, UserMarker, FlyToUser,
 // DataSourceAttribution). Default shallow-equal is sufficient here
 // because callers stabilise references upstream (dataSources is a
 // module-level constant, onSelect is React's stable setState, etc.).
@@ -429,6 +470,7 @@ export const MapView = memo(function MapView({
   selectedMode = null,
   onPickMode,
   dataSources,
+  weatherCredit = false,
   approachingVehicles,
   onApproachingVehicleSelect,
   selectedApproachingVehicleKey,
@@ -450,9 +492,8 @@ export const MapView = memo(function MapView({
       zoomSnap={0.5}
       className="absolute inset-0 z-0"
       zoomControl={false}
-      // Renderer is set per-layer in StopCluster (padding: 4) so the
-      // cluster's internal layer management can't bypass it. Cluster
-      // bubbles + user marker are divIcons → unaffected.
+      // Places get their canvas renderer per marker in PlaceCluster; the
+      // bubbles have their own canvas and the user marker is a divIcon.
     >
       <TileLayer {...MAP_TILE} />
       <MapAutoInvalidate />
@@ -498,6 +539,7 @@ export const MapView = memo(function MapView({
       {dataSources && dataSources.length > 0 && (
         <DataSourceAttribution sources={dataSources} />
       )}
+      {weatherCredit && <WeatherAttribution />}
     </MapContainer>
   );
 });

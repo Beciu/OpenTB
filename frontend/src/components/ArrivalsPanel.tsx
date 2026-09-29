@@ -10,8 +10,9 @@ import { useSettings } from '../store';
 import { VehicleGlyph } from './VehicleGlyph';
 import { spriteSlot } from './vehicleImages';
 import { RefreshProgressBar } from './RefreshProgressBar';
-import { MODE_COLOR, lineModeColor, type SurfaceMode } from './mapConfig';
+import { METRO_LINE_COLOR, MODE_COLOR, isMetroLine, lineModeColor, type StopMode, type SurfaceMode } from './mapConfig';
 import { modeIconSvg } from './modeIcons';
+import { metrorexLogoSvg } from './stopMarkers';
 import { FavouriteToggle } from './FavouriteStops';
 import { PinIcon } from './StopSearch';
 import { AcBadge } from './AcBadge';
@@ -38,6 +39,11 @@ const NONE_OF_MODE: Record<SurfaceMode, string> = {
   trolleybus: 'No trolleybuses approaching right now.',
   bus: 'No buses approaching right now.',
 };
+// A metro line picked from a station's badges.
+const onlyMode = (mode: StopMode, t: Translate) =>
+  (isMetroLine(mode) ? t('{line} only', { line: mode }) : t(ONLY_MODE[mode]));
+const noneOfMode = (mode: StopMode, t: Translate) =>
+  (isMetroLine(mode) ? t('No {line} trains approaching right now.', { line: mode }) : t(NONE_OF_MODE[mode]));
 
 // Operators other than STB get named on their lines.
 const OPERATOR_NAMES: Record<string, string> = {
@@ -62,6 +68,7 @@ type Props = {
   // Modes serving the stop, for the split ring beside its name.
   stopClasses?: string[];
   regionalBus?: boolean;
+  metroLines?: string[];
   loading: boolean;
   error: string | null;
   data: StopArrivalsResponse | null;
@@ -74,7 +81,7 @@ type Props = {
   refreshMs: number;
   // Set when a mode was picked from the stop's badges on the map; `data`
   // is already narrowed to it. The chip's × shows every mode again.
-  mode?: SurfaceMode | null;
+  mode?: StopMode | null;
   // The mode's colour at this stop (purple for regional buses).
   modeColor?: string;
   onClearMode?: () => void;
@@ -148,7 +155,7 @@ function useRecentAlerts(): Map<string, Alert[]> {
 }
 
 export function ArrivalsPanel({
-  stopId, stopClasses, regionalBus, loading, error, data, onClose, dataUpdatedAt, refreshMs, mode, modeColor, onClearMode,
+  stopId, stopClasses, regionalBus, metroLines, loading, error, data, onClose, dataUpdatedAt, refreshMs, mode, modeColor, onClearMode,
 }: Props) {
   const t = useT();
   const lines = useStableLines(data);
@@ -181,7 +188,7 @@ export function ArrivalsPanel({
       >
         <div className="min-w-0">
           <div className="flex items-center gap-2 min-w-0">
-            {stopClasses && stopClasses.length > 0 && <PinIcon classes={stopClasses} regionalBus={regionalBus} />}
+            {stopClasses && stopClasses.length > 0 && <PinIcon classes={stopClasses} regionalBus={regionalBus} metroLines={metroLines} />}
             <h2 className="text-[20px] desktop:text-[18px] font-bold tracking-tight truncate text-[color:var(--color-text-1)]">
               {data?.stop.stop_name || (loading ? t('Loading…') : t('Pick a stop'))}
             </h2>
@@ -194,9 +201,9 @@ export function ArrivalsPanel({
           {mode && (
             <span
               className="mt-2 inline-flex items-center gap-1 rounded-full pl-2.5 pr-1 py-0.5 text-[12px] font-semibold text-white"
-              style={{ background: modeColor ?? MODE_COLOR[mode] }}
+              style={{ background: modeColor ?? (isMetroLine(mode) ? METRO_LINE_COLOR[mode] : MODE_COLOR[mode]), color: inkOn(modeColor ?? '#000') }}
             >
-              {t(ONLY_MODE[mode])}
+              {onlyMode(mode, t)}
               {onClearMode && (
                 <button
                   type="button"
@@ -245,7 +252,7 @@ export function ArrivalsPanel({
         {!error && loading && data === null && <Skeleton />}
         {!error && data && lines.length === 0 && (
           <div className="card p-4 text-[13px] text-[color:var(--color-text-2)]">
-            {t(mode ? NONE_OF_MODE[mode] : 'No active service at this stop right now.')}
+            {mode ? noneOfMode(mode, t) : t('No active service at this stop right now.')}
           </div>
         )}
         {!error && data &&
@@ -361,15 +368,16 @@ function LinePill({ name, cls, color }: { name: string; cls: string; color: stri
   );
 }
 
-// A metro "M" in a ring, in the pill's ink: the full-colour Metrorex logo
-// gets lost on the M3 red and M1 yellow.
+// The Metrorex logo, on a white chip: straight on the pill, its red V
+// vanishes into the M3 red and its colours fight the M1 yellow.
+const METROREX_LOGO = metrorexLogoSvg(30);
 function MetroIcon() {
   return (
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-      strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden className="shrink-0 -ml-0.5">
-      <circle cx="12" cy="12" r="9.5" />
-      <path d="M7.5 16.5v-9l4.5 6 4.5-6v9" />
-    </svg>
+    <span
+      aria-hidden
+      className="shrink-0 -ml-1 h-[22px] px-1 rounded-[7px] bg-white flex items-center"
+      dangerouslySetInnerHTML={{ __html: METROREX_LOGO }}
+    />
   );
 }
 

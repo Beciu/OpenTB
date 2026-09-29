@@ -201,7 +201,10 @@ export default defineConfig(({ mode }) => {
               handler: 'CacheFirst',
               options: {
                 cacheName: 'osm-tiles',
-                expiration: { maxEntries: 500, maxAgeSeconds: 60 * 60 * 24 * 7 },
+                // Roomy enough for a good part of the city at street
+                // zoom (~25 KB a tile, so ~125 MB when full). OSM's tile
+                // policy asks for tiles to be kept at least 7 days.
+                expiration: { maxEntries: 5000, maxAgeSeconds: 60 * 60 * 24 * 30 },
                 cacheableResponse: { statuses: [0, 200] },
               },
             },

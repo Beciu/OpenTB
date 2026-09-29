@@ -55,8 +55,8 @@ export function ApproachingVehiclesLayer({
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [getShape, shapesVersion],
   );
-  // 1000 lifts every vehicle above the stop-cluster bubbles in the
-  // shared markerPane.
+  // 1000 lifts every vehicle above any other marker in the shared
+  // markerPane.
   useVehicleMarkers(vehicles, approachingVehicleKey, selectedKey, onSelect, 1000, shapeOf);
   return null;
 }

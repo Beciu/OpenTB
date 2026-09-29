@@ -6,7 +6,7 @@
 //
 // Per-marker DOM (L.divIcon, not L.canvas) so each marker only
 // captures clicks on its own bounding box — clicks on empty space
-// pass through to layers below (e.g. the stop cluster).
+// pass through to layers below (e.g. the stops' canvas).
 
 import { classImage, markerSize, modelImage } from './vehicleImages';
 import type { VehicleClass } from '../types';

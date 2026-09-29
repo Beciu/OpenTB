@@ -27,6 +27,15 @@ type SettingsState = {
   // Which of the four logo colour schemes the app wears (see lib/brand).
   logoStyle: LogoStyle;
   setLogoStyle: (s: LogoStyle) => void;
+  // How many hours of weather the map's weather strip shows, starting
+  // with the current one. The strip shows fewer when the top bar has no
+  // room for them all (lib/weatherFit).
+  weatherHours: number;
+  setWeatherHours: (n: number) => void;
+  // The green stop bubbles fly apart and together as the map zooms
+  // (ClusterCanvasLayer); off, they just swap at each zoom step.
+  clusterAnimation: boolean;
+  setClusterAnimation: (b: boolean) => void;
   // Live vehicles glide to each new position instead of jumping.
   vehicleGlide: boolean;
   setVehicleGlide: (b: boolean) => void;
@@ -39,6 +48,8 @@ type SettingsState = {
   language: Language;
   setLanguage: (l: Language) => void;
 };
+
+export const MAX_WEATHER_HOURS = 12;
 
 export type Language = 'en' | 'ro';
 export type Theme = 'dark' | 'light' | 'amoled';
@@ -75,6 +86,10 @@ export const useSettings = create<SettingsState>()(
       setDebugMode: (b) => set({ debugMode: !!b }),
       logoStyle: DEFAULT_LOGO_STYLE,
       setLogoStyle: (s) => set({ logoStyle: s }),
+      weatherHours: 3,
+      setWeatherHours: (n) => set({ weatherHours: Math.max(1, Math.min(MAX_WEATHER_HOURS, Math.round(n))) }),
+      clusterAnimation: true,
+      setClusterAnimation: (b) => set({ clusterAnimation: !!b }),
       vehicleGlide: true,
       setVehicleGlide: (b) => set({ vehicleGlide: !!b }),
       theme: 'dark',

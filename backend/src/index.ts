@@ -24,6 +24,7 @@ import { routesRouter } from './routes/routes.js';
 import { acReportsRouter } from './routes/acReports.js';
 import { alertsRouter } from './routes/alerts.js';
 import { ticketOfficesRouter } from './routes/ticketOffices.js';
+import { weatherRouter } from './routes/weather.js';
 
 // Boot stage gates the API. Until we're `ready`, /api/* returns 503 and
 // /health reports the current stage so external probes can distinguish
@@ -101,6 +102,7 @@ app.route('/api/v1', routesRouter);
 app.route('/api/v1', acReportsRouter);
 app.route('/api/v1', alertsRouter);
 app.route('/api/v1', ticketOfficesRouter);
+app.route('/api/v1', weatherRouter);
 
 // Per-upstream health snapshot. Useful for ops + the frontend debug
 // overlay. Lightweight: in-memory state, no upstream calls.

@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { useLang, useT, type Translate } from '../lib/i18n';
 import { SYMBOLS } from '../lib/materialSymbols';
+import { phoneOs } from '../lib/device';
 
 // Ways to buy a ticket, as STB lists them on stb.ro/modplata (checked
 // 2026-09-25): its sales points, the Bilet TB app, SMS to 7458, the 24pay
@@ -31,15 +32,6 @@ const PAY24_STORES: Store[] = [
 ];
 const STB_ONLINE_URL = 'https://online.stbsa.ro/';
 const STB_PAYMENTS_URL = 'https://www.stb.ro/modplata';
-
-function phoneOs(): 'android' | 'ios' | null {
-  if (typeof navigator === 'undefined') return null;
-  const ua = navigator.userAgent;
-  if (/Android/i.test(ua)) return 'android';
-  // iPadOS reports itself as a Mac with a touch screen.
-  if (/iPhone|iPad|iPod/i.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1)) return 'ios';
-  return null;
-}
 
 const TITLES: Record<Exclude<View, 'menu'>, string> = {
   sms: 'Buy by SMS',

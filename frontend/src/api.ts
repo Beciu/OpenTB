@@ -13,7 +13,9 @@ import type {
   TicketOffice,
   TicketOfficesResponse,
   VehicleClass,
+  WeatherResponse,
 } from './types';
+import { MAX_WEATHER_HOURS } from './store';
 
 class HttpError extends Error {
   status: number;
@@ -144,6 +146,12 @@ export function fetchAlerts(signal?: AbortSignal): Promise<AlertsResponse> {
 export async function fetchTicketOffices(signal?: AbortSignal): Promise<TicketOffice[]> {
   const res = await getJSON<TicketOfficesResponse>('/api/v1/ticket-offices', { signal });
   return res.ticket_offices ?? [];
+}
+
+/* ---------- Weather ---------- */
+
+export function fetchWeather(signal?: AbortSignal): Promise<WeatherResponse> {
+  return getJSON<WeatherResponse>(`/api/v1/weather?hours=${MAX_WEATHER_HOURS}`, { signal });
 }
 
 /* ---------- AC reports ---------- */

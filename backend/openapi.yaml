@@ -52,6 +52,8 @@ tags:
     description: Route catalog, shapes, stops, live vehicles
   - name: alerts
     description: STB service notifications
+  - name: weather
+    description: Hourly weather for Bucharest (Open-Meteo)
   - name: ac-reports
     description: Community air-conditioning reports per vehicle
   - name: ops
@@ -385,6 +387,33 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/ErrorResponse' }
 
+  /api/v1/weather:
+    get:
+      tags: [weather]
+      summary: Hourly weather for Bucharest
+      description: |
+        The current hour in Bucharest and the ones after it, from
+        Open-Meteo (open-meteo.com, CC BY 4.0). The backend refreshes its
+        copy every 15 minutes and keeps serving the last one if a refresh
+        fails.
+      parameters:
+        - name: hours
+          in: query
+          required: false
+          description: How many hours to return, starting with the current one.
+          schema: { type: integer, minimum: 1, maximum: 24, default: 3 }
+      responses:
+        '200':
+          description: Hourly forecast.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/WeatherResponse' }
+        '503':
+          description: Open-Meteo unreachable and nothing cached yet.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+
   /api/v1/ac-reports:
     get:
       tags: [ac-reports]
@@ -574,6 +603,10 @@ components:
         classes:
           type: array
           items: { $ref: '#/components/schemas/VehicleClass' }
+        metro_lines:
+          type: array
+          description: Metro lines calling at the stop, sorted (both M5 branches are "M5"). Metro stops only.
+          items: { type: string, example: M1 }
 
     StopMin:
       type: object
@@ -881,6 +914,22 @@ components:
         ticket_offices:
           type: array
           items: { $ref: '#/components/schemas/TicketOffice' }
+
+    WeatherResponse:
+      type: object
+      properties:
+        location: { type: string, example: Bucharest }
+        source: { type: string, example: open-meteo }
+        updated_at: { type: string, format: date-time, description: When the backend last fetched the forecast. }
+        hours:
+          type: array
+          items:
+            type: object
+            properties:
+              time: { type: string, example: '2026-09-27T13:00', description: 'Local Bucharest time.' }
+              temp_c: { type: number, example: 21.4 }
+              weather_code: { type: integer, example: 3, description: 'WMO weather interpretation code.' }
+              is_day: { type: boolean }
 
     AcReportsResponse:
       type: object

@@ -55,6 +55,8 @@ export type Stop = {
   // True when every bus calling here is a regional line (the purple 4xx
   // lines); absent otherwise. The map draws those stops purple.
   regional_bus_only?: boolean;
+  // Metro lines calling here, sorted ("M1", "M3"); metro stops only.
+  metro_lines?: string[];
 };
 
 /* ---------- Routes ---------- */
@@ -254,4 +256,20 @@ export type TicketOffice = {
 
 export type TicketOfficesResponse = {
   ticket_offices: TicketOffice[];
+};
+
+export type WeatherHour = {
+  // Local Bucharest time, "YYYY-MM-DDTHH:00".
+  time: string;
+  temp_c: number;
+  // WMO weather interpretation code.
+  weather_code: number;
+  is_day: boolean;
+};
+
+export type WeatherResponse = {
+  location: string;
+  source: string;
+  updated_at: string;
+  hours: WeatherHour[];
 };

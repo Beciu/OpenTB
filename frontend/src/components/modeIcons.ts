@@ -4,7 +4,7 @@ import type { SurfaceMode } from './mapConfig';
 // tab bar icons: chunky filled shapes on a 24-unit grid. White on the
 // badge colour, with windows and lights cut out in that colour. The tram
 // is told apart by its pantograph and rail, the trolleybus by its two
-// poles.
+// poles, the metro train by its flat, full-width front and third rail.
 
 const W = '#FFFFFF';
 
@@ -20,8 +20,20 @@ function busFront(top: number, bg: string): string {
     <rect x="14.5" y="${top + h - 0.5}" width="3" height="3" rx="1" fill="${W}"/>`;
 }
 
-function body(mode: SurfaceMode, bg: string): string {
+export type IconMode = SurfaceMode | 'metro';
+
+function body(mode: IconMode, bg: string): string {
   switch (mode) {
+    case 'metro':
+      return `
+        <rect x="4.2" y="2.6" width="15.6" height="16.4" rx="3.4" fill="${W}"/>
+        <rect x="6.2" y="5" width="11.6" height="5.8" rx="1.2" fill="${bg}"/>
+        <rect x="10.9" y="5" width="2.2" height="5.8" fill="${W}"/>
+        <rect x="9.4" y="12.7" width="5.2" height="1.3" rx="0.65" fill="${bg}"/>
+        <circle cx="7.9" cy="15.6" r="1.15" fill="${bg}"/>
+        <circle cx="16.1" cy="15.6" r="1.15" fill="${bg}"/>
+        <path d="M7.4 19v1.8M16.6 19v1.8" stroke="${W}" stroke-width="2" stroke-linecap="round"/>
+        <path d="M3.5 22h17" stroke="${W}" stroke-width="1.4" stroke-linecap="round"/>`;
     case 'bus':
       return busFront(2.5, bg);
     case 'trolleybus':
@@ -40,6 +52,6 @@ function body(mode: SurfaceMode, bg: string): string {
   }
 }
 
-export function modeIconSvg(mode: SurfaceMode, bg: string, size: number): string {
+export function modeIconSvg(mode: IconMode, bg: string, size: number): string {
   return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" aria-hidden="true">${body(mode, bg)}</svg>`;
 }

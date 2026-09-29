@@ -1,4 +1,5 @@
-import { useSettings, type Language, type Theme } from '../store';
+import { MAX_WEATHER_HOURS, useSettings, type Language, type Theme } from '../store';
+import { useWeatherFit } from '../lib/weatherFit';
 import type { StopArrivalsSource } from '../types';
 import { PageHeader } from '../components/PageHeader';
 import { LOGO_STYLES, homeIconUrl, logoUrl, type LogoStyle } from '../lib/brand';
@@ -16,9 +17,12 @@ export function SettingsPage() {
     debugMode, setDebugMode,
     logoStyle, setLogoStyle,
     vehicleGlide, setVehicleGlide,
+    clusterAnimation, setClusterAnimation,
+    weatherHours, setWeatherHours,
     language, setLanguage,
     theme, setTheme,
   } = useSettings();
+  const weatherFit = useWeatherFit((s) => s.fit);
 
   return (
     <div className="opentb-scroll h-full overflow-y-auto pb-6">
@@ -135,6 +139,30 @@ export function SettingsPage() {
           >
             <Toggle value={vehicleGlide} onChange={setVehicleGlide} />
           </Row>
+          <Row
+            title={t('Animate stop groups')}
+            description={t('The green circles fly apart as you zoom in and together as you zoom out. Turn off for the smoothest zooming on slower phones.')}
+          >
+            <Toggle value={clusterAnimation} onChange={setClusterAnimation} />
+          </Row>
+          <Row
+            title={t('Weather hours')}
+            description={t('How many hours ahead the weather on the map shows, starting with the current one.')}
+            note={weatherFit != null && weatherFit < weatherHours
+              ? (weatherFit === 0
+                ? t('The screen space does not allow any hours here, so the weather is hidden.')
+                : t('The screen space does not allow more than {n} here, so the map shows {n}.', { n: weatherFit }))
+              : undefined}
+          >
+            <Slider
+              value={weatherHours}
+              min={1}
+              max={MAX_WEATHER_HOURS}
+              onChange={setWeatherHours}
+              label={t('Weather hours')}
+              format={(n) => t('{n} h', { n })}
+            />
+          </Row>
         </Group>
 
         <Group label={t('Debug')}>
@@ -158,6 +186,16 @@ export function SettingsPage() {
               className="text-[13px] text-[color:var(--color-primary)] hover:underline"
             >
               © OpenStreetMap
+            </a>
+          </Row>
+          <Row title={t('Weather data')}>
+            <a
+              href="https://open-meteo.com/"
+              target="_blank"
+              rel="noreferrer"
+              className="text-[13px] text-[color:var(--color-primary)] hover:underline"
+            >
+              Open-Meteo
             </a>
           </Row>
           <Row title={t('Lineage')}>
@@ -203,9 +241,12 @@ function Group({ label, children }: { label: string; children: React.ReactNode }
 }
 
 function Row({
-  title, description, children,
+  title, description, note, children,
 }: {
-  title: string; description?: string; children: React.ReactNode;
+  title: string; description?: string;
+  // A caveat about the current value, in gold under the description.
+  note?: string;
+  children: React.ReactNode;
 }) {
   return (
     <div className="flex items-center justify-between gap-4 px-4 py-3 desktop:py-2">
@@ -214,8 +255,37 @@ function Row({
         {description && (
           <p className="mt-0.5 text-[12px] desktop:text-[11px] text-[color:var(--color-text-3)]">{description}</p>
         )}
+        {note && (
+          <p role="status" className="mt-1 text-[12px] desktop:text-[11px] font-medium text-[color:var(--color-gold)]">{note}</p>
+        )}
       </div>
       <div className="shrink-0">{children}</div>
+    </div>
+  );
+}
+
+function Slider({
+  value, min, max, onChange, label, format,
+}: {
+  value: number; min: number; max: number; onChange: (n: number) => void;
+  label: string; format: (n: number) => string;
+}) {
+  return (
+    <div className="flex items-center gap-3">
+      <input
+        type="range"
+        min={min}
+        max={max}
+        step={1}
+        value={value}
+        onChange={(e) => onChange(Number(e.target.value))}
+        aria-label={label}
+        aria-valuetext={format(value)}
+        className="w-28 desktop:w-36 h-8 cursor-pointer accent-[color:var(--color-primary)]"
+      />
+      <span className="min-w-[36px] text-right text-[14px] font-bold tabular-nums text-[color:var(--color-text-1)]">
+        {format(value)}
+      </span>
     </div>
   );
 }

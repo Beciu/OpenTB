@@ -516,9 +516,21 @@ let stopClassesCache: Map<string, VehicleClass[]> | null = null;
 const REGIONAL_BUS_COLOR = '662483';
 let regionalBusOnlyCache: Set<string> | null = null;
 
+// Metro lines calling at each stop ("M1", "M3"; both M5 branches are
+// "M5"), sorted, so the map can draw a station in its lines' colours.
+// Built by the same query as the classes map; parents get their
+// platforms' lines.
+let metroLinesCache: Map<string, string[]> | null = null;
+
 export function invalidateStopClassesCache(): void {
   stopClassesCache = null;
   regionalBusOnlyCache = null;
+  metroLinesCache = null;
+}
+
+export async function getStopMetroLines(): Promise<Map<string, string[]>> {
+  if (!metroLinesCache) await getStopClassesMap();
+  return metroLinesCache ?? new Map();
 }
 
 export async function getRegionalBusOnlyStops(): Promise<Set<string>> {
@@ -530,9 +542,10 @@ export async function getStopClassesMap(): Promise<Map<string, VehicleClass[]>> 
   if (stopClassesCache) return stopClassesCache;
   // Single aggregated read: one row per stop with the distinct route_types
   // seen. Much cheaper than streaming every stop_time and grouping in JS.
-  const rows = await db.execute<{ stop_id: string; route_types: string[]; kinds: string[] }>(sql`
+  const rows = await db.execute<{ stop_id: string; route_types: string[]; kinds: string[]; names: string[] }>(sql`
     SELECT st.stop_id, array_agg(DISTINCT r.route_type) AS route_types,
-      array_agg(DISTINCT r.route_type || ':' || upper(coalesce(r.route_color, ''))) AS kinds
+      array_agg(DISTINCT r.route_type || ':' || upper(coalesce(r.route_color, ''))) AS kinds,
+      array_agg(DISTINCT r.route_type || ':' || coalesce(r.route_short_name, '')) AS names
     FROM ${stopTimesTable} st
     JOIN ${tripsTable} t ON t.trip_id = st.trip_id
     JOIN ${routesTable} r ON r.route_id = t.route_id
@@ -540,7 +553,16 @@ export async function getStopClassesMap(): Promise<Map<string, VehicleClass[]>> 
   `);
   const out = new Map<string, VehicleClass[]>();
   const regionalOnly = new Set<string>();
+  const metroLines = new Map<string, string[]>();
   for (const r of rows.rows) {
+    const metro = new Set<string>();
+    for (const n of r.names) {
+      const i = n.indexOf(':');
+      if (classifyRouteType(n.slice(0, i)) !== 'metro') continue;
+      const line = /^M\d+/i.exec(n.slice(i + 1).trim())?.[0].toUpperCase();
+      if (line) metro.add(line);
+    }
+    if (metro.size > 0) metroLines.set(r.stop_id, [...metro].sort());
     const classes = new Set<VehicleClass>();
     for (const rt of r.route_types) classes.add(classifyRouteType(rt));
     out.set(r.stop_id, [...classes]);
@@ -575,7 +597,13 @@ export async function getStopClassesMap(): Promise<Map<string, VehicleClass[]>> 
       AND (c.location_type = '' OR c.location_type = '0')
   `);
   const byParent = new Map<string, Set<VehicleClass>>();
+  const metroByParent = new Map<string, Set<string>>();
   for (const row of parents.rows) {
+    for (const line of metroLines.get(row.child_id) ?? []) {
+      let lines = metroByParent.get(row.stop_id);
+      if (!lines) { lines = new Set(); metroByParent.set(row.stop_id, lines); }
+      lines.add(line);
+    }
     const childClasses = out.get(row.child_id);
     if (!childClasses) continue;
     let bucket = byParent.get(row.stop_id);
@@ -585,6 +613,8 @@ export async function getStopClassesMap(): Promise<Map<string, VehicleClass[]>> 
   for (const [parentId, bucket] of byParent) {
     out.set(parentId, [...bucket]);
   }
+  for (const [parentId, lines] of metroByParent) metroLines.set(parentId, [...lines].sort());
+  metroLinesCache = metroLines;
   stopClassesCache = out;
   return out;
 }

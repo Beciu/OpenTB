@@ -6,7 +6,8 @@ import {
 import { useLang, useT, vehicleClassLabel, type Translate } from '../lib/i18n';
 import type { Stop } from '../types';
 import { BUCHAREST_CENTER, MODE_COLOR, PLACE_COLOR, REGIONAL_BUS_COLOR, SURFACE_MODES } from './mapConfig';
-import { metrorexLogoSvg } from './stopMarkers';
+import { metroSignSvg } from './stopMarkers';
+import { metroLineColors } from './mapConfig';
 
 // Search box for the map. Typing lists stations (every stop of one name
 // within walking distance); a station with several stops opens a list of
@@ -189,7 +190,11 @@ export function StopSearch({ stops, near, onPickStop, onPreviewStation, onOpenCh
 
   return (
     <div ref={boxRef} className="relative pointer-events-auto flex-1 min-w-0 md:flex-none md:w-[360px]">
-      <div className="
+      {/* A tap anywhere in the pill focuses the input: squeezed beside the
+          star and the weather on a phone, the input itself is a sliver,
+          and its placeholder is hidden rather than cut off. */}
+      <div onClick={() => inputRef.current?.focus()} className="
+        @container cursor-text
         flex items-center gap-2 min-h-[40px] px-3
         bg-[color:var(--color-canvas-2)]
         border border-[color:var(--color-line)]
@@ -222,6 +227,7 @@ export function StopSearch({ stops, near, onPickStop, onPreviewStation, onOpenCh
             flex-1 min-w-0 bg-transparent outline-none
             text-[14px] text-[color:var(--color-text-1)]
             placeholder:text-[color:var(--color-text-3)]
+            @max-[10rem]:placeholder:text-transparent
             [&::-webkit-search-cancel-button]:appearance-none
           "
         />
@@ -335,7 +341,7 @@ function StationRow({ match, where, t, classes }: {
   detail.push(st.stops.length > 1 ? t('{n} stops', { n: st.stops.length }) : streetOf(st.stops[0]));
   return (
     <>
-      <PinIcon classes={st.classes} regionalBus={st.regionalBus} />
+      <PinIcon classes={st.classes} regionalBus={st.regionalBus} metroLines={st.metroLines} />
       <div className="min-w-0 flex-1">
         <div className="text-[14px] text-[color:var(--color-text-1)] truncate">
           <Highlighted name={st.name} matched={match.matchedWords} />
@@ -364,7 +370,7 @@ function StopRow({ stop, station, recent, inList, t, classes }: {
     : [street, classes(stop.classes ?? [])];
   return (
     <>
-      {recent ? <ClockIcon /> : <PinIcon classes={stop.classes ?? []} regionalBus={stop.regional_bus_only} />}
+      {recent ? <ClockIcon /> : <PinIcon classes={stop.classes ?? []} regionalBus={stop.regional_bus_only} metroLines={stop.metro_lines} />}
       <div className="min-w-0 flex-1">
         <div className="text-[14px] text-[color:var(--color-text-1)] truncate">{title}</div>
         <div className="text-[12px] text-[color:var(--color-text-3)] truncate">{detail.filter(Boolean).join(' · ')}</div>
@@ -426,13 +432,15 @@ function ChevronIcon() {
   );
 }
 
-// Drawn like the places on the map: metro as the Metrorex logo, surface
-// stops ringed in the colours of the modes serving them (buses purple
-// where only regional lines call). Also used by the favourites list.
-const METRO_PIN = metrorexLogoSvg(22);
-export function PinIcon({ classes, regionalBus = false }: { classes: string[]; regionalBus?: boolean }) {
+// Drawn like the places on the map: metro as the station-entrance M in
+// its lines' colours, surface stops ringed in the colours of the modes
+// serving them (buses purple where only regional lines call). Also used
+// by the favourites list and the arrivals panel.
+export function PinIcon({ classes, regionalBus = false, metroLines }: { classes: string[]; regionalBus?: boolean; metroLines?: string[] }) {
+  const lines = (metroLines ?? []).join(',');
+  const metroPin = useMemo(() => metroSignSvg(16, metroLineColors(lines ? lines.split(',') : [])), [lines]);
   if (classes.includes('metro')) {
-    return <span aria-hidden className="shrink-0 -mx-[5px] flex" dangerouslySetInnerHTML={{ __html: METRO_PIN }} />;
+    return <span aria-hidden className="shrink-0 -mx-0.5 flex" dangerouslySetInnerHTML={{ __html: metroPin }} />;
   }
   const colors = SURFACE_MODES.filter((m) => classes.includes(m))
     .map((m) => (m === 'bus' && regionalBus ? REGIONAL_BUS_COLOR : MODE_COLOR[m]));

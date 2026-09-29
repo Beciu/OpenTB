@@ -64,6 +64,7 @@ under a minute.
 │  frontend   │  proxied  │   backend   │  ────►   │ info.stb.ro          │
 │ React + PWA │  ────►    │ Hono + Node │          │ maps.mo-bi.ro        │
 │ nginx       │           │             │          │ gtfs.tpbi.ro         │
+│             │           │             │          │ api.open-meteo.com   │
 └─────────────┘           └──────┬──────┘          └──────────────────────┘
    :8080                         │
                                  ▼
@@ -79,7 +80,9 @@ under a minute.
 - **`backend/`** — Hono on Node 20-alpine. Pulls live vehicles and
   schedules from info.stb, passenger-count enrichment from mo-bi.ro,
   static schedule and stop catalogue from gtfs.tpbi.ro, and service
-  alerts from info.stb's notifications endpoint. Persists GTFS, fleet
+  alerts from info.stb's notifications endpoint, and the map's hourly
+  weather from Open-Meteo (one shared call every 15 minutes, so browsers
+  never contact it). Persists GTFS, fleet
   data, AC reports and alerts to Postgres.
 - **`db/`** (postgres:18-alpine) — single Postgres instance shared by the
   backend. Schema is managed by Drizzle migrations applied automatically at
@@ -253,6 +256,9 @@ data sources. Specifically:
   License][odbl]. Tiles served from the OSM standard tile server.
 - **[metrouusor.com][metrouusor]** — the wider portal documenting
   Bucharest's transit network, referenced for vehicle classifications.
+- **[Open-Meteo][openmeteo]** — the hourly Bucharest forecast in the
+  weather strip on the map, under [CC BY 4.0][ccby]. Fetched by the
+  backend (`/api/v1/weather`), never by the browser.
 - **[Material Symbols][symbols] by Google** — the ticket icon marking ticket
   offices and machines on the map (`confirmation_number`), under the Apache
   License 2.0.
@@ -264,6 +270,8 @@ data sources. Specifically:
 [lista]: https://forum.metrouusor.com/ViewTopic?topicId=5344
 [osm]: https://www.openstreetmap.org
 [symbols]: https://fonts.google.com/icons
+[openmeteo]: https://open-meteo.com
+[ccby]: https://creativecommons.org/licenses/by/4.0/
 [odbl]: https://www.openstreetmap.org/copyright
 
 ## License
@@ -278,5 +286,5 @@ of your modifications available to the users of that service. This is what
 "Affero" means.
 
 The mapping data displayed in the app is © OpenStreetMap contributors,
-ODbL. The transit data (vehicles, stops, schedules, alerts) is the property
+ODbL. Weather forecasts are by Open-Meteo, CC BY 4.0. The transit data (vehicles, stops, schedules, alerts) is the property
 of STB, TPBI and the upstream operators — OpenTB only proxies it.

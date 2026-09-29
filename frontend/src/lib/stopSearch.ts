@@ -21,6 +21,8 @@ export type Station = {
   // The street most of its stops are on.
   street: string;
   classes: VehicleClass[];
+  // Metro lines calling at any of its stops, sorted.
+  metroLines: string[];
   stops: Stop[];
   bounds: [[number, number], [number, number]];
   tokens: string[];
@@ -160,6 +162,7 @@ export function buildStations(stops: Stop[]): Station[] {
         locality: mostCommon(members.map(localityOf)),
         street: mostCommon(shown.map(streetOf)),
         classes,
+        metroLines: [...new Set(members.flatMap((m) => m.metro_lines ?? []))].sort(),
         stops: shown,
         bounds: [[Math.min(...lats), Math.min(...lons)], [Math.max(...lats), Math.max(...lons)]],
         tokens,
