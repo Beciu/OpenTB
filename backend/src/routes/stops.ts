@@ -210,6 +210,25 @@ const MAX_HORIZON_S = 24 * 60 * 60;
 // "now" (and so whether live ETAs are meaningful).
 const NOW_SLACK_S = 60;
 
+// A line with nothing live and its next timetabled arrival further off
+// than this has no vehicle worth following yet (the night lines all
+// evening), so info.stb is not asked for its /vehicles. Each such call
+// costs a few hundred ms, one line after another: at Piata Unirii 1 in
+// the evening, 22 of its 33 lines were night lines, and the stop took
+// half a minute. The line's timetable is still listed.
+const NO_LIVE_SOON_S = 60 * 60;
+
+// Whether info.stb's own listing for a line at this stop rules out a
+// vehicle arriving soon: no live ETA, and a first timetabled one past
+// NO_LIVE_SOON_S. A listing with no times at all rules nothing out.
+function nothingLiveSoon(L: NonNullable<StopArrivalsRaw['lines']>[number]): boolean {
+  if (typeof L.arriving_time === 'number' && !L.is_timetable) return false;
+  const times = L.arriving_times ?? [];
+  if (times.some((t) => !t.is_timetable)) return false;
+  const next = Math.min(...times.map((t) => t.sec), L.arriving_time ?? Infinity);
+  return Number.isFinite(next) && next > NO_LIVE_SOON_S;
+}
+
 function parseHorizon(q: string | undefined): number {
   if (!q) return DEFAULT_HORIZON_S;
   const n = parseInt(q, 10);
@@ -468,7 +487,7 @@ stopsRouter.get('/stops/:stopId/arrivals', async (c) => {
       );
       try {
         upcoming = await computeUpcomingForLine(stopPos, childStopId, ctx, {
-          wantsLive: wantsInfoStb,
+          wantsLive: wantsInfoStb && !nothingLiveSoon(L),
           wantsSchedule: wantsGtfs,
           wantsPositions,
           datasetByThId,
@@ -643,6 +662,9 @@ stopsRouter.get('/stops/:stopId/arrivals', async (c) => {
     // platforms (each has its own (line, stop, dir) timetable). Skipped
     // entirely when caller asked for live-only.
     const istbScheduleEntries: UpcomingEntry[] = [];
+    // The timetable came back and puts nothing within NO_LIVE_SOON_S:
+    // then there is no vehicle to ask info.stb about.
+    let noneSoon = false;
     if (wantsGtfs) {
       const allTimes: number[] = [];
       // Empty grid on every platform = info.stb has no schedule to give
@@ -664,6 +686,8 @@ stopsRouter.get('/stops/:stopId/arrivals', async (c) => {
         }
       }
       allTimes.sort((a, b) => a - b);
+      const known = gridPresent || allTimes.length > 0;
+      noneSoon = known && !(allTimes.length > 0 && allTimes[0] - nowUnix <= NO_LIVE_SOON_S);
       for (const t of allTimes) {
         istbScheduleEntries.push({
           arriving_time: t - nowUnix,
@@ -676,7 +700,7 @@ stopsRouter.get('/stops/:stopId/arrivals', async (c) => {
     // Live overlay from info.stb /vehicles. Health-gated inside the
     // function; when info.stb is sick, returns [].
     let istbLiveEntries: UpcomingEntry[] = [];
-    if (wantsInfoStb) {
+    if (wantsInfoStb && !noneSoon) {
       try {
         istbLiveEntries = await computeUpcomingForLine(
           stopPos,

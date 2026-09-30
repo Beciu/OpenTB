@@ -250,11 +250,12 @@ paths:
       summary: Route polyline per direction
       description: |
         Per-direction polylines. Mode-A routes (info.stb-mapped) serve
-        info.stb's published polyline via a block-on-stale cache;
+        info.stb's published polyline from a cache that is served at
+        once even when stale (it is then refreshed behind the reply);
         mode-B routes serve the GTFS shape. `degraded: true` (only
-        appears on `source: "info_stb"`) signals the cache was stale
-        or cold and the upstream couldn't be refreshed — `tour`/`retour`
-        may be empty; render the map without a route line.
+        appears on `source: "info_stb"`) signals the cache was cold or
+        missing a direction and the upstream couldn't be refreshed —
+        `tour`/`retour` may be empty; render the map without a route line.
       parameters:
         - $ref: '#/components/parameters/RouteIdPath'
       responses:

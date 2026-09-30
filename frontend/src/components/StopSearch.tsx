@@ -55,13 +55,16 @@ type Props = {
   onPickStop: (stop: Stop) => void;
   onPreviewStation: (station: Station) => void;
   onOpenChange?: (open: boolean) => void;
+  // No room for the full bar: while closed it is a round button like the
+  // favourites star, opening to full width when tapped.
+  compact?: boolean;
 };
 
 type Row =
   | { kind: 'station'; match: StationMatch }
   | { kind: 'stop'; stop: Stop; station: Station | undefined; recent?: boolean };
 
-export function StopSearch({ stops, near, onPickStop, onPreviewStation, onOpenChange }: Props) {
+export function StopSearch({ stops, near, onPickStop, onPreviewStation, onOpenChange, compact = false }: Props) {
   const t = useT();
   const lang = useLang();
   const listId = useId();
@@ -102,6 +105,12 @@ export function StopSearch({ stops, near, onPickStop, onPreviewStation, onOpenCh
 
   useEffect(() => { setActive(0); }, [query, station]);
   useEffect(() => { onOpenChange?.(open); }, [open, onOpenChange]);
+
+  // The round button opens the bar; its input then takes the keyboard.
+  const focusOnOpen = useRef(false);
+  useEffect(() => {
+    if (open && focusOnOpen.current) { focusOnOpen.current = false; inputRef.current?.focus(); }
+  }, [open]);
 
   // Close when a tap or click lands outside the box.
   useEffect(() => {
@@ -187,6 +196,32 @@ export function StopSearch({ stops, near, onPickStop, onPreviewStation, onOpenCh
     return twice;
   }, [matches]);
   const classes = (list: string[]) => list.map((c) => vehicleClassLabel(lang, c)).join(', ');
+
+  if (compact && !open) {
+    return (
+      <div ref={boxRef} className="relative pointer-events-auto shrink-0">
+        <button
+          type="button"
+          onClick={() => { focusOnOpen.current = true; setOpen(true); }}
+          aria-label={t('Search stops')}
+          title={t('Search for a stop')}
+          className="
+            relative w-10 h-10 rounded-full
+            bg-[color:var(--color-canvas-2)]
+            border border-[color:var(--color-line)]
+            hover:bg-[color:var(--color-surface-2)]
+            shadow-[var(--shadow-pop)]
+            flex items-center justify-center
+            transition-colors
+          "
+        >
+          <SearchIcon />
+          {/* Something is typed in the closed bar. */}
+          {query && <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-[color:var(--color-primary)]" />}
+        </button>
+      </div>
+    );
+  }
 
   return (
     <div ref={boxRef} className="relative pointer-events-auto flex-1 min-w-0 md:flex-none md:w-[360px]">

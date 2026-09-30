@@ -3,7 +3,7 @@ import { useWeatherFit } from '../lib/weatherFit';
 import type { StopArrivalsSource } from '../types';
 import { PageHeader } from '../components/PageHeader';
 import { LOGO_STYLES, homeIconUrl, logoUrl, type LogoStyle } from '../lib/brand';
-import { LANGUAGE_OPTIONS, useT } from '../lib/i18n';
+import { LANGUAGE_OPTIONS, useLang, useT } from '../lib/i18n';
 
 type HorizonOpt = '1800' | '3600' | '7200' | '14400' | '28800';
 
@@ -23,6 +23,8 @@ export function SettingsPage() {
     theme, setTheme,
   } = useSettings();
   const weatherFit = useWeatherFit((s) => s.fit);
+  // The language showing now, whether picked or the device's.
+  const shownLang = useLang();
 
   return (
     <div className="opentb-scroll h-full overflow-y-auto pb-6">
@@ -98,7 +100,13 @@ export function SettingsPage() {
             title={t('Language')}
             description={t('Language of the interface.')}
           >
-            <LanguageToggle value={language} onChange={setLanguage} label={t('Language')} />
+            <LanguageToggle value={shownLang} onChange={setLanguage} label={t('Language')} />
+          </Row>
+          <Row
+            title={t('Use the device language')}
+            description={t('Romanian if your phone or browser is set to Romanian, English otherwise. Picking a language above turns this off.')}
+          >
+            <Toggle value={language === 'system'} onChange={(on) => setLanguage(on ? 'system' : shownLang)} />
           </Row>
           <Row
             title={t('App logo')}
@@ -147,20 +155,20 @@ export function SettingsPage() {
           </Row>
           <Row
             title={t('Weather hours')}
-            description={t('How many hours ahead the weather on the map shows, starting with the current one.')}
+            description={t('How many hours ahead the weather on the map shows, starting with the current one. 0 hides it.')}
             note={weatherFit != null && weatherFit < weatherHours
               ? (weatherFit === 0
                 ? t('The screen space does not allow any hours here, so the weather is hidden.')
-                : t('The screen space does not allow more than {n} here, so the map shows {n}.', { n: weatherFit }))
+                : t('Only {n} fit on this screen at once: slide the weather on the map to see the rest.', { n: weatherFit }))
               : undefined}
           >
             <Slider
               value={weatherHours}
-              min={1}
+              min={0}
               max={MAX_WEATHER_HOURS}
               onChange={setWeatherHours}
               label={t('Weather hours')}
-              format={(n) => t('{n} h', { n })}
+              format={(n) => (n === 0 ? t('Off') : t('{n} h', { n }))}
             />
           </Row>
         </Group>

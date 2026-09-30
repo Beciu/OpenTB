@@ -92,6 +92,11 @@ export class ClusterCanvasLayer extends L.Layer {
 
   setAnimate(on: boolean): void { this.animate = on; }
 
+  // Where the bubbles drawn now are, for others to keep clear of.
+  bubbleLatLngs(): Array<[number, number]> {
+    return this.shown.map((b) => [b.lat, b.lon]);
+  }
+
   onAdd(map: L.Map): this {
     const canvas = document.createElement('canvas');
     canvas.style.position = 'absolute';

@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, type MutableRefObject } from 'react';
 import L from 'leaflet';
 import { useMap } from 'react-leaflet';
 import type { Stop } from '../types';
@@ -8,15 +8,19 @@ import {
   METRO_RADIUS, METRO_SELECTED_RADIUS, SELECTED_RADIUS, STOP_RADIUS,
   badgeModes, isMapPlace, modeColor, segments,
 } from './stopMarkers';
+import type { DrawnPlaces } from './MapView';
 
 // Mode badges for stops served by more than one mode, and for metro
 // stations on more than one line: there each badge is a metro train on
 // its line's colour (M1 yellow, M3 red...), and picking one narrows the
 // arrivals to that line. The station's sign itself is left as it is.
 //
-// Idle: once the map has sat still for IDLE_MS at a zoom where every
-// stop is drawn on its own, each such stop in view sends out a badge per
-// mode: the vehicle's icon on an opaque disc in that mode's colour,
+// Idle: once the map has sat still for IDLE_MS, each stop in view that
+// is drawn on its own sends out a badge per mode, whatever the filter:
+// every stop from MIN_ZOOM on, and further out the ones the grouping
+// leaves alone (most metro stations under the Metro filter) as long as
+// their badges clear the green bubbles and the other places drawn. Each
+// badge is the vehicle's icon on an opaque disc in that mode's colour,
 // gliding out of its share of the stop's outline to four times the
 // dot's size. Any pan, tap, scroll or key press pulls them back in, much
 // faster than they came out, so they keep up with a moving map; a zoom
@@ -39,6 +43,11 @@ const GAP = 4;
 // would overlap ones already out keeps them in. Pinned badges and stops
 // nearest the middle of the view go first.
 const CLEARANCE = 4;
+// Below MIN_ZOOM badges also keep this far from the green bubbles (their
+// 21 px radius) and the other lone places (dot or metro sign, up to 12).
+const BUBBLE_RADIUS = 21;
+const PLACE_RADIUS = 12;
+const OBSTACLE_CLEARANCE = 4;
 // A picked badge grows (styles.css .is-active), so keep more room.
 const PINNED_CLEARANCE = 14;
 const STAGGER_MS = 70;
@@ -54,18 +63,21 @@ type Props = {
   selectedId: string | null;
   selectedMode: StopMode | null;
   onPickMode: (stop: Stop, mode: StopMode) => void;
+  // What the places layer drew below MIN_ZOOM (MapView's DrawnPlaces).
+  drawn?: MutableRefObject<DrawnPlaces>;
 };
 
 type BadgeSet = { stop: Stop; modes: StopMode[]; markers: L.Marker[] };
 
 const isMetro = (s: Stop) => !!s.classes?.includes('metro');
 
-export function ModeBadges({ stops, selectedId, selectedMode, onPickMode }: Props) {
+export function ModeBadges({ stops, selectedId, selectedMode, onPickMode, drawn }: Props) {
   const map = useMap();
   // Handlers set up once read the latest props from here.
-  const live = useRef({ stops, selectedId, selectedMode, onPickMode });
-  live.current = { stops, selectedId, selectedMode, onPickMode };
+  const live = useRef({ stops, selectedId, selectedMode, onPickMode, drawn });
+  live.current = { stops, selectedId, selectedMode, onPickMode, drawn };
   const syncRef = useRef<() => void>(() => {});
+  const refreshRef = useRef<() => void>(() => {});
 
   useEffect(() => {
     // Below vehicle markers (600) so an arriving vehicle stays on top.
@@ -141,8 +153,26 @@ export function ModeBadges({ stops, selectedId, selectedMode, onPickMode }: Prop
 
     const show = () => {
       timer = null;
+      if (live.current.selectedId) return;
       // Rounded like the cluster layer rounds it (15.5 clusters as 16).
-      if (Math.round(map.getZoom()) < MIN_ZOOM || live.current.selectedId) return;
+      const near = Math.round(map.getZoom()) >= MIN_ZOOM;
+      const drawnNow = live.current.drawn?.current;
+      if (!near && !drawnNow) return;
+      // Further out: only lone stops, and badges clear of what is drawn.
+      const obstacles: Array<{ x: number; y: number; r: number; key?: string }> = [];
+      if (!near && drawnNow) {
+        for (const [lat, lon] of drawnNow.bubbles()) {
+          const p = map.latLngToContainerPoint([lat, lon]);
+          obstacles.push({ x: p.x, y: p.y, r: BUBBLE_RADIUS });
+        }
+        for (const [key, [lat, lon]] of drawnNow.lone) {
+          const p = map.latLngToContainerPoint([lat, lon]);
+          obstacles.push({ x: p.x, y: p.y, r: PLACE_RADIUS, key });
+        }
+      }
+      const drawnAlone = (s: Stop) => near || !!drawnNow?.lone.has(`s:${s.stop_id}`);
+      const clear = (s: Stop, p: { x: number; y: number }) => obstacles.every((o) =>
+        o.key === `s:${s.stop_id}` || Math.hypot(p.x - o.x, p.y - o.y) >= BADGE / 2 + o.r + OBSTACLE_CLEARANCE);
       const view = map.getBounds().pad(0.05);
       const size = map.getSize();
       const mid = { x: size.x / 2, y: size.y / 2 };
@@ -156,12 +186,13 @@ export function ModeBadges({ stops, selectedId, selectedMode, onPickMode }: Prop
       for (const b of idle) placed.push(...addSpots(b.stop, b.modes.length, CLEARANCE));
 
       const inView = live.current.stops
-        .filter((s) => eligible(s) && !shown.has(s.stop_id) && view.contains([s.stop_lat, s.stop_lon]))
+        .filter((s) => eligible(s) && drawnAlone(s) && !shown.has(s.stop_id) && view.contains([s.stop_lat, s.stop_lon]))
         .map((s) => ({ s, at: map.latLngToContainerPoint([s.stop_lat, s.stop_lon]) }))
         .sort((a, b) => Math.hypot(a.at.x - mid.x, a.at.y - mid.y) - Math.hypot(b.at.x - mid.x, b.at.y - mid.y));
       for (const { s } of inView) {
         const mine = addSpots(s, badgeModes(s).length, CLEARANCE);
-        const fits = mine.every((p) => placed.every((q) => Math.hypot(p.x - q.x, p.y - q.y) >= BADGE + Math.max(p.room, q.room)));
+        const fits = mine.every((p) => clear(s, p)
+          && placed.every((q) => Math.hypot(p.x - q.x, p.y - q.y) >= BADGE + Math.max(p.room, q.room)));
         if (!fits) continue;
         placed.push(...mine);
         idle.push(build(s));
@@ -230,6 +261,9 @@ export function ModeBadges({ stops, selectedId, selectedMode, onPickMode }: Prop
     box.addEventListener('pointerdown', onPointerDown);
     box.addEventListener('wheel', onInput, { passive: true });
     box.addEventListener('keydown', onInput);
+    // A filter change swaps the stops: the idle badges go in and come out
+    // again for the new set once the map is still.
+    refreshRef.current = () => { hideIdle(true); wait(); };
     sync();
     wait();
 
@@ -238,6 +272,7 @@ export function ModeBadges({ stops, selectedId, selectedMode, onPickMode }: Prop
       hideIdle(false);
       if (pinned) retract(pinned, false);
       syncRef.current = () => {};
+      refreshRef.current = () => {};
       map.off('zoomstart', onZoomStart);
       map.off('movestart', onMoveStart);
       map.off('moveend', wait);
@@ -248,6 +283,7 @@ export function ModeBadges({ stops, selectedId, selectedMode, onPickMode }: Prop
   }, [map]);
 
   useEffect(() => { syncRef.current(); }, [selectedId, selectedMode, stops]);
+  useEffect(() => { refreshRef.current(); }, [stops]);
 
   return null;
 }

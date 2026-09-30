@@ -29,7 +29,7 @@ type SettingsState = {
   setLogoStyle: (s: LogoStyle) => void;
   // How many hours of weather the map's weather strip shows, starting
   // with the current one. The strip shows fewer when the top bar has no
-  // room for them all (lib/weatherFit).
+  // room for them all (lib/weatherFit). 0 turns the strip off.
   weatherHours: number;
   setWeatherHours: (n: number) => void;
   // The green stop bubbles fly apart and together as the map zooms
@@ -43,15 +43,16 @@ type SettingsState = {
   // palette via data-theme on <html> (see styles.css).
   theme: Theme;
   setTheme: (t: Theme) => void;
-  // Interface language. Only English strings exist so far; the choice is
-  // stored (and sets <html lang>) so translations can slot in later.
-  language: Language;
-  setLanguage: (l: Language) => void;
+  // Interface language. 'system' (the default) follows the device's
+  // language (lib/i18n's systemLang); 'en' / 'ro' pin one.
+  language: LanguagePref;
+  setLanguage: (l: LanguagePref) => void;
 };
 
 export const MAX_WEATHER_HOURS = 12;
 
 export type Language = 'en' | 'ro';
+export type LanguagePref = Language | 'system';
 export type Theme = 'dark' | 'light' | 'amoled';
 
 export const useSettings = create<SettingsState>()(
@@ -87,16 +88,28 @@ export const useSettings = create<SettingsState>()(
       logoStyle: DEFAULT_LOGO_STYLE,
       setLogoStyle: (s) => set({ logoStyle: s }),
       weatherHours: 3,
-      setWeatherHours: (n) => set({ weatherHours: Math.max(1, Math.min(MAX_WEATHER_HOURS, Math.round(n))) }),
+      setWeatherHours: (n) => set({ weatherHours: Math.max(0, Math.min(MAX_WEATHER_HOURS, Math.round(n))) }),
       clusterAnimation: true,
       setClusterAnimation: (b) => set({ clusterAnimation: !!b }),
       vehicleGlide: true,
       setVehicleGlide: (b) => set({ vehicleGlide: !!b }),
       theme: 'dark',
       setTheme: (t) => set({ theme: t }),
-      language: 'en',
+      language: 'system',
       setLanguage: (l) => set({ language: l }),
     }),
-    { name: 'opentb-settings' },
+    {
+      name: 'opentb-settings',
+      // v1: the language follows the device by default. Before, English
+      // was the default, so a stored 'en' can't be told from a choice:
+      // it goes back to following the device (an English device keeps
+      // English). A stored 'ro' was always picked, so it stays.
+      version: 1,
+      migrate: (persisted, from) => {
+        const s = (persisted ?? {}) as Partial<SettingsState>;
+        if (from < 1 && s.language === 'en') s.language = 'system';
+        return s as SettingsState;
+      },
+    },
   ),
 );

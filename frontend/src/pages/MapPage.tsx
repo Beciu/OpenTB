@@ -15,7 +15,7 @@ import { TicketOfficePanel } from '../components/TicketOfficePanel';
 import { TicketIcon, TicketsPanel } from '../components/TicketsPanel';
 import { Wordmark } from '../components/Wordmark';
 import { WeatherStrip } from '../components/WeatherStrip';
-import { useMeasureWeatherFit, useWeatherFit } from '../lib/weatherFit';
+import { useMeasureTopBar, useWeatherFit } from '../lib/weatherFit';
 import { fetchRouteShape, fetchStopArrivals, fetchStops, fetchTicketOffices } from '../api';
 import { hasEta, visibleLines } from '../lib/arrivals';
 import { useT, type Translate } from '../lib/i18n';
@@ -75,6 +75,7 @@ export function MapPage() {
   const mapVehiclesPerLine = useSettings((s) => s.mapVehiclesPerLine);
   const weatherHours = useSettings((s) => s.weatherHours);
   const weatherFit = useWeatherFit((s) => s.fit);
+  const searchCompact = useWeatherFit((s) => s.searchCompact);
   const [stops, setStops] = useState<Stop[]>([]);
   const [vehicleFilter, setVehicleFilter] = useState<VehicleFilter>('all');
   const [selected, setSelected] = useState<Stop | null>(null);
@@ -91,6 +92,9 @@ export function MapPage() {
   // map or from a ticket office's panel; over an office it steps back to it.
   const [ticketsOpen, setTicketsOpen] = useState(false);
   const [arrivals, setArrivals] = useState<StopArrivalsResponse | null>(null);
+  // True while `arrivals` is only the stop's timetable, shown while the
+  // live times load (see the arrivals effect).
+  const [timetableOnly, setTimetableOnly] = useState(false);
   const [loading, setLoading] = useState(false);
   const [arrivalsError, setArrivalsError] = useState<string | null>(null);
   const [dataUpdatedAt, setDataUpdatedAt] = useState<number | null>(null);
@@ -291,12 +295,13 @@ export function MapPage() {
     controllerRef.current?.abort();
     if (!selected) {
       setArrivals(null); setArrivalsError(null); setLoading(false);
-      setDataUpdatedAt(null);
+      setDataUpdatedAt(null); setTimetableOnly(false);
       return;
     }
     // Drop stale data so the panel skeletons rather than showing the
     // previous stop's arrivals during the in-flight fetch.
     setArrivals(null);
+    setTimetableOnly(false);
     setArrivalsError(null);
     setDataUpdatedAt(null);
 
@@ -305,11 +310,32 @@ export function MapPage() {
     // fires the moment the bar empties (refresh = bar end).
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | null = null;
+    let first = true;
     const tick = async () => {
       if (cancelled) return;
       const c = new AbortController();
       controllerRef.current = c;
       setLoading(true); setArrivalsError(null);
+      // The live times take the backend seconds at a busy stop (one
+      // info.stb call per line), the timetable a few milliseconds. So on
+      // opening a stop the timetable is asked for too and shown until
+      // the live reply lands, with the lines' routes loading behind it.
+      let liveIn = false;
+      if (first && arrivalsSource === 'both') {
+        fetchStopArrivals(String(selected.stop_id), {
+          source: 'schedule',
+          horizonSec: arrivalsHorizonSec,
+          classes: vehicleFilter === 'all' || vehicleFilter === 'tickets' ? undefined : [vehicleFilter],
+          signal: c.signal,
+        })
+          .then((data) => {
+            if (liveIn || c.signal.aborted || cancelled) return;
+            setArrivals(data);
+            setTimetableOnly(true);
+          })
+          .catch(() => { /* the live reply still comes */ });
+      }
+      first = false;
       try {
         const data = await fetchStopArrivals(String(selected.stop_id), {
           source: arrivalsSource,
@@ -322,8 +348,10 @@ export function MapPage() {
           classes: vehicleFilter === 'all' || vehicleFilter === 'tickets' ? undefined : [vehicleFilter],
           signal: c.signal,
         });
+        liveIn = true;
         if (!c.signal.aborted && !cancelled) {
           setArrivals(data);
+          setTimetableOnly(false);
           setDataUpdatedAt(Date.now());
         }
       } catch (err) {
@@ -595,7 +623,7 @@ export function MapPage() {
           selectedMode={selectedMode}
           onPickMode={handleModePick}
           dataSources={CATALOG_DATA_SOURCES}
-          weatherCredit
+          weatherCredit={weatherHours > 0}
           approachingVehicles={approachingVehicles}
           onApproachingVehicleSelect={handleVehicleSelect}
           selectedApproachingVehicleKey={selectedVehicleKey}
@@ -603,20 +631,26 @@ export function MapPage() {
           getShape={getShape}
           shapesVersion={shapesVersion}
         />
-        <TopBar hideWordmarkOnMobile={searchOpen}>
+        <TopBar hideWordmark={searchOpen ? (searchCompact ? 'always' : 'phone') : 'never'}>
           <StopSearch
+            compact={searchCompact}
             stops={stops}
             near={userLoc}
             onPickStop={handleSearchPick}
             onPreviewStation={handleSearchPreview}
             onOpenChange={setSearchOpen}
           />
-          {/* Top-right, spaced like the wordmark and the search. On phones
-              they step aside with the wordmark while the search is open.
-              Positioned, so the favourites menu hangs from its right edge. */}
-          <div className={`relative ml-auto shrink-0 ${searchOpen ? 'hidden md:flex' : 'flex'} items-start gap-2`}>
+          {/* Top-right, spaced like the wordmark and the search. While the
+              search is open they step aside with the wordmark (on phones,
+              or wherever the search had shrunk to a button), so it opens
+              to full width over nothing. Positioned, so the favourites
+              menu hangs from its right edge. */}
+          <div className={`relative ml-auto shrink-0 ${searchOpen ? (searchCompact ? 'hidden' : 'hidden md:flex') : 'flex'} items-start gap-2`}>
             <FavouritesButton stops={stops} selectedId={selected?.stop_id ?? null} onPick={handleSearchPick} />
-            <WeatherStrip count={weatherFit == null ? weatherHours : Math.min(weatherHours, weatherFit)} />
+            {/* Off at 0 hours: not even the forecast is fetched. */}
+            {weatherHours > 0 && (
+              <WeatherStrip count={weatherHours} visible={weatherFit ?? weatherHours} />
+            )}
           </div>
         </TopBar>
         <VehicleFilterBar
@@ -726,6 +760,7 @@ export function MapPage() {
               loading={loading}
               error={arrivalsError}
               data={shownArrivals}
+              timetableOnly={timetableOnly}
               mode={selectedMode}
               modeColor={selected && selectedMode ? modeColor(selected, selectedMode) : undefined}
               onClearMode={() => setSelectedMode(null)}
@@ -798,10 +833,10 @@ function VehicleFilterBar({
 // Wordmark and stop search along the top of the map, favourites star and
 // weather at the right end. On phones the wordmark steps aside while the search is
 // open, for a wider box.
-function TopBar({ hideWordmarkOnMobile, children }: { hideWordmarkOnMobile: boolean; children: React.ReactNode }) {
-  // Works out how many hours of weather the bar has room for.
+function TopBar({ hideWordmark, children }: { hideWordmark: 'never' | 'phone' | 'always'; children: React.ReactNode }) {
+  // Works out how the bar's width is shared (lib/weatherFit).
   const barRef = useRef<HTMLDivElement>(null);
-  useMeasureWeatherFit(barRef);
+  useMeasureTopBar(barRef);
   return (
     <div
       ref={barRef}
@@ -810,7 +845,7 @@ function TopBar({ hideWordmarkOnMobile, children }: { hideWordmarkOnMobile: bool
     >
       <div className={`
         pointer-events-auto shrink-0
-        ${hideWordmarkOnMobile ? 'hidden md:flex' : 'flex'} items-center gap-3
+        ${hideWordmark === 'always' ? 'hidden' : hideWordmark === 'phone' ? 'hidden md:flex' : 'flex'} items-center gap-3
         min-h-[40px]
         bg-[color:var(--color-canvas-2)]
         border border-[color:var(--color-line)]

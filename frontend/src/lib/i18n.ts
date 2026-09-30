@@ -7,8 +7,8 @@
 // requires when a count ends above nineteen — 3 stații, but 27 de
 // stații.
 
-import { useCallback } from 'react';
-import { useSettings } from '../store';
+import { useCallback, useSyncExternalStore } from 'react';
+import { useSettings, type LanguagePref } from '../store';
 import type { VehicleClass } from '../types';
 
 export type Lang = 'en' | 'ro';
@@ -38,6 +38,7 @@ const RO: Record<string, string> = {
   'Pick a stop': 'Alege o stație',
   'Couldn’t load arrivals. {error}': 'Nu s-au putut încărca sosirile. {error}',
   'No active service at this stop right now.': 'Nicio cursă activă în această stație acum.',
+  'Timetable for now: live times are loading…': 'Deocamdată orarul: timpii live se încarcă…',
   'Open line {name}': 'Deschide linia {name}',
   'Open line {name} ({dir})': 'Deschide linia {name} ({dir})',
   'Live': 'În timp real',
@@ -213,6 +214,9 @@ const RO: Record<string, string> = {
     'Întunecat este varianta implicită. Luminos schimbă paleta și luminează harta. AMOLED așază aceeași paletă întunecată pe negru pur, ceea ce consumă mai puțin pe ecranele OLED.',
   'Language': 'Limbă',
   'Language of the interface.': 'Limba interfeței.',
+  'Use the device language': 'Folosește limba dispozitivului',
+  'Romanian if your phone or browser is set to Romanian, English otherwise. Picking a language above turns this off.':
+    'Română dacă telefonul sau browserul e în română, altfel engleză. Dacă alegi o limbă mai sus, opțiunea se oprește.',
   'App logo': 'Logo-ul aplicației',
   'Changes the logo in the app and the browser tab right away. The home-screen icon uses the logo chosen when you install the app; reinstall to change it.':
     'Schimbă imediat logo-ul din aplicație și din fila browserului. Pictograma de pe ecranul principal folosește logo-ul ales la instalare; reinstalează aplicația ca să o schimbi.',
@@ -325,6 +329,39 @@ const RO: Record<string, string> = {
     'Prețul apare pe factura de telefon sau se scade din creditul cartelei. SMS-ul costă {price} EUR + TVA în Orange, Vodafone și Telekom și e gratuit în Digi.',
   'Get it on {store}': 'Descarcă din {store}',
 
+  // --- Paying on board (OnBoardGuide)
+  'Buy your ticket on board': 'Cumpără bilet din vehicul',
+  'How to use the yellow and orange machines, step by step': 'Cum folosești aparatele galbene și portocalii, pas cu pas',
+  'Pay on board': 'Plata în vehicul',
+  'Buses, trams and trolleybuses have one of these machines next to the doors. Only the yellow one takes bank cards.':
+    'Autobuzele, tramvaiele și troleibuzele au unul dintre aceste aparate lângă uși. Doar cel galben primește carduri bancare.',
+  'Yellow machine': 'Aparatul galben',
+  'Bank card, phone, watch or STB card': 'Card bancar, telefon, ceas sau card STB',
+  'Hold your card or phone flat on the card symbol.': 'Ține cardul sau telefonul lipit de simbolul pentru card.',
+  'Wait for the green screen: “Călătorie plăcută!”. You have paid for one journey ({price}).':
+    'Așteaptă ecranul verde: „Călătorie plăcută!”. Ai plătit o călătorie ({price}).',
+  'It is valid 90 minutes on every bus, tram and trolleybus. Keep the same card or phone on you: the inspector checks that one.':
+    'E valabilă 90 de minute în toate autobuzele, tramvaiele și troleibuzele. Păstrează la tine același card sau telefon: controlorul îl verifică pe acela.',
+  'Paying for someone else? Press +, then hold your card on it again. Once for each person.':
+    'Plătești și pentru altcineva? Apasă +, apoi ține din nou cardul lipit. Câte o dată pentru fiecare persoană.',
+  'Red screen? The payment did not go through. Try again with another card or your phone.':
+    'Ecran roșu? Plata nu a trecut. Încearcă din nou cu alt card sau cu telefonul.',
+  'Orange machine': 'Aparatul portocaliu',
+  'STB card only, no bank cards': 'Doar card STB, fără carduri bancare',
+  'Hold your STB card flat over the round reader: half on it, half above it. Held like this, it is read at the first try.':
+    'Ține cardul STB drept peste cititorul rotund: jumătate pe el, jumătate deasupra lui. Ținut așa, e citit din prima.',
+  'Wait for the beep, the green light and “Călătorie plăcută!”.': 'Așteaptă semnalul sonor, lumina verde și mesajul „Călătorie plăcută!”.',
+  'Travelling with others? Press 2, then hold your card on it again. Once for each person.':
+    'Călătorești cu alții? Apasă 2, apoi ține din nou cardul lipit. Câte o dată pentru fiecare persoană.',
+  'To see what is left on your card, press 1, then hold your card on it.':
+    'Ca să vezi ce ți-a rămas pe card, apasă 1, apoi ține cardul lipit.',
+  'No STB card? Pay with your bank card or phone on the yellow machine.':
+    'N-ai card STB? Plătește cu cardul bancar sau cu telefonul la aparatul galben.',
+  'Which machine do you see on board?': 'Ce aparat vezi în vehicul?',
+  'If you need it': 'Dacă ai nevoie',
+  'Drawings by OpenTB, based on STB’s instructions.': 'Desene OpenTB, după instrucțiunile STB.',
+  'STB’s own instructions': 'Instrucțiunile STB',
+
   // --- Map settings
   'Animate stop groups': 'Animează grupurile de stații',
   'The green circles fly apart as you zoom in and together as you zoom out. Turn off for the smoothest zooming on slower phones.':
@@ -332,10 +369,12 @@ const RO: Record<string, string> = {
 
   // --- Weather strip on the map
   'Weather hours': 'Ore de vreme',
-  'How many hours ahead the weather on the map shows, starting with the current one.':
-    'Câte ore arată vremea de pe hartă, începând cu ora curentă.',
-  'The screen space does not allow more than {n} here, so the map shows {n}.':
-    'Spațiul de pe ecran nu permite mai mult de {n} aici, așa că harta arată {n}.',
+  'How many hours ahead the weather on the map shows, starting with the current one. 0 hides it.':
+    'Câte ore arată vremea de pe hartă, începând cu ora curentă. 0 o ascunde.',
+  'Off': 'Oprit',
+  'Only {n} fit on this screen at once: slide the weather on the map to see the rest.':
+    'Doar {n:de} încap odată pe acest ecran: glisează vremea de pe hartă ca să le vezi pe celelalte.',
+  'Scroll through the weather hours': 'Derulează orele de vreme',
   'The screen space does not allow any hours here, so the weather is hidden.':
     'Spațiul de pe ecran nu permite nicio oră aici, așa că vremea e ascunsă.',
   '{n} h': '{n} h',
@@ -394,8 +433,34 @@ export function translate(
 
 export type Translate = (key: string, vars?: Record<string, string | number>) => string;
 
+// The device's language, as far as the app has it: the first of the
+// browser's preferred languages that is Romanian or English (so a
+// "de, ro" device gets Romanian); English when none is.
+export function systemLang(): Lang {
+  if (typeof navigator === 'undefined') return 'en';
+  const prefs = navigator.languages?.length ? navigator.languages : [navigator.language];
+  for (const tag of prefs) {
+    // "ro-RO", "ro_RO" and a stray "ro;q=0.8" all count as ro.
+    const base = (tag ?? '').toLowerCase().split(/[-_;]/)[0];
+    if (base === 'ro' || base === 'en') return base;
+  }
+  return 'en';
+}
+
+export function resolveLang(pref: LanguagePref): Lang {
+  return pref === 'system' ? systemLang() : pref;
+}
+
+// Changing the device's language while the app is open re-renders it.
+function onSystemLangChange(cb: () => void): () => void {
+  window.addEventListener('languagechange', cb);
+  return () => window.removeEventListener('languagechange', cb);
+}
+
 export function useLang(): Lang {
-  return useSettings((s) => s.language);
+  const pref = useSettings((s) => s.language);
+  const system = useSyncExternalStore(onSystemLangChange, systemLang, () => 'en' as Lang);
+  return pref === 'system' ? system : pref;
 }
 
 export function useT(): Translate {

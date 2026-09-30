@@ -72,6 +72,8 @@ type Props = {
   loading: boolean;
   error: string | null;
   data: StopArrivalsResponse | null;
+  // `data` is only the timetable so far; the live times are loading.
+  timetableOnly?: boolean;
   onClose: () => void;
   // Epoch-ms of the most recent successful data refresh; the progress
   // bar restarts whenever this changes.
@@ -98,7 +100,9 @@ type Props = {
 // refresh, so they don't jump about as arrivals change. Lines that show
 // up later are placed by the same rule after the others; a new stop
 // starts over. Lines with nothing upcoming are left out (lib/arrivals).
-function useStableLines(data: StopArrivalsResponse | null): ArrivalLine[] {
+// The timetable shown while the live times load has no GPS vehicles to
+// rank by, so its order is not kept: the live reply places the lines.
+function useStableLines(data: StopArrivalsResponse | null, timetableOnly: boolean): ArrivalLine[] {
   const limit = useSettings((s) => s.vehiclesPerLine);
   const orderRef = useRef<{ stopId: string; keys: string[] } | null>(null);
   return useMemo(() => {
@@ -118,12 +122,14 @@ function useStableLines(data: StopArrivalsResponse | null): ArrivalLine[] {
       ...prev.flatMap((k) => byKey.get(k) ?? []),
       ...fresh,
     ];
-    orderRef.current = {
-      stopId: data.stop.stop_id,
-      keys: [...prev, ...ordered.map(lineKey).filter((k) => !prev.includes(k))],
-    };
+    if (!timetableOnly) {
+      orderRef.current = {
+        stopId: data.stop.stop_id,
+        keys: [...prev, ...ordered.map(lineKey).filter((k) => !prev.includes(k))],
+      };
+    }
     return ordered;
-  }, [data, limit]);
+  }, [data, limit, timetableOnly]);
 }
 
 // STB's service alerts of the last day, by line name, newest first.
@@ -155,10 +161,11 @@ function useRecentAlerts(): Map<string, Alert[]> {
 }
 
 export function ArrivalsPanel({
-  stopId, stopClasses, regionalBus, metroLines, loading, error, data, onClose, dataUpdatedAt, refreshMs, mode, modeColor, onClearMode,
+  stopId, stopClasses, regionalBus, metroLines, loading, error, data, timetableOnly = false, onClose, dataUpdatedAt, refreshMs, mode, modeColor,
+  onClearMode,
 }: Props) {
   const t = useT();
-  const lines = useStableLines(data);
+  const lines = useStableLines(data, timetableOnly);
   const alertsByLine = useRecentAlerts();
   return (
     <aside
@@ -249,8 +256,14 @@ export function ArrivalsPanel({
             </p>
           </div>
         )}
-        {!error && loading && data === null && <Skeleton />}
-        {!error && data && lines.length === 0 && (
+        {!error && loading && (data === null || (timetableOnly && lines.length === 0)) && <Skeleton />}
+        {!error && data && timetableOnly && lines.length > 0 && (
+          <p role="status" className="flex items-center gap-2 text-[12px] text-[color:var(--color-text-2)]">
+            <span aria-hidden className="w-2 h-2 rounded-full bg-[color:var(--color-gold)] animate-pulse" />
+            {t('Timetable for now: live times are loading…')}
+          </p>
+        )}
+        {!error && data && !timetableOnly && lines.length === 0 && (
           <div className="card p-4 text-[13px] text-[color:var(--color-text-2)]">
             {mode ? noneOfMode(mode, t) : t('No active service at this stop right now.')}
           </div>

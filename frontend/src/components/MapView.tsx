@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
 import L from 'leaflet';
 import { MapContainer, TileLayer, useMap, useMapEvents } from 'react-leaflet';
 import type { Stop, TicketOffice } from '../types';
@@ -58,14 +58,22 @@ type Props = {
   shapesVersion?: number;
 };
 
-// Clustering is active below this zoom. While it is, the stops are
-// only counted in the green bubbles (ClusterCanvasLayer), never drawn
-// one by one, not even a stop left on its own; ticket offices left on
-// their own still show. While something is selected, every other place
+// Clustering is active below this zoom. While it is, stops grouped into
+// a green bubble (ClusterCanvasLayer) are only counted in it, never drawn
+// under it; a stop or ticket office the grouping leaves on its own (most
+// metro stations under the Metro filter) is drawn as itself. While something is selected, every other place
 // is hidden at these zooms instead of being bubbled.
 export const CLUSTER_OFF_ZOOM = 16;
 
 const CLUSTER_PANE = 'opentbClusters';
+
+// What PlaceCluster has drawn below CLUSTER_OFF_ZOOM, for the mode badges
+// (ModeBadges) to fit around: the places left on their own, by key with
+// their position, and the green bubbles' positions.
+export type DrawnPlaces = {
+  lone: Map<string, [number, number]>;
+  bubbles: () => Array<[number, number]>;
+};
 
 // How far past the view (in view sizes) places are drawn one by one.
 const IN_VIEW_PAD = 0.5;
@@ -75,9 +83,13 @@ const IN_VIEW_PAD = 0.5;
 type Place = { key: string; lat: number; lon: number; look: PlaceLook; onClick: () => void };
 
 function PlaceCluster({
-  stops, selectedId, onSelect, ticketOffices, selectedOfficeId, onSelectOffice,
-}: Pick<Props, 'stops' | 'selectedId' | 'onSelect' | 'ticketOffices' | 'selectedOfficeId' | 'onSelectOffice'>) {
+  stops, selectedId, onSelect, ticketOffices, selectedOfficeId, onSelectOffice, drawn,
+}: Pick<Props, 'stops' | 'selectedId' | 'onSelect' | 'ticketOffices' | 'selectedOfficeId' | 'onSelectOffice'> & {
+  drawn: MutableRefObject<DrawnPlaces>;
+}) {
   const map = useMap();
+  // Every place's position by key, for handing over the lone ones.
+  const posByKey = useRef(new Map<string, [number, number]>());
   const animate = useSettings((s) => s.clusterAnimation);
   // Places drawn one by one, on one canvas.
   const groupRef = useRef<L.LayerGroup | null>(null);
@@ -95,7 +107,7 @@ function PlaceCluster({
   // as a zoom-out past it starts, so no stop is left under the bubbles,
   // and on once a zoom-in to it has ended, when the bubbles are gone.
   const [near, setNear] = useState(() => Math.round(map.getZoom()) >= CLUSTER_OFF_ZOOM);
-  // Ticket offices the bubbles leave on their own, drawn as themselves.
+  // Places the bubbles leave on their own, drawn as themselves.
   const [singles, setSingles] = useState<Set<string>>(() => new Set());
   // The view plus IN_VIEW_PAD each side, re-read after every pan/zoom.
   const [area, setArea] = useState<L.LatLngBounds | null>(null);
@@ -115,8 +127,12 @@ function PlaceCluster({
       animate: useSettings.getState().clusterAnimation,
       pane: CLUSTER_PANE,
       onSingles: (keys) => {
-        const offices = new Set(keys.filter((k) => k.startsWith('o:')));
-        setSingles((prev) => (prev.size === offices.size && [...offices].every((k) => prev.has(k)) ? prev : offices));
+        drawn.current.lone = new Map(keys.flatMap((k) => {
+          const at = posByKey.current.get(k);
+          return at ? [[k, at] as [string, [number, number]]] : [];
+        }));
+        const lone = new Set(keys);
+        setSingles((prev) => (prev.size === lone.size && [...lone].every((k) => prev.has(k)) ? prev : lone));
       },
     });
     const pane = map.getPane(CLUSTER_PANE) ?? map.createPane(CLUSTER_PANE);
@@ -124,6 +140,7 @@ function PlaceCluster({
     // badges (590) and vehicles (600).
     pane.style.zIndex = '450';
     clusters.addTo(map);
+    drawn.current.bubbles = () => (map.hasLayer(clusters) ? clusters.bubbleLatLngs() : []);
     groupRef.current = group;
     clustersRef.current = clusters;
     rendererRef.current = renderer;
@@ -172,6 +189,7 @@ function PlaceCluster({
 
   // The bubbles are worked out from every place.
   useEffect(() => {
+    posByKey.current = new Map(places.map((p) => [p.key, [p.lat, p.lon]]));
     clustersRef.current?.setPlaces(places.map(({ key, lat, lon }) => ({ key, lat, lon })));
   }, [places]);
 
@@ -478,6 +496,7 @@ export const MapView = memo(function MapView({
   getShape,
   shapesVersion,
 }: Props) {
+  const drawn = useRef<DrawnPlaces>({ lone: new Map(), bubbles: () => [] });
   return (
     <MapContainer
       center={BUCHAREST_CENTER}
@@ -505,12 +524,13 @@ export const MapView = memo(function MapView({
         ticketOffices={ticketOffices}
         selectedOfficeId={selectedOfficeId}
         onSelectOffice={onSelectOffice}
+        drawn={drawn}
       />
       <UserMarker pos={userLocation ?? null} />
       <FlyToUser pos={userLocation ?? null} version={flyToUserVersion} />
       <FocusOn target={focusTarget} />
       {onPickMode && (
-        <ModeBadges stops={stops} selectedId={selectedId} selectedMode={selectedMode} onPickMode={onPickMode} />
+        <ModeBadges stops={stops} selectedId={selectedId} selectedMode={selectedMode} onPickMode={onPickMode} drawn={drawn} />
       )}
       {approachingVehicles && approachingVehicles.length > 0 && getShape && (
         <StopApproachPolylines

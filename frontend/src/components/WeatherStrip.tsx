@@ -1,12 +1,14 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { HOUR_PX } from '../lib/weatherFit';
 import { fetchWeather } from '../api';
 import { phoneOs } from '../lib/device';
 import { useLang, useT, type Lang } from '../lib/i18n';
 import type { WeatherHour } from '../types';
 
-// The next hours of Bucharest weather (as many as Settings asks and the
-// top bar has room for), floating on the map beside the favourites star. Open-Meteo via the backend (routes/weather.ts),
-// so the browser never calls a third party. Nothing is drawn until a
+// The next hours of Bucharest weather (as many as Settings asks),
+// floating on the map beside the favourites star, scrolling sideways when
+// the top bar has no room for them all. Open-Meteo via the backend
+// (routes/weather.ts), so the browser never calls a third party. Nothing is drawn until a
 // forecast arrives, and it steps aside again if the backend loses it.
 // A tap hands over to the phone's own weather app (weatherAppLink).
 
@@ -63,11 +65,17 @@ const SKY_LABEL: Record<Sky, string> = {
   thunder: 'Thunderstorm',
 };
 
-// `count` hours from the current one; nothing is drawn for 0.
-export function WeatherStrip({ count, className = '' }: { count: number; className?: string }) {
+// `count` hours from the current one, `visible` of them in view at once;
+// when that is fewer, the hours scroll sideways (touch, trackpad or the
+// mouse wheel) and a slider under them shows where you are and drags
+// through them. Nothing is drawn for 0 of either.
+export function WeatherStrip({ count, visible, className = '' }: { count: number; visible: number; className?: string }) {
   const t = useT();
   const lang = useLang();
   const [hours, setHours] = useState<WeatherHour[] | null>(null);
+  const scrollerRef = useRef<HTMLAnchorElement>(null);
+  // Scroll position as a share of the way (0..1), for the slider.
+  const [at, setAt] = useState(0);
 
   useEffect(() => {
     const ctrl = new AbortController();
@@ -87,23 +95,70 @@ export function WeatherStrip({ count, className = '' }: { count: number; classNa
     return () => { ctrl.abort(); if (timer) clearTimeout(timer); };
   }, []);
 
-  if (!hours || count < 1) return null;
-  const shown = hours.slice(0, count);
+  const shown = hours ? hours.slice(0, count) : [];
+  const inView = Math.min(visible, shown.length);
+  const scrolls = inView > 0 && shown.length > inView;
+
+  // A mouse wheel turned over the hours scrolls them sideways (the page
+  // itself doesn't scroll). Not passive, so it can stop the page.
+  useEffect(() => {
+    const el = scrollerRef.current;
+    if (!el || !scrolls) return;
+    const onWheel = (e: WheelEvent) => {
+      if (Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
+      e.preventDefault();
+      el.scrollBy({ left: e.deltaY > 0 ? HOUR_PX : -HOUR_PX, behavior: 'smooth' });
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, [scrolls]);
+
+  const onScroll = () => {
+    const el = scrollerRef.current;
+    if (!el) return;
+    const max = el.scrollWidth - el.clientWidth;
+    setAt(max > 0 ? el.scrollLeft / max : 0);
+  };
+
+  // Dragging (or tapping) the slider's track moves through the hours.
+  const onSlider = (e: React.PointerEvent<HTMLDivElement>) => {
+    const el = scrollerRef.current;
+    const track = e.currentTarget;
+    if (!el) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const thumb = inView / shown.length;
+    const go = (clientX: number) => {
+      const r = track.getBoundingClientRect();
+      // Centre the thumb under the finger.
+      const k = Math.min(1, Math.max(0, ((clientX - r.left) / r.width - thumb / 2) / (1 - thumb)));
+      el.scrollLeft = k * (el.scrollWidth - el.clientWidth);
+    };
+    track.setPointerCapture(e.pointerId);
+    go(e.clientX);
+    const move = (ev: PointerEvent) => go(ev.clientX);
+    const up = () => {
+      track.removeEventListener('pointermove', move);
+      track.removeEventListener('pointerup', up);
+      track.removeEventListener('pointercancel', up);
+    };
+    track.addEventListener('pointermove', move);
+    track.addEventListener('pointerup', up);
+    track.addEventListener('pointercancel', up);
+  };
+
+  if (!hours || count < 1 || inView < 1) return null;
   const summary = shown
     .map((h) => `${h.time.slice(11, 16)} ${t(SKY_LABEL[skyOf(h.weather_code)])} ${Math.round(h.temp_c)}°C`)
     .join(', ');
 
   const link = weatherAppLink(lang);
+  const thumbShare = inView / shown.length;
 
   return (
-    <a
-      href={link.href}
-      {...(link.newTab ? { target: '_blank', rel: 'noopener noreferrer' } : {})}
-      aria-label={t('Weather in Bucharest: {summary}. Forecast by Open-Meteo. Opens your weather app', { summary })}
-      title={t('Forecast by Open-Meteo · tap to open your weather app')}
+    <div
       className={`
         pointer-events-auto
-        flex items-stretch
         bg-[color:var(--color-canvas-2)]
         border border-[color:var(--color-line)]
         rounded-[var(--radius-xl)]
@@ -114,27 +169,61 @@ export function WeatherStrip({ count, className = '' }: { count: number; classNa
         ${className}
       `}
     >
-      {shown.map((h, i) => {
-        const sky = skyOf(h.weather_code);
-        return (
-          <div
-            key={h.time}
-            className={`
-              w-11 flex flex-col items-center gap-0.5
-              ${i > 0 ? 'border-l border-[color:var(--color-line-soft)]' : ''}
-            `}
-          >
-            <span className="text-[11px] leading-none font-semibold tabular-nums text-[color:var(--color-text-3)]">
-              {h.time.slice(11, 13)}
-            </span>
-            <SkyIcon sky={sky} day={h.is_day} />
-            <span className="text-[13px] leading-none font-semibold tabular-nums text-[color:var(--color-text-1)]">
-              {Math.round(h.temp_c)}°
-            </span>
+      <a
+        ref={scrollerRef}
+        href={link.href}
+        {...(link.newTab ? { target: '_blank', rel: 'noopener noreferrer' } : {})}
+        aria-label={t('Weather in Bucharest: {summary}. Forecast by Open-Meteo. Opens your weather app', { summary })}
+        title={t('Forecast by Open-Meteo · tap to open your weather app')}
+        onScroll={scrolls ? onScroll : undefined}
+        style={{ width: inView * HOUR_PX }}
+        className={`
+          flex items-stretch
+          ${scrolls ? 'overflow-x-auto snap-x snap-mandatory overscroll-x-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden' : ''}
+        `}
+      >
+        {shown.map((h, i) => {
+          const sky = skyOf(h.weather_code);
+          return (
+            <div
+              key={h.time}
+              className={`
+                w-11 shrink-0 snap-start flex flex-col items-center gap-0.5
+                ${i > 0 ? 'border-l border-[color:var(--color-line-soft)]' : ''}
+              `}
+            >
+              <span className="text-[11px] leading-none font-semibold tabular-nums text-[color:var(--color-text-3)]">
+                {h.time.slice(11, 13)}
+              </span>
+              <SkyIcon sky={sky} day={h.is_day} />
+              <span className="text-[13px] leading-none font-semibold tabular-nums text-[color:var(--color-text-1)]">
+                {Math.round(h.temp_c)}°
+              </span>
+            </div>
+          );
+        })}
+      </a>
+      {scrolls && (
+        <div
+          role="scrollbar"
+          aria-orientation="horizontal"
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={Math.round(at * 100)}
+          aria-label={t('Scroll through the weather hours')}
+          onPointerDown={onSlider}
+          // Tall enough to catch a finger; the visible track is thin.
+          className="mt-1 mx-1 h-3 flex items-center cursor-pointer touch-none"
+        >
+          <div className="relative w-full h-1 rounded-full bg-[color:var(--color-line)]">
+            <div
+              className="absolute top-0 h-1 rounded-full bg-[color:var(--color-text-2)]"
+              style={{ width: `${thumbShare * 100}%`, left: `${at * (1 - thumbShare) * 100}%` }}
+            />
           </div>
-        );
-      })}
-    </a>
+        </div>
+      )}
+    </div>
   );
 }
 

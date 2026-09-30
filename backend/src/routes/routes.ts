@@ -263,10 +263,10 @@ routesRouter.get('/routes/:routeId/shape', async (c) => {
     });
   }
 
-  // Mode-A → block-on-stale info.stb polyline. Fresh DB cache returns
-  // immediately; stale or cold cache blocks on a single-flight refresh.
-  // On upstream sickness with cache present, serves stale + degraded:true;
-  // cold + sick serves empty + degraded:true. No GTFS fallback.
+  // Mode-A → info.stb polyline from the DB cache. Fresh or stale, it
+  // returns immediately (stale is refreshed behind the reply); cold
+  // blocks on a single-flight refresh. Cold + sick serves empty +
+  // degraded:true. No GTFS fallback.
   const result = await getOrFetchPolyline(routeId, lineId);
   return c.json({
     tour: result.tour,
@@ -601,7 +601,7 @@ routesRouter.get('/routes/:routeId/full', async (c) => {
     });
   }
 
-  // Mode-A → info.stb shape (block-on-stale) + info.stb stops
+  // Mode-A → info.stb shape (stale-while-refresh) + info.stb stops
   // Stops now come through the DB-backed cache, so a cold-cache call
   // when info.stb is unhealthy returns the stale-on-disk pair (if any)
   // rather than hanging on a 15 s timeout. The pre-call health gate

@@ -2,13 +2,14 @@ import { useState, type ReactNode } from 'react';
 import { useLang, useT, type Translate } from '../lib/i18n';
 import { SYMBOLS } from '../lib/materialSymbols';
 import { phoneOs } from '../lib/device';
+import { OnBoardCard, OnBoardGuide } from './OnBoardGuide';
 
 // Ways to buy a ticket, as STB lists them on stb.ro/modplata (checked
 // 2026-09-25): its sales points, the Bilet TB app, SMS to 7458, the 24pay
 // app and online top-up of a personal card. OpenTB sells nothing and
 // handles no payments; every option hands over to STB or its partner.
 
-type View = 'menu' | 'sms' | 'bilettb' | '24pay' | 'online';
+type View = 'menu' | 'onboard' | 'sms' | 'bilettb' | '24pay' | 'online';
 
 const SMS_NUMBER = '7458';
 // STB's SMS poster: code, what it buys, price in EUR + VAT. The 72-hour
@@ -34,6 +35,7 @@ const STB_ONLINE_URL = 'https://online.stbsa.ro/';
 const STB_PAYMENTS_URL = 'https://www.stb.ro/modplata';
 
 const TITLES: Record<Exclude<View, 'menu'>, string> = {
+  onboard: 'Pay on board',
   sms: 'Buy by SMS',
   bilettb: 'Bilet TB',
   '24pay': 'Buy with 24pay',
@@ -105,6 +107,8 @@ export function TicketsPanel({ onClose, onBack, onPointsOfSale }: {
       <div className="px-4 py-4 space-y-3">
         {view === 'menu' && (
           <>
+            {/* Paying on the vehicle itself, first: what riders ask about most. */}
+            <OnBoardCard onOpen={() => setView('onboard')} t={t} />
             <BigButton onClick={onPointsOfSale}>{t('Points of sale')}</BigButton>
             <BigButton onClick={() => setView('bilettb')}>{t('Bilet TB')}</BigButton>
             <BigButton onClick={() => setView('sms')}>{t('Buy by SMS')}</BigButton>
@@ -112,6 +116,7 @@ export function TicketsPanel({ onClose, onBack, onPointsOfSale }: {
             <BigButton onClick={() => setView('online')}>{t('Top up online')}</BigButton>
           </>
         )}
+        {view === 'onboard' && <OnBoardGuide t={t} />}
         {view === 'sms' && <SmsView t={t} />}
         {view === 'bilettb' && (
           <AppView

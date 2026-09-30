@@ -190,7 +190,7 @@ export const config = {
   // On by default — one sweep refreshes polylines, stops, and the
   // is_deviated flag in a single pass, so disabling it leaves
   // deviated routes serving stale geometry until someone requests
-  // /shape or /stops and trips the on-demand block-on-stale path.
+  // /shape or /stops and trips the on-demand refresh.
   // Set to `false` to stop proactive info.stb traffic (the sweep is
   // the dominant source of 412 throttling) at the cost of slower
   // deviation detection.

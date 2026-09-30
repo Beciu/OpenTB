@@ -152,8 +152,7 @@ async function eligibleRoutes(): Promise<RoutePair[]> {
 // Fetch one direction's polyline from info.stb, hash-compare against
 // the stored row, and UPSERT. Returns the fresh polyline (or [] on
 // fetch failure / empty upstream) along with whether the hash changed.
-// Used by both the slow sweep loop and the on-demand block-on-stale
-// path.
+// Used by both the slow sweep loop and the on-demand read paths.
 //
 // Failure semantics: fetch errors return { polyline: [], changed: false }
 // rather than throwing so callers can decide whether to error or fall
@@ -395,19 +394,21 @@ export function stopPolylineSync(): void {
   loopRunning = false;
 }
 
-/* ----------------------- block-on-stale read path -------------------------- */
+/* ------------------------ stale-while-refresh read path ---------------------- */
 
 // User-facing read of info.stb polyline pairs. When the DB cache is
 // fresh (both directions within `infoStbPolylineStaleAfterMs`), serves
-// it immediately. When stale or cold, blocks on a single-flight refresh
-// — concurrent readers for the same route share one upstream fetch and
-// resolve together when the UPSERT commits.
+// it immediately. When stale with both directions stored, serves it
+// immediately too and refreshes it behind the reply (refreshBehind).
+// When cold, or with a direction missing, blocks on a single-flight
+// refresh — concurrent readers for the same route share one upstream
+// fetch and resolve together when the UPSERT commits.
 //
 // Failure-backoff (60 s default) prevents hammering a broken upstream.
 // On cold + unhealthy / cold + backoff, returns empty pair + degraded:true
 // so the frontend can render the map without a route line gracefully.
-// On stale + unhealthy / stale + backoff, returns the stale cache +
-// degraded:true.
+// With a direction missing + unhealthy / backoff, returns what is
+// stored + degraded:true.
 //
 // The sweep loop and this on-demand path share the same UPSERT path —
 // the inflight Map prevents redundant fetches when both want the same
@@ -471,18 +472,11 @@ export async function getCachedPolyline(routeId: string, direction: 0 | 1): Prom
   return value;
 }
 
-export async function getOrFetchPolyline(
-  routeId: string,
-  lineId: number,
-): Promise<PolylinePair> {
-  const cutoff = Date.now() - config.infoStbPolylineStaleAfterMs;
-  const cached = await readCachedPair(routeId);
-  if (cached && cached.fetchedAt.getTime() >= cutoff) {
-    return { tour: cached.tour, retour: cached.retour, degraded: false };
-  }
-
+// Fetches both directions from info.stb and stores them, single-flighted
+// per route.
+function refreshPair(routeId: string, lineId: number) {
   const key = `polyline:${routeId}`;
-  const sfResult = await sfPolyline.run(key, async () => {
+  return sfPolyline.run(key, async () => {
     upstreamHealth.assertHealthy('info_stb');
     // Parallel both directions; each grabs a worker slot.
     const [dirA, dirB] = await Promise.all([
@@ -501,7 +495,42 @@ export async function getOrFetchPolyline(
       throw new Error('all directions failed to fetch');
     }
     return { tour: dirA.polyline, retour: dirB.polyline };
-  }).catch((err) => {
+  });
+}
+
+// Stale pairs are refreshed after they have been served, one route at a
+// time. Opening a busy stop asks for all its lines' shapes at once, and
+// refreshing them all together, both directions each, set off info.stb's
+// 412 throttle and held the stop's live times up behind it.
+const refreshingBehind = new Set<string>();
+let behindChain: Promise<unknown> = Promise.resolve();
+function refreshBehind(routeId: string, lineId: number): void {
+  if (refreshingBehind.has(routeId)) return;
+  refreshingBehind.add(routeId);
+  behindChain = behindChain
+    .then(() => refreshPair(routeId, lineId))
+    .catch((err) => log.warn('polyline refresh failed', { routeId, lineId, err: String(err) }))
+    .finally(() => refreshingBehind.delete(routeId));
+}
+
+export async function getOrFetchPolyline(
+  routeId: string,
+  lineId: number,
+): Promise<PolylinePair> {
+  const cutoff = Date.now() - config.infoStbPolylineStaleAfterMs;
+  const cached = await readCachedPair(routeId);
+  if (cached && cached.fetchedAt.getTime() >= cutoff) {
+    return { tour: cached.tour, retour: cached.retour, degraded: false };
+  }
+  // Stale but whole: served as it is (routes change over weeks, not
+  // minutes) while the refresh runs behind it. Blocking here made every
+  // stale line wait on info.stb before the map could draw it.
+  if (cached && cached.tour.length > 0 && cached.retour.length > 0) {
+    refreshBehind(routeId, lineId);
+    return { tour: cached.tour, retour: cached.retour, degraded: false };
+  }
+
+  const sfResult = await refreshPair(routeId, lineId).catch((err) => {
     log.warn('polyline refresh failed', { routeId, lineId, err: String(err) });
     return null;
   });
@@ -527,8 +556,8 @@ export async function getOrFetchPolyline(
 
 /* ----------------------------- stops read path ---------------------------- */
 //
-// Same DB-first / block-on-stale / single-flight shape as the polyline
-// path above. Shares the polyline's refresh function — one upstream
+// DB-first / block-on-stale / single-flight (the polyline path above
+// serves stale pairs at once instead). Shares the polyline's refresh function — one upstream
 // call populates both tables — so a stops-driven refresh also keeps
 // the polyline fresh as a side effect.
 
