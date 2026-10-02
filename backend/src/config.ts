@@ -56,6 +56,11 @@ export const config = {
   //   stopArrivals  → ${url}/${stopId}
   // Query strings (?lang=ro, ?limit=...&offset=...) are appended in code.
   infoStb: {
+    // The App-Id / App-key pair info.stb.ro's own web app sends to its
+    // API. Kept out of the code and the repo: set them in .env (see
+    // foreign-apis/info-stb.md for where to find them).
+    appId: process.env.INFO_STB_APP_ID || '',
+    appKey: process.env.INFO_STB_APP_KEY || '',
     auth: process.env.INFO_STB_AUTH_URL || 'https://info.stb.ro/api/web/v2-6/user/auth',
     notifications: process.env.INFO_STB_NOTIFICATIONS_URL || 'https://info.stb.ro/api/web/v2-6/notifications',
     lines: process.env.INFO_STB_LINES_URL || 'https://info.stb.ro/api/web/v2-6/lines',

@@ -1,8 +1,9 @@
 // Per-line upcoming list for the stop-arrivals endpoint. Live entries
-// (ranked by distance-along-shape, ETA from a class-typical speed; first
-// entry uses info.stb.ro's own arriving_time when it's real-AVL) come
-// first; schedule entries fill afterwards, filtered to arrive after the
-// last live one. Capped at MAX_PER_LINE.
+// (vehicles ranked by distance along the route; info.stb's ETAs paired
+// nearest-first, and OpenTB's own estimate for the vehicles beyond
+// info.stb's list, see etaEstimate) come first; schedule entries fill
+// afterwards, filtered to arrive after the last live one, for trips with
+// no vehicle on the road yet. Capped at MAX_PER_LINE.
 
 import { sql } from 'drizzle-orm';
 import { db } from '../db/client.js';
@@ -28,6 +29,7 @@ import {
 import { getOnBoard, getPlate, type MobiDatasetEntry } from './mobi.js';
 import * as leadTracker from './leadTracker.js';
 import * as vehicleApproach from './vehicleApproach.js';
+import * as etaEstimate from './etaEstimate.js';
 import { log } from '../log.js';
 
 export const MAX_PER_LINE = 12;
@@ -48,6 +50,14 @@ export type UpcomingEntry = {
   passenger_sensor?: EquipmentStatus;
   on_board?: number | null;
   ac?: AcStatus;
+  // Live entries: where arriving_time came from. 'info_stb' = info.stb's
+  // own ETA paired to this vehicle; 'estimate' = OpenTB's estimate for a
+  // vehicle info.stb gave no ETA for (see etaEstimate).
+  eta_source?: 'info_stb' | 'estimate';
+  // Live entries: OpenTB's estimate for this vehicle made before this
+  // poll's info.stb ETAs were learned, rounded like info.stb's. On
+  // info.stb-timed vehicles it shows how well the estimate agrees.
+  eta_model?: number;
   // Registration plate from mo-bi's dataset, on live entries it matched.
   plate?: string;
   // How far the vehicle still has to travel to the stop along the route,
@@ -166,7 +176,12 @@ export async function computeUpcomingForLine(
         vehicles = null;
       }
       if (vehicles) {
-        await addLiveEntries(vehicles, shape, stopPos, stopId, ctx, options, nowUnix, upcoming);
+        // Planned running times to this stop, for estimating the
+        // vehicles info.stb gives no ETA for. Cached per quarter hour.
+        const profile = await etaEstimate.getRunProfile(
+          route.routeId, ctx.direction as 0 | 1, stopId, stopPos, shape, nowUnix,
+        );
+        await addLiveEntries(vehicles, shape, stopPos, stopId, ctx, options, nowUnix, upcoming, profile);
       }
     }
   }
@@ -276,6 +291,9 @@ const HELD_LEAD_JUMP_S = 150;
 const AT_STOP_M = 40;
 const AT_STOP_STALE_ETA_S = 120;
 const FIRST_STOP_M = 300;
+// A vehicle this close to the route's start (measured back from this
+// stop) is at the first stop, waiting to depart.
+const TERMINUS_M = 200;
 
 async function addLiveEntries(
   vehicles: StbVehicle[],
@@ -286,6 +304,7 @@ async function addLiveEntries(
   options: UpcomingOptions,
   nowUnix: number,
   upcoming: UpcomingEntry[],
+  profile: etaEstimate.RunProfile | null,
 ): Promise<void> {
   type Ranked = { v: StbVehicle; distance: number };
   const ranked: Ranked[] = [];
@@ -379,8 +398,12 @@ async function addLiveEntries(
       const offset = distanceAlongShape(shape[0], stopPos, shape);
       return typeof offset === 'number' && offset > FIRST_STOP_M;
     })();
+  // Whether liveEtas[0] was put there here rather than by info.stb; such
+  // an ETA must not teach the estimator.
+  let syntheticLead = false;
   if (leadAtStop) {
     liveEtas.unshift(0);
+    syntheticLead = true;
   }
 
   // info.stb sometimes leaves the lead's ETA out for a few polls while
@@ -396,6 +419,7 @@ async function addLiveEntries(
     const expected = Math.round(prevLead.arrivingTime - elapsed);
     if (elapsed <= HELD_LEAD_MAX_AGE_S && expected >= NOW_ETA_S && liveEtas[0] > expected + HELD_LEAD_JUMP_S) {
       liveEtas.unshift(expected);
+      syntheticLead = true;
     }
   }
 
@@ -411,22 +435,70 @@ async function addLiveEntries(
     );
   }
 
+  // ---- ETAs: info.stb's where it gave one, OpenTB's estimate beyond ----
+  const lineKey = etaEstimate.calibKey(ctx.infoStbId, ctx.direction);
+  const histKey = etaEstimate.stopKey(ctx.infoStbId, ctx.direction, stopId);
+  const estimateFor = (d: number) => etaEstimate.estimate(lineKey, histKey, ctx.cls, d, profile);
+  // Out-of-sample check, before this poll teaches anything.
+  const modelEtas = filtered.map((r) => {
+    const e = estimateFor(r.distance);
+    return e ? etaEstimate.roundLikeInfoStb(e.seconds) : null;
+  });
+  // Every ETA info.stb itself gave, paired to its vehicle, teaches the
+  // estimator its current curve for this stop.
+  for (let i = 0; i < Math.min(liveEtas.length, filtered.length); i++) {
+    if (i === 0 && syntheticLead) continue;
+    const d = filtered[i].distance;
+    etaEstimate.observe(histKey, d, liveEtas[i]);
+    etaEstimate.teach(lineKey, liveEtas[i], d, profile ? etaEstimate.plannedRun(profile, d) : null);
+  }
+  // A vehicle at the line's first stop is waiting out its layover: when
+  // it leaves is the timetable's call, so it gets no estimate (its trip
+  // shows as a timetable row instead).
+  const routeStart = distanceAlongShape(shape[0], stopPos, shape);
+  const atTerminus = (d: number) => typeof routeStart === 'number' && d >= routeStart - TERMINUS_M;
+  const horizonEnd = 'mode' in options && options.mode === 'window'
+    ? options.toUnix - nowUnix
+    : options.horizonSeconds;
+  // Estimates only fill in behind info.stb's own list, and only when it
+  // gave this line at least one live ETA. A vehicle info.stb leaves out
+  // entirely is usually not on its way yet: the night buses wait at the
+  // Piata Unirii hub, 76 m from the stop, for their synchronised departure
+  // (2026-09-26), and an estimate would call them "now" for half an hour.
+  const canEstimate = (ctx.upstreamLiveEtas?.length ?? 0) > 0;
+
+  let lastEta = -Infinity;
   for (let i = 0; i < filtered.length; i++) {
     const { v } = filtered[i];
+    // info.stb's ETA, zipped in ranked order; beyond its list, OpenTB's
+    // estimate from the vehicle's position (never earlier than the
+    // vehicle ahead, never past the look-ahead window).
+    let arriving_time: number | null = liveEtas[i] ?? null;
+    let eta_source: 'info_stb' | 'estimate' | undefined = arriving_time != null ? 'info_stb' : undefined;
+    if (arriving_time == null && canEstimate && !atTerminus(filtered[i].distance)) {
+      const e = estimateFor(filtered[i].distance);
+      if (e) {
+        const t = Math.max(etaEstimate.roundLikeInfoStb(e.seconds), lastEta);
+        if (t <= horizonEnd) {
+          arriving_time = t;
+          eta_source = 'estimate';
+        }
+      }
+    }
+    if (arriving_time != null) lastEta = Math.max(lastEta, arriving_time);
     const fleetNum = parseInt(v.fleet, 10);
     const info = await lookupVehicle(Number.isFinite(fleetNum) ? fleetNum : null);
     const ac = await resolveAc(Number.isFinite(fleetNum) ? fleetNum : null, info);
     const ds = options.datasetByThId?.get(v.fleet);
     const plate = getPlate(ds);
-    // Per-vehicle ETA from info.stb's upcoming[] list, zipped in
-    // ranked order. Vehicles past the end of the list get null —
-    // info.stb gave us no estimate, we don't fabricate.
-    const arriving_time = liveEtas[i] ?? null;
     const arriving_unix = arriving_time != null ? nowUnix + arriving_time : null;
+    const model = modelEtas[i];
     upcoming.push({
       arriving_time,
       arriving_unix,
       is_live: true,
+      ...(eta_source ? { eta_source } : {}),
+      ...(model != null ? { eta_model: model } : {}),
       fleet: v.fleet,
       model: info.model,
       passenger_sensor: resolvePassengerSensor(info),

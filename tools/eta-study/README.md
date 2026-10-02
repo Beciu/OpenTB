@@ -34,6 +34,38 @@ the line's speed learned from info.stb (error ~85-105 s), or better, the GTFS
 running time from the vehicle's position times a per-line factor (~60-70 s).
 Like info.stb's, such estimates ignore traffic.
 
+## OpenTB's own estimate (backend/src/services/etaEstimate.ts)
+
+Built from the result above, for the live vehicles info.stb leaves without an
+ETA (it lists about three per line):
+
+1. **info.stb's own curve.** Every ETA info.stb gives for a vehicle at a known
+   distance is a point on its curve for that line and stop. The last 10 minutes
+   of points are kept per (line, direction, stop), merged per 30 s and made
+   monotone; an estimate reads the curve at the vehicle's distance.
+2. **Shape between and beyond the points** comes from the GTFS running times
+   (a run profile per line and stop, rebuilt per quarter hour from the trips
+   passing each upstream stop around now; regional PV1 routes matched to the
+   stop by position). Beyond the farthest point the last stretch's pace
+   continues; with no points yet, planned time x the line's learned factor.
+3. **No run profile** (stb-<id> lines): the same curve in plain distance, with
+   the line's learned speed.
+4. Rounded to whole minutes like info.stb; never earlier than the vehicle ahead;
+   nothing for a vehicle waiting at its first stop, past the look-ahead window,
+   or on a line info.stb gives no live ETA at all (a night bus waiting at the
+   Piata Unirii hub would read "now" for half an hour).
+
+API: live entries carry `eta_source` (`info_stb` | `estimate`) and `eta_model`
+(the estimate before that poll's info.stb ETAs were learned, for monitoring).
+The panel tags estimated times "estimated"; the timetable stays the fallback
+for trips with no vehicle on the road.
+
+Replay of the study data (`eta_replay.mjs`, predict-then-learn, 3,810 long
+pairs): estimate within 60 s of info.stb's ETA for 95% (day 97%, night 89%),
+exact minute 67%. Live case, predicting the farthest vehicle from the nearer
+ones (1,216): within 60 s 94% (day 97%, night 85%), within 120 s 97%. For scale,
+distance / class speed gets 58%. `estimate_unit_test.mjs`: 19 checks.
+
 ## Files
 
 - `eta_sampler.mjs` - runs inside the backend container on the compiled
@@ -51,5 +83,12 @@ Like info.stb's, such estimates ignore traffic.
   coverage).
 - `eta_schedule.py` - T8, T9, T12: compares each ETA with the GTFS running time
   from the vehicle's point to the stop (reads the DB through `docker exec`).
+
+- `eta_replay.mjs` - replays pairs through the estimator inside the backend
+  container (no upstream requests); `DEBUG_LINE=137` prints one line's readings.
+- `estimate_unit_test.mjs` - unit checks of the estimator's pure parts.
+- `live_watch.mjs` + `live_analyze.py` - live check through /arrivals, one stop
+  every GAP ms: agreement with info.stb (out of sample), handover jumps when an
+  estimated vehicle gets info.stb's ETA, arrival reality check.
 
 Run the Python scripts from the folder holding the .jsonl files (numpy needed).

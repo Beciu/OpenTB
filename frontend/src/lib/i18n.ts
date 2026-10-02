@@ -293,7 +293,14 @@ const RO: Record<string, string> = {
   '{distance} away': 'la {distance}',
   'Registration plate': 'Număr de înmatriculare',
   '{n} more on the line page': 'încă {n:de} pe pagina liniei',
+  'Back to normal since {time}': 'Circulă normal de la {time}',
+  'Line warnings': 'Avertizări pe linii',
+  'STB warnings on each line in the arrivals tab. A problem shows while it lasts, then for this long once it is solved; other notices for this long after they are posted. 0 turns them off there; the Alerts tab still lists them all.':
+    'Avertizările STB de pe fiecare linie, în tabul de sosiri. O problemă apare cât durează, apoi încă atât după ce s-a rezolvat; celelalte anunțuri, atât după ce au fost publicate. 0 le ascunde acolo; tabul Alerte le arată în continuare pe toate.',
   'No AC data for this vehicle': 'Nu avem date despre AC pentru acest vehicul',
+  'estimated': 'estimat',
+  'OpenTB’s estimate from where the vehicle is: info.stb gives no time for it.':
+    'Estimarea OpenTB după poziția vehiculului: info.stb nu dă un timp pentru el.',
 
   // --- Buying a ticket (TicketsPanel)
   'Back': 'Înapoi',

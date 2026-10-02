@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import DOMPurify from 'dompurify';
-import type { Alert, ArrivalLine, StopArrivalsResponse, UpcomingEntry } from '../types';
+import type { Alert, AlertsResponse, ArrivalLine, StopArrivalsResponse, UpcomingEntry } from '../types';
 import { fetchAlerts } from '../api';
 import { hasEta, lineKey, visibleLines } from '../lib/arrivals';
 import { formatDistance, formatEta, formatRelativeDate } from '../format';
@@ -53,8 +53,13 @@ const OPERATOR_NAMES: Record<string, string> = {
   regioserv: 'Regio Serv',
 };
 
-// Alerts older than this are history, not news, beside live arrivals.
-const ALERT_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+// A line's card shows its incident (a disruption: blocked, diverted,
+// suspended) for as long as it lasts, then the "alertHours" setting
+// more once STB says the line is back to normal, marked as over. A new
+// incident replaces it at once. Other notices (route changes for
+// events, new lines) show for alertHours after they were posted. At 0
+// the cards show none.
+const HOUR_MS = 60 * 60 * 1000;
 const ALERTS_REFRESH_MS = 5 * 60 * 1000;
 
 // Every card's vehicle sits in the same slot, bottom-aligned, so bodies
@@ -132,32 +137,63 @@ function useStableLines(data: StopArrivalsResponse | null, timetableOnly: boolea
   }, [data, limit, timetableOnly]);
 }
 
-// STB's service alerts of the last day, by line name, newest first.
-function useRecentAlerts(): Map<string, Alert[]> {
-  const [alerts, setAlerts] = useState<Alert[]>([]);
+// What a line's card says about STB's alerts: its incident, ongoing
+// (`resolvedAt` null) or over within the alertHours setting, else its
+// newest other notice of the last alertHours. `more` counts the line's
+// other alerts, all listed on the line page.
+type LineNotice = { alert: Alert; resolution: Alert | null; resolvedAt: number | null; more: number };
+
+function useLineNotices(): Map<string, LineNotice> {
+  const alertHours = useSettings((s) => s.alertHours);
+  const [data, setData] = useState<AlertsResponse | null>(null);
   useEffect(() => {
     let cancelled = false;
     const load = () => fetchAlerts()
-      .then((a) => !cancelled && setAlerts(a.notifications ?? []))
+      .then((a) => !cancelled && setData(a))
       .catch(() => undefined);
     load();
     const id = setInterval(load, ALERTS_REFRESH_MS);
     return () => { cancelled = true; clearInterval(id); };
   }, []);
   return useMemo(() => {
-    const since = Date.now() - ALERT_MAX_AGE_MS;
-    const m = new Map<string, Alert[]>();
-    for (const a of alerts) {
-      if ((a.created_at ?? 0) < since) continue;
+    const m = new Map<string, LineNotice>();
+    if (!data || alertHours === 0) return m;
+    const now = Date.now();
+    const keepMs = alertHours * HOUR_MS;
+    const byId = new Map((data.notifications ?? []).map((a) => [a.id, a]));
+    const byLine = new Map<string, Alert[]>();
+    for (const a of data.notifications ?? []) {
       for (const l of a.lines ?? []) {
-        const list = m.get(l.name) ?? [];
+        const list = byLine.get(l.name) ?? [];
         if (!list.includes(a)) list.push(a);
-        m.set(l.name, list);
+        byLine.set(l.name, list);
       }
     }
-    for (const list of m.values()) list.sort((x, y) => (y.created_at ?? 0) - (x.created_at ?? 0));
+    for (const [name, list] of byLine) {
+      let shown: Omit<LineNotice, 'more'> | null = null;
+      const inc = data.line_incidents?.[name];
+      const alert = inc ? byId.get(inc.alert_id) : undefined;
+      if (inc && alert) {
+        if (inc.resolved_at == null) {
+          shown = { alert, resolution: null, resolvedAt: null };
+        } else if (now - inc.resolved_at < keepMs) {
+          shown = { alert, resolution: byId.get(inc.resolution_id ?? -1) ?? null, resolvedAt: inc.resolved_at };
+        }
+      }
+      if (!shown) {
+        // No incident to tell about: the newest other notice, if recent.
+        const other = list
+          .filter((a) => a.deviation_state !== 'likely' && a.deviation_state !== 'unlikely')
+          .filter((a) => (a.created_at ?? 0) >= now - keepMs)
+          .sort((x, y) => (y.created_at ?? 0) - (x.created_at ?? 0))[0];
+        if (other) shown = { alert: other, resolution: null, resolvedAt: null };
+      }
+      if (!shown) continue;
+      const used = [shown.alert, shown.resolution].filter(Boolean).length;
+      m.set(name, { ...shown, more: Math.max(0, list.length - used) });
+    }
     return m;
-  }, [alerts]);
+  }, [data, alertHours]);
 }
 
 export function ArrivalsPanel({
@@ -166,7 +202,7 @@ export function ArrivalsPanel({
 }: Props) {
   const t = useT();
   const lines = useStableLines(data, timetableOnly);
-  const alertsByLine = useRecentAlerts();
+  const noticeByLine = useLineNotices();
   return (
     <aside
       className="
@@ -269,13 +305,13 @@ export function ArrivalsPanel({
           </div>
         )}
         {!error && data &&
-          lines.map((L) => <LineBlock key={lineKey(L)} line={L} alerts={alertsByLine.get(L.name) ?? []} t={t} />)}
+          lines.map((L) => <LineBlock key={lineKey(L)} line={L} notice={noticeByLine.get(L.name) ?? null} t={t} />)}
       </div>
     </aside>
   );
 }
 
-function LineBlock({ line, alerts, t }: { line: ArrivalLine; alerts: Alert[]; t: Translate }) {
+function LineBlock({ line, notice, t }: { line: ArrivalLine; notice: LineNotice | null; t: Translate }) {
   const lang = useLang();
   const limit = useSettings((s) => s.vehiclesPerLine);
   const items = line.vehicles_upcoming.filter(hasEta).slice(0, limit);
@@ -351,7 +387,7 @@ function LineBlock({ line, alerts, t }: { line: ArrivalLine; alerts: Alert[]; t:
         </button>
       </div>
 
-      {alerts.length > 0 && <LineAlerts alerts={alerts} href={href} t={t} />}
+      {notice && <LineAlerts notice={notice} href={href} t={t} />}
 
       {open && items.length > 0 && (
         <ul className="mt-2.5 space-y-2">
@@ -412,6 +448,14 @@ function VehicleCard({ entry, line, t }: { entry: UpcomingEntry; line: ArrivalLi
           </span>
           <LiveDot t={t} />
           <ClockTime unix={entry.arriving_unix} />
+          {entry.eta_source === 'estimate' && (
+            <span
+              title={t('OpenTB’s estimate from where the vehicle is: info.stb gives no time for it.')}
+              className="text-[11px] font-medium px-1.5 py-px rounded-md bg-[color:var(--color-surface-2)] text-[color:var(--color-text-2)]"
+            >
+              {t('estimated')}
+            </span>
+          )}
         </div>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px]">
           {/* Every vehicle says where it stands on AC, "Unknown" included. */}
@@ -464,26 +508,45 @@ function ScheduledRow({ entry, t }: { entry: UpcomingEntry; t: Translate }) {
   );
 }
 
-// The line's alerts of the last day: the newest one's title, unfolding
-// to its text; more than one links on to the line's page.
-function LineAlerts({ alerts, href, t }: { alerts: Alert[]; href: string; t: Translate }) {
+// The line's notice (useLineNotices): its title, unfolding to its text;
+// the line's other alerts are linked on its page. An incident that is
+// over turns green and says since when the line runs normally.
+function LineAlerts({ notice, href, t }: { notice: LineNotice; href: string; t: Translate }) {
   const locale = useLocale();
   const [open, setOpen] = useState(false);
-  const a = alerts[0];
+  const { alert: a, resolution, resolvedAt, more } = notice;
+  const over = resolvedAt != null;
   return (
-    <div className="mt-2 rounded-[12px] bg-[rgb(244_180_58/0.12)] text-[color:var(--color-text-1)]">
+    <div className={`mt-2 rounded-[12px] text-[color:var(--color-text-1)] ${over ? 'bg-[rgb(74_222_128/0.10)]' : 'bg-[rgb(244_180_58/0.12)]'}`}>
       <button
         type="button"
         onClick={() => setOpen((o) => !o)}
         aria-expanded={open}
         className="w-full text-left flex items-start gap-2 px-3 py-2"
       >
-        <span className="mt-0.5 text-[color:var(--color-warn)]"><WarningIcon /></span>
-        <span className={`flex-1 min-w-0 text-[13px] font-semibold leading-snug ${open ? '' : 'line-clamp-2'}`}>{a.title}</span>
+        <span className={`mt-0.5 ${over ? 'text-[color:var(--color-ok)]' : 'text-[color:var(--color-warn)]'}`}>
+          {over ? <ResolvedIcon /> : <WarningIcon />}
+        </span>
+        <span className="flex-1 min-w-0">
+          <span className={`block text-[13px] leading-snug ${over ? 'font-medium text-[color:var(--color-text-2)]' : 'font-semibold'} ${open ? '' : 'line-clamp-2'}`}>
+            {a.title}
+          </span>
+          {over && (
+            <span className="block mt-0.5 text-[12px] font-semibold text-[color:var(--color-ok)]">
+              {t('Back to normal since {time}', { time: endedAt(resolvedAt, locale) })}
+            </span>
+          )}
+        </span>
         <span className="mt-0.5 text-[color:var(--color-text-3)]"><ChevronIcon open={open} small /></span>
       </button>
       {open && (
         <div className="px-3 pb-2.5 pl-9">
+          {resolution?.message && (
+            <div
+              className="prose-opentb mb-2 text-[12px] text-[color:var(--color-text-1)]"
+              dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(resolution.message) }}
+            />
+          )}
           {a.message && (
             <div
               className="prose-opentb text-[12px] text-[color:var(--color-text-2)]"
@@ -492,11 +555,11 @@ function LineAlerts({ alerts, href, t }: { alerts: Alert[]; href: string; t: Tra
           )}
           <p className="mt-1.5 text-[11px] text-[color:var(--color-text-3)]">
             {formatRelativeDate(a.created_at, locale)}
-            {alerts.length > 1 && (
+            {more > 0 && (
               <>
                 {' · '}
                 <Link to={href} className="underline hover:text-[color:var(--color-text-1)]">
-                  {t('{n} more on the line page', { n: alerts.length - 1 })}
+                  {t('{n} more on the line page', { n: more })}
                 </Link>
               </>
             )}
@@ -505,6 +568,19 @@ function LineAlerts({ alerts, href, t }: { alerts: Alert[]; href: string; t: Tra
       )}
     </div>
   );
+}
+
+// "13:50", or "Wed 22:40" when that was not today (Bucharest time).
+function endedAt(ms: number, locale: string): string {
+  const tz = 'Europe/Bucharest';
+  const day = (d: Date) => d.toLocaleDateString('en-CA', { timeZone: tz });
+  const today = day(new Date(ms)) === day(new Date());
+  return new Date(ms).toLocaleString(locale, {
+    ...(today ? {} : { weekday: 'short' }),
+    hour: '2-digit',
+    minute: '2-digit',
+    timeZone: tz,
+  });
 }
 
 // A Romanian registration plate: white, the blue EU band with RO.
@@ -596,6 +672,16 @@ function WheelchairIcon() {
       <circle cx="10" cy="4" r="1.6" fill="currentColor" stroke="none" />
       <path d="M10 7.5v6h5l2.5 5.5M10 10h4.5" />
       <path d="M7.2 11.2a5 5 0 1 0 7.3 6.2" />
+    </svg>
+  );
+}
+
+function ResolvedIcon() {
+  return (
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden className="shrink-0">
+      <circle cx="12" cy="12" r="9" />
+      <path d="m8 12.5 2.8 2.8L16 10" />
     </svg>
   );
 }

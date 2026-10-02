@@ -1,5 +1,6 @@
 import { Hono } from 'hono';
 import { getActiveAlerts } from '../services/alertsSync.js';
+import { lineIncidents } from '../services/alertClassifier.js';
 import { db } from '../db/client.js';
 import { routes as routesTable } from '../db/schema.js';
 import { eq } from 'drizzle-orm';
@@ -60,7 +61,30 @@ alertsRouter.get('/alerts', async (c) => {
       if (untilUnix != null && (n.created_at == null || n.created_at > untilUnix)) return false;
       return true;
     });
-    return c.json({ notifications: filtered });
+    // Per line, the incident riders should hear about (alertClassifier
+    // lineIncidents): the newest one still going on, else the one that
+    // ended last and when. Worked out from every active alert, whatever
+    // the since/until filters, since the alert that ended an incident
+    // can be older or newer than the window.
+    const all_ = all.notifications ?? [];
+    const incidents = lineIncidents(all_.map((n) => ({
+      id: n.id,
+      title: n.title ?? null,
+      message: n.message ?? null,
+      lines: n.lines ?? null,
+      deviationState: n.deviation_state ?? null,
+      createdAt: n.created_at ?? null,
+    })));
+    const line_incidents = Object.fromEntries(
+      [...incidents]
+        .filter(([name]) => !acceptedNames || acceptedNames.has(name))
+        .map(([name, i]) => [name, {
+          alert_id: i.alert.id,
+          resolution_id: i.resolution?.id ?? null,
+          resolved_at: i.resolvedAt,
+        }]),
+    );
+    return c.json({ notifications: filtered, line_incidents });
   } catch (err) {
     log.warn('alerts read failed', { err: String(err) });
     return c.json({ error: 'ALERTS_UNAVAILABLE' }, 503);

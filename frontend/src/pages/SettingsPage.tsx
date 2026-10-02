@@ -1,4 +1,4 @@
-import { MAX_WEATHER_HOURS, useSettings, type Language, type Theme } from '../store';
+import { MAX_ALERT_HOURS, MAX_WEATHER_HOURS, useSettings, type Language, type Theme } from '../store';
 import { useWeatherFit } from '../lib/weatherFit';
 import type { StopArrivalsSource } from '../types';
 import { PageHeader } from '../components/PageHeader';
@@ -19,6 +19,7 @@ export function SettingsPage() {
     vehicleGlide, setVehicleGlide,
     clusterAnimation, setClusterAnimation,
     weatherHours, setWeatherHours,
+    alertHours, setAlertHours,
     language, setLanguage,
     theme, setTheme,
   } = useSettings();
@@ -77,6 +78,19 @@ export function SettingsPage() {
                 { value: '14400', label: '4h' },
                 { value: '28800', label: '8h' },
               ]}
+            />
+          </Row>
+          <Row
+            title={t('Line warnings')}
+            description={t('STB warnings on each line in the arrivals tab. A problem shows while it lasts, then for this long once it is solved; other notices for this long after they are posted. 0 turns them off there; the Alerts tab still lists them all.')}
+          >
+            <Slider
+              value={alertHours}
+              min={0}
+              max={MAX_ALERT_HOURS}
+              onChange={setAlertHours}
+              label={t('Line warnings')}
+              format={(n) => (n === 0 ? t('Off') : t('{n} h', { n }))}
             />
           </Row>
         </Group>

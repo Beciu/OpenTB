@@ -323,34 +323,102 @@ export type AlertForAggregation = {
   createdAt: number | null;
 };
 
-// Internal: one "open" deviation event in the per-line timeline walk.
-// An empty `locations` array represents a deviation alert whose text
-// didn't reveal a specific street/stop (rare — usually a brief
+// "Still" — a deviation alert restating one already under way.
+const RE_STILL = /\bin continuare\b/;
+
+// Internal: one deviation event in the per-line timeline walk. An empty
+// `locations` array represents a deviation alert whose text didn't
+// reveal a specific street/stop (rare — usually a brief
 // continuation/restatement alert). Untargeted deviations are only
 // closed by an untargeted resumption.
-type OpenEvent = { locations: string[] };
+type LineEvent<A> = {
+  locations: string[];
+  // The alerts about it, oldest first: the one that opened it, then any
+  // location-less continuations ("este blocată în continuare").
+  alerts: A[];
+  // The resumption alert that closed it; null while it is open.
+  closedBy: A | null;
+};
 
-// Derives the current state of ONE line from the chronological sequence
-// of alerts that mention it.
+// Walks the chronological sequence of alerts that mention ONE line.
 //
 // The algorithm:
 //   - Walk alerts in created_at order, oldest first.
 //   - On a `likely` alert with extracted locations → open a new event.
-//   - On a `likely` alert with no extracted locations → if another
-//     event is already open for this line, treat as continuation
-//     (no-op); else open an untargeted event.
+//   - On a `likely` alert with no extracted locations, or one that says
+//     it is still so ("în continuare") → if another event is already
+//     open for this line, treat as continuation of the newest one; else
+//     open an untargeted event. A "still blocked" alert names where the
+//     replacement shuttle runs ("intre Ghencea si Piata Presei"), not
+//     where the blockage is, so its places mustn't open a new event.
 //   - On an `unlikely` alert with extracted locations → close any open
 //     event whose locations overlap any of these (`anyLocationMatch`).
 //     This is how a *targeted* resumption ("funcționează normal pe Sos.
 //     X") cancels exactly the deviations at X without claiming to
-//     resolve a parallel deviation on Sos. Y.
-//   - On an `unlikely` alert with no extracted locations → clear every
+//     resolve a parallel deviation on Sos. Y. It closes the line's
+//     untargeted events too when no targeted one stays open: their
+//     place was never known, and this resumption names the line ("Este
+//     afectată și linia 62", then "Liniile 62, 69 și 96 funcționează
+//     normal pe Bd. Eroilor").
+//   - On an `unlikely` alert with no extracted locations → close every
 //     open event for the line. This is the *untargeted* "Linia X
 //     funcționează normal de la ora HH:MM" form STB uses when the line
 //     is fully back to normal.
 //   - `unknown` alerts are inert — they don't open events and don't
-//     close them, but they do count as "we saw an alert" for the final
-//     state collapse.
+//     close them, but they do count as "we saw an alert".
+function walkLine<A extends AlertForAggregation>(alerts: A[]): {
+  open: LineEvent<A>[];
+  closed: LineEvent<A>[];
+  sawAlert: boolean;
+  sawClassifiable: boolean;
+} {
+  const sorted = [...alerts].sort(
+    (a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0),
+  );
+  let open: LineEvent<A>[] = [];
+  const closed: LineEvent<A>[] = [];
+  let sawAlert = false;
+  let sawClassifiable = false;
+  for (const a of sorted) {
+    sawAlert = true;
+    const ds = a.deviationState;
+    if (ds !== 'likely' && ds !== 'unlikely') continue;
+    sawClassifiable = true;
+
+    const text = `${a.title ?? ''} ${a.message ?? ''}`;
+    const locs = extractLocations(text);
+
+    if (ds === 'likely') {
+      if (locs.length === 0 || (open.length > 0 && RE_STILL.test(normalize(text)))) {
+        // Continuation alert / location-less deviation. Reinforces an
+        // existing open event for this line; only opens a new one if
+        // nothing's open yet.
+        if (open.length === 0) open.push({ locations: [], alerts: [a], closedBy: null });
+        else open[open.length - 1].alerts.push(a);
+      } else {
+        open.push({ locations: locs, alerts: [a], closedBy: null });
+      }
+    } else {
+      // unlikely (resumption). Untargeted closes everything for this
+      // line; targeted closes the open events that share at least one
+      // location with it. Untargeted opens (locations: []) are not
+      // matched by a targeted resumption and stay open.
+      const matches = (o: LineEvent<A>) => o.locations.length > 0 && anyLocationMatch(o.locations, locs);
+      const targetedLeft = open.some((o) => o.locations.length > 0 && !matches(o));
+      const still: LineEvent<A>[] = [];
+      for (const o of open) {
+        const ends = locs.length === 0 || matches(o) || (o.locations.length === 0 && !targetedLeft);
+        if (ends) closed.push({ ...o, closedBy: a });
+        else still.push(o);
+      }
+      open = still;
+    }
+  }
+  return { open, closed, sawAlert, sawClassifiable };
+}
+
+// Derives the current state of ONE line from the alerts that mention it
+// (walkLine).
 //
 // Final state:
 //   - any event still open  → `likely`
@@ -361,59 +429,16 @@ type OpenEvent = { locations: string[] };
 //     deviation — see the no-alerts-default rule)
 export function deriveLineState(alerts: AlertForAggregation[]): DeviationState {
   if (alerts.length === 0) return 'unlikely';
-  const sorted = [...alerts].sort(
-    (a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0),
-  );
-  let open: OpenEvent[] = [];
-  let sawAlert = false;
-  let sawClassifiable = false;
-  for (const a of sorted) {
-    sawAlert = true;
-    const ds = a.deviationState;
-    if (ds !== 'likely' && ds !== 'unlikely') continue;
-    sawClassifiable = true;
-
-    const locs = extractLocations(`${a.title ?? ''} ${a.message ?? ''}`);
-
-    if (ds === 'likely') {
-      if (locs.length === 0) {
-        // Continuation alert / location-less deviation. Reinforces an
-        // existing open event for this line; only opens a new one if
-        // nothing's open yet.
-        if (open.length === 0) open.push({ locations: [] });
-      } else {
-        open.push({ locations: locs });
-      }
-    } else {
-      // unlikely (resumption)
-      if (locs.length === 0) {
-        // Untargeted resumption — clears everything for this line.
-        open = [];
-      } else {
-        // Targeted: drop open events that share at least one location
-        // with this resumption. Untargeted opens (locations: []) are
-        // not matched by a targeted resumption and stay open.
-        open = open.filter((o) => {
-          if (o.locations.length === 0) return true;
-          return !anyLocationMatch(o.locations, locs);
-        });
-      }
-    }
-  }
-
+  const { open, sawAlert, sawClassifiable } = walkLine(alerts);
   if (open.length > 0) return 'likely';
   if (sawClassifiable) return 'unlikely';
   if (sawAlert) return 'unknown';
   return 'unlikely';
 }
 
-// Build the per-line map for all currently-active alerts. Buckets each
-// alert into every line short_name it mentions, then derives the state
-// for that line by walking its own bucket.
-export function buildStateByLine(
-  alerts: AlertForAggregation[],
-): Map<string, DeviationState> {
-  const buckets = new Map<string, AlertForAggregation[]>();
+// Buckets each alert into every line short_name it mentions.
+function bucketByLine<A extends AlertForAggregation>(alerts: A[]): Map<string, A[]> {
+  const buckets = new Map<string, A[]>();
   for (const a of alerts) {
     const lineArr = a.lines as Array<{ name?: string }> | null;
     if (!Array.isArray(lineArr)) continue;
@@ -425,11 +450,88 @@ export function buildStateByLine(
       else buckets.set(name, [a]);
     }
   }
+  return buckets;
+}
+
+// Build the per-line map for all currently-active alerts, deriving the
+// state for each line by walking its own bucket.
+export function buildStateByLine(
+  alerts: AlertForAggregation[],
+): Map<string, DeviationState> {
   const out = new Map<string, DeviationState>();
-  for (const [name, bucket] of buckets) {
+  for (const [name, bucket] of bucketByLine(alerts)) {
     out.set(name, deriveLineState(bucket));
   }
   return out;
+}
+
+/* ============================ per-line incident =========================== */
+
+// The incident to tell riders about on one line: the newest event still
+// open (`resolution` null), else the one that ended last. A new incident
+// takes over from an ended one as soon as it opens.
+export type LineIncident<A> = {
+  // The newest alert about the incident (a continuation, if any).
+  alert: A;
+  // The resumption that ended it; null while it is ongoing.
+  resolution: A | null;
+  // When it ended, epoch ms: the time the resumption names ("de la ora
+  // 13:50"), else when it was posted. Null while ongoing.
+  resolvedAt: number | null;
+};
+
+const newestOf = <A extends AlertForAggregation>(e: LineEvent<A>): A => e.alerts[e.alerts.length - 1];
+
+export function lineIncident<A extends AlertForAggregation>(alerts: A[]): LineIncident<A> | null {
+  const { open, closed } = walkLine(alerts);
+  if (open.length > 0) {
+    const e = open.reduce((x, y) => ((newestOf(y).createdAt ?? 0) >= (newestOf(x).createdAt ?? 0) ? y : x));
+    return { alert: newestOf(e), resolution: null, resolvedAt: null };
+  }
+  let best: LineIncident<A> | null = null;
+  for (const e of closed) {
+    const at = resumedAt(e.closedBy!);
+    if (best == null || (at ?? 0) >= (best.resolvedAt ?? 0)) {
+      best = { alert: newestOf(e), resolution: e.closedBy, resolvedAt: at };
+    }
+  }
+  return best;
+}
+
+export function lineIncidents<A extends AlertForAggregation>(alerts: A[]): Map<string, LineIncident<A>> {
+  const out = new Map<string, LineIncident<A>>();
+  for (const [name, bucket] of bucketByLine(alerts)) {
+    const inc = lineIncident(bucket);
+    if (inc) out.set(name, inc);
+  }
+  return out;
+}
+
+// STB posts a resumption a few minutes after service is back and says
+// when it was: "funcționează normal ... de la ora 13:50", posted at
+// 13:56. That stated time, on the posting day in Bucharest, is when the
+// line was back to normal; one later than the posting is the day
+// before's. Without one (or with an implausible one) the posting time
+// stands.
+const RE_RESUMED_AT = /de la (?:ora|orele)\s*(\d{1,2})[:.](\d{2})/i;
+const RESUMED_AT_MAX_LAG_MS = 12 * 3600 * 1000;
+const bucharestClock = new Intl.DateTimeFormat('en-GB', {
+  timeZone: 'Europe/Bucharest', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
+});
+
+function resumedAt(a: AlertForAggregation): number | null {
+  const posted = a.createdAt;
+  if (posted == null) return null;
+  const m = RE_RESUMED_AT.exec(`${a.title ?? ''} ${a.message ?? ''}`);
+  if (!m) return posted;
+  const h = Number(m[1]);
+  const min = Number(m[2]);
+  if (h > 23 || min > 59) return posted;
+  const parts = Object.fromEntries(bucharestClock.formatToParts(new Date(posted)).map((p) => [p.type, p.value]));
+  const sinceMidnight = ((Number(parts.hour) * 60 + Number(parts.minute)) * 60 + Number(parts.second)) * 1000;
+  let at = posted - sinceMidnight + (h * 60 + min) * 60 * 1000;
+  if (at > posted + 60_000) at -= 24 * 3600 * 1000;
+  return posted - at <= RESUMED_AT_MAX_LAG_MS ? at : posted;
 }
 
 // Per-route lookup with alias fallback. Absence from the map means the

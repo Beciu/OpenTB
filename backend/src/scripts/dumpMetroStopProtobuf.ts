@@ -107,8 +107,8 @@ async function main() {
   }
   // Mint a fresh User-Info token directly (avoid the cooldown/cache layer).
   const HEADERS = {
-    'App-Id':       '<INFO_STB_APP_ID>',
-    'App-key':      '<INFO_STB_APP_KEY>',
+    'App-Id':       config.infoStb.appId,
+    'App-key':      config.infoStb.appKey,
     'Source':       'ro.radcom.smartcity.web',
     'OS-Type':      'Web',
     'App-Version':  '1.0.0',

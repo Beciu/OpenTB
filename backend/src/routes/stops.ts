@@ -652,7 +652,7 @@ stopsRouter.get('/stops/:stopId/arrivals', async (c) => {
 
   const todayYmd = todayLocalYmd();
 
-  // mode-A processing: info.stb hour-grid schedule + info.stb /vehicles.
+  // mode-A processing: info.stb hour-grid schedule (no live overlay, below).
   // No GTFS substitution at any step.
   for (const g of stbModeAGroups) {
     if (classFilterSet && !classFilterSet.has(g.class)) continue;
@@ -662,9 +662,6 @@ stopsRouter.get('/stops/:stopId/arrivals', async (c) => {
     // platforms (each has its own (line, stop, dir) timetable). Skipped
     // entirely when caller asked for live-only.
     const istbScheduleEntries: UpcomingEntry[] = [];
-    // The timetable came back and puts nothing within NO_LIVE_SOON_S:
-    // then there is no vehicle to ask info.stb about.
-    let noneSoon = false;
     if (wantsGtfs) {
       const allTimes: number[] = [];
       // Empty grid on every platform = info.stb has no schedule to give
@@ -686,8 +683,6 @@ stopsRouter.get('/stops/:stopId/arrivals', async (c) => {
         }
       }
       allTimes.sort((a, b) => a - b);
-      const known = gridPresent || allTimes.length > 0;
-      noneSoon = known && !(allTimes.length > 0 && allTimes[0] - nowUnix <= NO_LIVE_SOON_S);
       for (const t of allTimes) {
         istbScheduleEntries.push({
           arriving_time: t - nowUnix,
@@ -697,47 +692,14 @@ stopsRouter.get('/stops/:stopId/arrivals', async (c) => {
       }
     }
 
-    // Live overlay from info.stb /vehicles. Health-gated inside the
-    // function; when info.stb is sick, returns [].
-    let istbLiveEntries: UpcomingEntry[] = [];
-    if (wantsInfoStb && !noneSoon) {
-      try {
-        istbLiveEntries = await computeUpcomingForLine(
-          stopPos,
-          gtfsStopIds[0] ?? stop.stop_id,
-          { infoStbId: g.info_stb_line_id, cls: g.class, direction: g.direction_id, upstreamLiveEtas: null },
-          {
-            wantsLive: true,
-            wantsSchedule: false,
-            wantsPositions,
-            datasetByThId,
-            ...(tm.mode === 'window'
-              ? { mode: 'window' as const, fromUnix: tm.fromUnix, toUnix: tm.toUnix }
-              : { horizonSeconds: tm.horizonSeconds }),
-          },
-        );
-      } catch (err) {
-        log.warn('phase-2 mode-A live overlay failed', {
-          routeId: g.route_id, lineId: g.info_stb_line_id, dir: g.direction_id, err: String(err),
-        });
-      }
-    }
-
-    // Live first, schedule after — dropping schedule entries within
-    // DUP_WINDOW of the lead's ETA so the same physical run doesn't
-    // surface twice.
-    const DUP_WINDOW = 30;
-    let latestLiveEta = -Infinity;
-    for (const e of istbLiveEntries) {
-      if (e.arriving_time != null && e.arriving_time > latestLiveEta) {
-        latestLiveEta = e.arriving_time;
-      }
-    }
-    const lastLiveAt = Number.isFinite(latestLiveEta) ? latestLiveEta + DUP_WINDOW : 0;
-    let vehiclesUpcoming: UpcomingEntry[] = [
-      ...istbLiveEntries,
-      ...istbScheduleEntries.filter((s) => s.arriving_time != null && s.arriving_time > lastLiveAt),
-    ];
+    // No live overlay here. info.stb doesn't list these lines at this
+    // stop, so it gives no ETA to pair with their vehicles, and without
+    // one no vehicle may be timed (see canEstimate in stopUpcoming): the
+    // /vehicles call came back with nothing the app could show. Across
+    // 119 stops every such line either starts or ends at the stop, and
+    // the vehicles seen heading in with no ETA were buses running out
+    // of service to their terminus. So these lines list their timetable.
+    let vehiclesUpcoming: UpcomingEntry[] = istbScheduleEntries;
 
     // Drop empty mode-A lines. Unlike mode-B (where the group exists
     // only if GTFS had an upcoming arrival), route_stops-driven mode-A

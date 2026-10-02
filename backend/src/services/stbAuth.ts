@@ -14,9 +14,10 @@ import { log } from '../log.js';
 
 // Headers replicated from info.stb.ro's own SPA bundle. Don't change without
 // testing — RADCOM's API rejects requests missing any of these with HTTP 400.
+// The App-Id / App-key pair comes from .env (config.infoStb).
 const AUTH_HEADERS: Record<string, string> = {
-  'App-Id': '<INFO_STB_APP_ID>',
-  'App-key': '<INFO_STB_APP_KEY>',
+  'App-Id': config.infoStb.appId,
+  'App-key': config.infoStb.appKey,
   'Source': 'ro.radcom.smartcity.web',
   'OS-Type': 'Web',
   'App-Version': '1.0.0',
@@ -25,6 +26,10 @@ const AUTH_HEADERS: Record<string, string> = {
   'Lang': 'ro',
   'Accept': 'application/json',
 };
+
+if (!config.infoStb.appId || !config.infoStb.appKey) {
+  log.error('INFO_STB_APP_ID / INFO_STB_APP_KEY are not set in .env: every info.stb call will fail');
+}
 
 const TOKEN_TTL_MS = 30 * 60 * 1000; // refresh comfortably ahead of upstream expiry
 const RETRY_AFTER_FAILURE_MS = 2 * 60 * 1000;

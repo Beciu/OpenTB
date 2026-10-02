@@ -739,12 +739,13 @@ components:
           type: integer
           nullable: true
           description: |
-            Seconds from now. Null when there's no upstream-provided ETA
-            for this entry — true for every live vehicle past the closest
-            one, since info.stb returns one arriving_time per line, not
-            per vehicle. The closest vehicle (first live entry) carries
-            the upstream's per-line ETA; schedule entries are also
-            non-null.
+            Seconds from now, in whole minutes like info.stb's. On live
+            entries, `eta_source` says where it came from: info.stb's own
+            ETA (paired to vehicles nearest-first, since info.stb never
+            says which vehicle an ETA is for), or OpenTB's estimate for a
+            vehicle beyond info.stb's list. Null for a live vehicle with
+            neither (waiting at its first stop, or past the look-ahead
+            window). Schedule entries are always non-null.
         arriving_unix:
           type: integer
           nullable: true
@@ -753,6 +754,21 @@ components:
             `arriving_time`.
         is_live:
           type: boolean
+        eta_source:
+          type: string
+          enum: [info_stb, estimate]
+          description: |
+            Live entries with an `arriving_time`: `info_stb` = info.stb's
+            ETA; `estimate` = OpenTB's, from the vehicle's position along
+            the route, calibrated on info.stb's recent ETAs for this stop
+            and the timetable's running times (no live traffic, like
+            info.stb's own).
+        eta_model:
+          type: integer
+          description: |
+            Live entries: OpenTB's estimate for this vehicle made before
+            this poll's info.stb ETAs were learned, in whole minutes.
+            Diagnostic; compare with `arriving_time` on `info_stb` entries.
         fleet: { type: string }
         model: { type: string }
         passenger_sensor: { $ref: '#/components/schemas/EquipmentStatus' }
@@ -760,6 +776,14 @@ components:
           type: integer
           nullable: true
         ac: { $ref: '#/components/schemas/AcStatus' }
+        plate:
+          type: string
+          description: Live entries matched in mo-bi's dataset - the registration plate.
+        distance_m:
+          type: integer
+          description: |
+            Live entries: metres the vehicle still travels to the stop
+            along the route (0 = at the platform).
         trip_id:
           type: string
           description: |
@@ -867,10 +891,40 @@ components:
         created_at:
           type: integer
           nullable: true
-          description: UNIX seconds when info.stb published the notification.
+          description: Epoch milliseconds when info.stb published the notification.
         lines:
           type: array
           items: { $ref: '#/components/schemas/AlertLine' }
+        deviation_state:
+          type: string
+          enum: [likely, unlikely, unknown]
+          description: |
+            OpenTB's reading of the text: `likely` = a disruption (blocked,
+            diverted, suspended), `unlikely` = back to normal ("funcționează
+            normal"), `unknown` = anything else (route changes for events,
+            new lines).
+
+    LineIncident:
+      type: object
+      description: |
+        The incident to tell riders about on one line: the newest
+        disruption still going on, else the one that ended last. A
+        "back to normal" alert ends the disruptions at the places it
+        names (all of them when it names none).
+      properties:
+        alert_id:
+          type: integer
+          description: The newest alert about the disruption.
+        resolution_id:
+          type: integer
+          nullable: true
+          description: The "back to normal" alert that ended it; null while it is ongoing.
+        resolved_at:
+          type: integer
+          nullable: true
+          description: |
+            Epoch milliseconds when it ended: the time that alert names
+            ("de la ora 13:50"), else when it was posted. Null while ongoing.
 
     AlertsResponse:
       type: object
@@ -878,6 +932,13 @@ components:
         notifications:
           type: array
           items: { $ref: '#/components/schemas/Alert' }
+        line_incidents:
+          type: object
+          description: |
+            By line name, that line's incident (see LineIncident). Worked
+            out from every active alert, whatever `since` / `until` say;
+            `routeId` limits it to that route's names.
+          additionalProperties: { $ref: '#/components/schemas/LineIncident' }
 
     OpeningHours:
       type: string

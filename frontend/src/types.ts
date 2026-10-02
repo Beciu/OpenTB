@@ -113,6 +113,11 @@ export type UpcomingEntry = {
   // vehicle, and how far it still travels to the stop along the route.
   plate?: string;
   distance_m?: number;
+  // Live entries: 'info_stb' = info.stb's own ETA for this vehicle;
+  // 'estimate' = OpenTB's, for a vehicle info.stb gave no ETA for.
+  eta_source?: 'info_stb' | 'estimate';
+  // Diagnostic: OpenTB's estimate before this poll's info.stb ETAs.
+  eta_model?: number;
   // Live entries carry per-vehicle metadata; schedule entries don't.
   fleet?: string;
   model?: string;
@@ -221,9 +226,23 @@ export type Alert = {
   message?: string;
   created_at?: number;
   lines?: AlertLine[];
+  // OpenTB's reading of the text: a disruption, back to normal, or
+  // anything else (route changes for events, new lines).
+  deviation_state?: 'likely' | 'unlikely' | 'unknown';
+};
+// A line's incident: the newest disruption still going on, else the one
+// that ended last (backend alertClassifier.lineIncidents).
+export type LineIncident = {
+  alert_id: number;
+  // The "back to normal" alert; null while it is ongoing.
+  resolution_id: number | null;
+  // Epoch ms it ended (the time that alert names); null while ongoing.
+  resolved_at: number | null;
 };
 export type AlertsResponse = {
   notifications?: Alert[];
+  // By line name.
+  line_incidents?: Record<string, LineIncident>;
 };
 
 /* ---------- AC reports ---------- */

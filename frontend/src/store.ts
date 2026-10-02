@@ -32,6 +32,11 @@ type SettingsState = {
   // room for them all (lib/weatherFit). 0 turns the strip off.
   weatherHours: number;
   setWeatherHours: (n: number) => void;
+  // STB's warnings on each line in the arrivals tab: a problem shows
+  // while it lasts and this many hours once it is solved; other notices
+  // this many hours after they were posted. 0 turns them off there.
+  alertHours: number;
+  setAlertHours: (n: number) => void;
   // The green stop bubbles fly apart and together as the map zooms
   // (ClusterCanvasLayer); off, they just swap at each zoom step.
   clusterAnimation: boolean;
@@ -50,6 +55,7 @@ type SettingsState = {
 };
 
 export const MAX_WEATHER_HOURS = 12;
+export const MAX_ALERT_HOURS = 24;
 
 export type Language = 'en' | 'ro';
 export type LanguagePref = Language | 'system';
@@ -89,6 +95,8 @@ export const useSettings = create<SettingsState>()(
       setLogoStyle: (s) => set({ logoStyle: s }),
       weatherHours: 3,
       setWeatherHours: (n) => set({ weatherHours: Math.max(0, Math.min(MAX_WEATHER_HOURS, Math.round(n))) }),
+      alertHours: 12,
+      setAlertHours: (n) => set({ alertHours: Math.max(0, Math.min(MAX_ALERT_HOURS, Math.round(n))) }),
       clusterAnimation: true,
       setClusterAnimation: (b) => set({ clusterAnimation: !!b }),
       vehicleGlide: true,

@@ -45,7 +45,7 @@ const AGENCY_TZ = 'Europe/Bucharest';
 
 type Dow = 'monday' | 'tuesday' | 'wednesday' | 'thursday' | 'friday' | 'saturday' | 'sunday';
 
-type LocalDate = {
+export type LocalDate = {
   ymd: string;   // 'YYYYMMDD'
   dow: Dow;
   midnightUnix: number; // unix seconds of 00:00:00 local on this date
@@ -97,7 +97,7 @@ function localMidnightUnixFor(unixSecInThatDate: number): number {
 // Enumerate local dates whose [00:00, 24:00) window overlaps the
 // requested unix span. Plus one extra day at the start so overnight
 // services from "yesterday-local" (24:xx etc.) reach this window.
-function enumerateLocalDates(fromUnix: number, toUnix: number): LocalDate[] {
+export function enumerateLocalDates(fromUnix: number, toUnix: number): LocalDate[] {
   const probeStart = localMidnightUnixFor(fromUnix - SECONDS_PER_DAY);
   const probeEndExclusive = localMidnightUnixFor(toUnix) + SECONDS_PER_DAY;
   const out: LocalDate[] = [];
@@ -116,7 +116,7 @@ function enumerateLocalDates(fromUnix: number, toUnix: number): LocalDate[] {
 }
 
 // HH:MM:SS (allowing >24h) → seconds since midnight.
-function gtfsTimeToSeconds(t: string | null): number | null {
+export function gtfsTimeToSeconds(t: string | null): number | null {
   if (!t) return null;
   const m = /^(\d{1,3}):(\d{2}):(\d{2})$/.exec(t);
   if (!m) return null;
@@ -258,7 +258,7 @@ function resolveWindow(
 // Build the calendar query for the given local dates. Each row emits
 // (service_id, midnight_unix) for every active service-date pair. Both
 // `calendar` weekday flags and `calendar_dates` exceptions are honored.
-function buildServicesSql(dates: LocalDate[]) {
+export function buildServicesSql(dates: LocalDate[]) {
   const dateFragments = dates.map((d) => sql`
     SELECT c.service_id, ${d.midnightUnix}::bigint AS midnight_unix
     FROM calendar c

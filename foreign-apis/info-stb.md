@@ -19,10 +19,16 @@ a rotating `User-Info` token minted via the auth endpoint.
 
 ### Static headers (required on EVERY request, including `/user/auth`)
 
+`App-Id` and `App-key` are info.stb.ro's own web-app identity, so they are
+not published here. To find them, open info.stb.ro in a browser with the
+developer tools' Network tab open and look at the headers of any request
+to `/api/web/...`. OpenTB reads them from `INFO_STB_APP_ID` and
+`INFO_STB_APP_KEY` in `.env`.
+
 | header | value | notes |
 |---|---|---|
-| `App-Id` | `<INFO_STB_APP_ID>` | App identity |
-| `App-key` | `<INFO_STB_APP_KEY>` | Paired secret. Yes, that comma is part of the value. |
+| `App-Id` | `<INFO_STB_APP_ID>` | App identity. |
+| `App-key` | `<INFO_STB_APP_KEY>` | Paired secret. The real value contains a comma; it is part of the key. |
 | `Source` | `ro.radcom.smartcity.web` | Client product family. |
 | `OS-Type` | `Web` | |
 | `App-Version` | `1.0.0` | |
