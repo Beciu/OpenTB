@@ -1,0 +1,76 @@
+import { Hono } from 'hono';
+import { eq, sql } from 'drizzle-orm';
+import { db } from '../db/client.js';
+import { pushSubscriptions } from '../db/schema.js';
+import { config } from '../config.js';
+import { cleanPrefs, pushEnabled, sendTest } from '../services/pushNotify.js';
+
+// Favourite-stop notifications (services/pushNotify).
+//   GET    /push/key           the server's public key, to subscribe with
+//   PUT    /push/subscription  save this browser's subscription + prefs
+//   DELETE /push/subscription  forget it
+//   POST   /push/test          send it one test notification
+export const pushRouter = new Hono();
+
+// The server posts to whatever address a subscription names, so only the
+// browsers' real push services are accepted.
+const PUSH_HOSTS = [
+  /^fcm\.googleapis\.com$/,
+  /^updates\.push\.services\.mozilla\.com$/,
+  /\.notify\.windows\.com$/,
+  /^web\.push\.apple\.com$/,
+  /\.push\.apple\.com$/,
+];
+function pushEndpoint(raw: unknown): string | null {
+  if (typeof raw !== 'string' || raw.length > 1024) return null;
+  try {
+    const u = new URL(raw);
+    return u.protocol === 'https:' && PUSH_HOSTS.some((h) => h.test(u.hostname)) ? u.toString() : null;
+  } catch {
+    return null;
+  }
+}
+
+pushRouter.get('/push/key', (c) => {
+  if (!pushEnabled()) return c.json({ error: 'PUSH_DISABLED' }, 503);
+  return c.json({ publicKey: config.vapid.publicKey });
+});
+
+pushRouter.put('/push/subscription', async (c) => {
+  if (!pushEnabled()) return c.json({ error: 'PUSH_DISABLED' }, 503);
+  const body = await c.req.json().catch(() => null) as {
+    subscription?: { endpoint?: unknown; keys?: { p256dh?: unknown; auth?: unknown } };
+    prefs?: unknown;
+    lang?: unknown;
+  } | null;
+  const endpoint = pushEndpoint(body?.subscription?.endpoint);
+  const p256dh = body?.subscription?.keys?.p256dh;
+  const auth = body?.subscription?.keys?.auth;
+  const prefs = cleanPrefs(body?.prefs);
+  if (!endpoint || typeof p256dh !== 'string' || typeof auth !== 'string' || p256dh.length > 200 || auth.length > 100 || !prefs) {
+    return c.json({ error: 'INVALID_SUBSCRIPTION' }, 400);
+  }
+  const lang = body?.lang === 'en' ? 'en' : 'ro';
+  await db.insert(pushSubscriptions)
+    .values({ endpoint, p256dh, auth, prefs, lang })
+    .onConflictDoUpdate({
+      target: pushSubscriptions.endpoint,
+      set: { p256dh, auth, prefs, lang, updatedAt: sql`now()` },
+    });
+  return c.json({ ok: true });
+});
+
+pushRouter.delete('/push/subscription', async (c) => {
+  const body = await c.req.json().catch(() => null) as { endpoint?: unknown } | null;
+  const endpoint = pushEndpoint(body?.endpoint);
+  if (!endpoint) return c.json({ error: 'INVALID_SUBSCRIPTION' }, 400);
+  await db.delete(pushSubscriptions).where(eq(pushSubscriptions.endpoint, endpoint));
+  return c.json({ ok: true });
+});
+
+pushRouter.post('/push/test', async (c) => {
+  const body = await c.req.json().catch(() => null) as { endpoint?: unknown } | null;
+  const endpoint = pushEndpoint(body?.endpoint);
+  if (!endpoint) return c.json({ error: 'INVALID_SUBSCRIPTION' }, 400);
+  return (await sendTest(endpoint)) ? c.json({ ok: true }) : c.json({ error: 'NOT_SUBSCRIBED' }, 404);
+});

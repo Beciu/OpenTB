@@ -210,6 +210,13 @@ export const config = {
   // interval. Set to 0 to disable comparator-side pacing entirely
   // (relies on INFO_STB_WORKER_INTERVAL_MS / the worker pool to throttle).
   polylineSweepIntervalMs: num(process.env.POLYLINE_SWEEP_INTERVAL_MS, 5_000),
+  // Web Push for favourite-stop notifications (services/pushNotify).
+  // Empty keys turn push off: /push/key answers 503 and nothing is sent.
+  vapid: {
+    publicKey: process.env.VAPID_PUBLIC_KEY || '',
+    privateKey: process.env.VAPID_PRIVATE_KEY || '',
+    subject: process.env.VAPID_SUBJECT || 'mailto:noreply@opentb.local',
+  },
   log: {
     level: process.env.LOG_LEVEL || 'info',
   },

@@ -14,6 +14,11 @@ type SettingsState = {
   // single line's pile-up doesn't clutter the map.
   mapVehiclesPerLine: number;
   setMapVehiclesPerLine: (n: number) => void;
+  // With a stop selected, the map shows its approaching vehicles, the
+  // routes they take to the stop and follows them. Off, it shows only
+  // the stop itself (mapVehiclesPerLine is kept for when it is back on).
+  mapApproach: boolean;
+  setMapApproach: (b: boolean) => void;
   // How far ahead the GTFS schedule lookup runs, in seconds. Caps how
   // far in the future a "scheduled" arrival can surface. Default 2 h.
   arrivalsHorizonSec: number;
@@ -37,6 +42,26 @@ type SettingsState = {
   // this many hours after they were posted. 0 turns them off there.
   alertHours: number;
   setAlertHours: (n: number) => void;
+  // On a card wide enough (not a phone), show every vehicle detail even
+  // with no data (placeholders, 0 passengers); off, or on a narrow card,
+  // show only what the feed gives (ArrivalsPanel's VehicleCard).
+  cardAllDetails: boolean;
+  setCardAllDetails: (b: boolean) => void;
+  // Favourite-stop notifications (lib/push): the general setting, and
+  // per stop either 'default' (follow the general one) or its own.
+  // 'all' = disruptions and "back to normal", 'problems' = disruptions
+  // only; route changes (new routes, event diversions) are on top.
+  notifyMode: NotifyMode;
+  notifyRouteChanges: boolean;
+  notifyStops: Record<string, StopNotify>;
+  setNotifyMode: (m: NotifyMode) => void;
+  setNotifyRouteChanges: (b: boolean) => void;
+  setStopNotify: (stopId: string, n: Partial<StopNotify>) => void;
+  // Lines followed with the bell on the Lines tab, oldest first, each
+  // with the same choices as a favourite stop.
+  notifyLines: Record<string, StopNotify>;
+  setLineNotify: (routeId: string, n: Partial<StopNotify>) => void;
+  unfollowLine: (routeId: string) => void;
   // The green stop bubbles fly apart and together as the map zooms
   // (ClusterCanvasLayer); off, they just swap at each zoom step.
   clusterAnimation: boolean;
@@ -56,6 +81,9 @@ type SettingsState = {
 
 export const MAX_WEATHER_HOURS = 12;
 export const MAX_ALERT_HOURS = 24;
+export type NotifyMode = 'all' | 'problems' | 'off';
+export type StopNotify = { mode: NotifyMode | 'default'; routeChanges: boolean | 'default' };
+export const STOP_NOTIFY_DEFAULT: StopNotify = { mode: 'default', routeChanges: 'default' };
 
 export type Language = 'en' | 'ro';
 export type LanguagePref = Language | 'system';
@@ -87,6 +115,8 @@ export const useSettings = create<SettingsState>()(
         const cap = get().vehiclesPerLine;
         set({ mapVehiclesPerLine: Math.max(0, Math.min(cap, Math.floor(n))) });
       },
+      mapApproach: true,
+      setMapApproach: (b) => set({ mapApproach: !!b }),
       arrivalsHorizonSec: 7200,
       setArrivalsHorizonSec: (s) => set({ arrivalsHorizonSec: Math.max(60, Math.min(24 * 3600, Math.floor(s))) }),
       debugMode: false,
@@ -96,6 +126,24 @@ export const useSettings = create<SettingsState>()(
       weatherHours: 3,
       setWeatherHours: (n) => set({ weatherHours: Math.max(0, Math.min(MAX_WEATHER_HOURS, Math.round(n))) }),
       alertHours: 12,
+      cardAllDetails: true,
+      setCardAllDetails: (b) => set({ cardAllDetails: !!b }),
+      notifyMode: 'off',
+      notifyRouteChanges: false,
+      notifyStops: {},
+      notifyLines: {},
+      setNotifyMode: (m) => set({ notifyMode: m }),
+      setNotifyRouteChanges: (b) => set({ notifyRouteChanges: !!b }),
+      setLineNotify: (routeId, n) => set((s) => ({
+        notifyLines: { ...s.notifyLines, [routeId]: { ...STOP_NOTIFY_DEFAULT, ...s.notifyLines[routeId], ...n } },
+      })),
+      unfollowLine: (routeId) => set((s) => {
+        const { [routeId]: _gone, ...rest } = s.notifyLines;
+        return { notifyLines: rest };
+      }),
+      setStopNotify: (stopId, n) => set((s) => ({
+        notifyStops: { ...s.notifyStops, [stopId]: { ...STOP_NOTIFY_DEFAULT, ...s.notifyStops[stopId], ...n } },
+      })),
       setAlertHours: (n) => set({ alertHours: Math.max(0, Math.min(MAX_ALERT_HOURS, Math.round(n))) }),
       clusterAnimation: true,
       setClusterAnimation: (b) => set({ clusterAnimation: !!b }),

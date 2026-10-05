@@ -16,6 +16,7 @@ import {
 import { alertAliasesByRouteId } from './routeOverrides.js';
 import { config } from '../config.js';
 import { log } from '../log.js';
+import { notifyNewAlerts, pruneStaleSubscriptions } from './pushNotify.js';
 
 const ACTIVE_WINDOW_MS = 90 * 1000;
 
@@ -75,6 +76,9 @@ async function pollOnce(): Promise<void> {
   // the active window without any insert happening, and routes still
   // need to flip back to `unlikely` when their last alert ages out.
   await recomputeRouteAlertStates();
+  // Announce the alerts not handled yet to whoever follows a stop on
+  // their lines. A failure here must not fail the poll.
+  await notifyNewAlerts().catch((err) => log.warn('push notify failed', { err: String(err) }));
 }
 
 // Reads alerts active within the 90 s window, computes a per-route
@@ -158,6 +162,10 @@ export function startAlertsSync(): void {
   // Don't keep the event loop alive for this — backend exits cleanly on
   // SIGTERM even mid-interval.
   timer.unref?.();
+  // Daily: drop push subscriptions no browser has refreshed in months.
+  setInterval(() => {
+    pruneStaleSubscriptions().catch((err) => log.warn('push prune failed', { err: String(err) }));
+  }, 24 * 3600 * 1000).unref?.();
 }
 
 export async function getActiveAlerts(): Promise<StbAlertsResponse> {

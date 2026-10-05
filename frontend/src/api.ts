@@ -161,8 +161,8 @@ export function fetchAcReports(signal?: AbortSignal): Promise<AcReportsResponse>
 }
 
 // Report a vehicle's AC as 'functional' (works) or 'broken' (doesn't).
-// Latest report wins server-side: posting either status overrides any
-// previous report for the same vehicle.
+// The server counts it as one vote; the vehicle's AC badge follows the
+// recent majority (backend services/acVotes).
 export async function postAcReport(
   vehicleNumber: string,
   status: AcReportStatus,
@@ -178,4 +178,21 @@ export async function postAcReport(
     const e = err as HttpError;
     return { ok: false, code: e.code, message: e.code ?? e.message };
   }
+}
+
+// Whether this server shares AC reports with other OpenTB servers.
+export function fetchAcSharing(signal?: AbortSignal): Promise<{ shared: boolean }> {
+  return getJSON<{ shared: boolean }>('/api/v1/ac-reports/sharing', { signal });
+}
+
+// What a fleet number is, for the AC tab's form (lib/fleetRules).
+export type FleetInfo = {
+  fleet: string;
+  known: boolean;
+  class: VehicleClass;
+  model: string | null;
+  hasAc: boolean | null;
+};
+export function fetchFleetInfo(fleet: string, signal?: AbortSignal): Promise<FleetInfo> {
+  return getJSON<FleetInfo>(`/api/v1/ac-reports/vehicle/${encodeURIComponent(fleet)}`, { signal });
 }

@@ -1,11 +1,24 @@
-// Community AC reports. Each POST upserts one row keyed on vehicleId
-// — latest report wins, so the same vehicle can flip between
-// 'functional' and 'broken' as conditions change. The authoritative
-// AC verdict for any vehicle still happens server-side via
-// resolveAc(); these endpoints just maintain the report table.
+// Community AC reports. Each POST stores one report; a vehicle's verdict
+// is the recent, time-weighted majority of them (services/acVotes),
+// which resolveAc() turns into the AC badge.
+//   GET  /ac-reports          vehicles with a verdict, by verdict
+//   POST /ac-reports          report one vehicle working or broken
+//   GET  /ac-reports/sharing  whether reports are shared with other servers
+//   GET  /ac-reports/vehicle/:fleet  what a fleet number is, for the form
+//
+// Fleet number rules (the numbers in data/vehicles.csv + ranges.csv):
+//   - digits only, leading zeros dropped, 1 to 4 digits (every known
+//     number fits: trams 5-4049, trolleybuses 5100-5622, buses
+//     4100-7300; regional STV buses such as 8342 have no data yet);
+//   - a number we don't know is still accepted: the data isn't complete,
+//     and a vote on a number no vehicle carries is never shown;
+//   - any vehicle can be reported, even a model listed without AC in
+//     modele.csv: it may have been fitted with AC since.
 
 import { Hono } from 'hono';
-import { reportAc, type AcReportStatus } from '../services/vehicles.js';
+import { recordReport, type AcReportStatus } from '../services/acVotes.js';
+import { lookupVehicle, modelHasAc } from '../services/vehicles.js';
+import { clientKey } from '../middleware/rateLimit.js';
 import { db } from '../db/client.js';
 import { acReports } from '../db/schema.js';
 
@@ -14,12 +27,23 @@ export const acReportsRouter = new Hono();
 function parseVehicleNumber(raw: unknown): string | null {
   if (raw == null) return null;
   const s = String(raw).trim();
-  if (!s) return null;
+  if (!/^\d{1,6}$/.test(s)) return null;
   const n = parseInt(s, 10);
-  // Any positive integer up to a sanity ceiling; STV regional fleets
-  // go above 9000 (e.g. PV1_452 carries fleet #8175).
-  if (!Number.isFinite(n) || n <= 0 || n > 99_999) return null;
-  return s;
+  if (n <= 0 || n > 9_999) return null;
+  return String(n);
+}
+
+// What the form needs to know about a fleet number.
+async function describe(fleet: string) {
+  const info = await lookupVehicle(Number(fleet));
+  const known = info.model !== 'Unknown';
+  return {
+    fleet,
+    known,
+    class: info.class,
+    model: known ? info.model : null,
+    hasAc: known ? await modelHasAc(info.model) : null,
+  };
 }
 
 function parseStatus(raw: unknown): AcReportStatus | null {
@@ -27,14 +51,12 @@ function parseStatus(raw: unknown): AcReportStatus | null {
   return null;
 }
 
-// List every active report. Used by clients that want to bulk-render
-// without hitting the per-vehicle resolver path. Returns both shapes
-// in one payload — { functional: [...], broken: [...] }.
+// List every vehicle with a verdict. Used by clients that want to
+// bulk-render without hitting the per-vehicle resolver path.
 acReportsRouter.get('/ac-reports', async (c) => {
   const rows = await db.select({
     vehicleId: acReports.vehicleId,
     status: acReports.status,
-    reportedAt: acReports.reportedAt,
   }).from(acReports);
   const functional: string[] = [];
   const broken: string[] = [];
@@ -51,6 +73,18 @@ acReportsRouter.post('/ac-reports', async (c) => {
   const num = parseVehicleNumber(body?.vehicleNumber);
   const status = parseStatus(body?.status);
   if (!num || !status) return c.json({ error: 'MALFORMED_REQUEST' }, 400);
-  await reportAc(num, status);
+  if ((await recordReport(num, status, clientKey(c))) === 'limited') {
+    return c.json({ error: 'TOO_MANY_REPORTS' }, 429);
+  }
   return c.json({ vehicleId: num, status }, 201);
 });
+
+acReportsRouter.get('/ac-reports/vehicle/:fleet', async (c) => {
+  const num = parseVehicleNumber(c.req.param('fleet'));
+  if (!num) return c.json({ error: 'MALFORMED_REQUEST' }, 400);
+  return c.json(await describe(num));
+});
+
+// Sharing AC reports between OpenTB servers isn't built yet, so this
+// server only ever counts its own reports.
+acReportsRouter.get('/ac-reports/sharing', (c) => c.json({ shared: false }));

@@ -24,7 +24,9 @@ import type {
 import { formatRelativeDate } from '../format';
 import { useSettings } from '../store';
 import { PageHeader } from '../components/PageHeader';
+import { LineBell } from '../components/LineBell';
 import { useLocale, useT, type Translate } from '../lib/i18n';
+import { alertText } from '../lib/alertText';
 import { ArrivalsPanel } from '../components/ArrivalsPanel';
 import { useVehicleMarkers } from '../components/useVehicleMarkers';
 import { Wordmark } from '../components/Wordmark';
@@ -46,6 +48,13 @@ const TRACE_PAUSE_MS = 1_200;
 type Direction = 'tour' | 'retour' | 'both';
 
 export function LineDetailPage() {
+  // Why the bell couldn't follow this line (notifications blocked).
+  const [bellNote, setBellNote] = useState<string | null>(null);
+  useEffect(() => {
+    if (!bellNote) return;
+    const id = setTimeout(() => setBellNote(null), 6000);
+    return () => clearTimeout(id);
+  }, [bellNote]);
   const { routeId } = useParams<{ routeId: string }>();
   // Lets the catalog map / arrivals panel deep-link straight into a
   // single direction (tour or retour). Anything else (omitted, or any
@@ -355,6 +364,7 @@ export function LineDetailPage() {
           title={route ? t('Line {name}', { name: route.route_short_name }) : t('Line')}
           subtitle={subtitle}
           trailing={
+            <>
             <Link
               to="/lines"
               className="
@@ -372,8 +382,15 @@ export function LineDetailPage() {
             >
               <BackIcon /> {t('Lines')}
             </Link>
+            {route && (
+              <LineBell routeId={route.route_id} name={route.route_short_name} onBlocked={setBellNote} variant="header" />
+            )}
+            </>
           }
         />
+        {bellNote && (
+          <p role="status" className="px-4 pt-2 text-[12px] text-[color:var(--color-danger)]">{bellNote}</p>
+        )}
 
         <DirectionToggle
           value={direction}
@@ -1029,9 +1046,12 @@ function AlertsBar({
       </button>
       {open && (
         <div className="opentb-scroll px-4 pb-4 max-h-64 overflow-y-auto space-y-2.5 border-t border-[color:var(--color-line-soft)] pt-3">
-          {alerts.map((a) => (
+          {alerts.map((a) => {
+            // STB's titles are cut at 65 characters: show the full sentence.
+            const { headline, rest } = alertText(a);
+            return (
             <article key={a.id} className="card p-3">
-              <h3 className="text-[13px] font-semibold text-[color:var(--color-text-1)]">{a.title}</h3>
+              <h3 className="text-[13px] font-semibold text-[color:var(--color-text-1)]">{headline}</h3>
               {Array.isArray(a.lines) && a.lines.length > 0 && (
                 <ul className="flex flex-wrap items-center gap-1.5 mt-2 list-none">
                   {a.lines.map((l) => (
@@ -1041,17 +1061,19 @@ function AlertsBar({
                   ))}
                 </ul>
               )}
-              {a.message && (
+              {rest === null && a.message && (
                 <div
                   className="prose-opentb mt-2 text-[12px]"
                   dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(a.message) }}
                 />
               )}
+              {rest && <p className="prose-opentb mt-2 text-[12px]">{rest}</p>}
               <p className="text-[11px] text-[color:var(--color-text-3)] mt-2">
                 {formatRelativeDate(a.created_at, locale)}
               </p>
             </article>
-          ))}
+            );
+          })}
         </div>
       )}
     </div>

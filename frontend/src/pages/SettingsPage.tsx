@@ -1,7 +1,9 @@
 import { MAX_ALERT_HOURS, MAX_WEATHER_HOURS, useSettings, type Language, type Theme } from '../store';
 import { useWeatherFit } from '../lib/weatherFit';
 import type { StopArrivalsSource } from '../types';
+import { Link } from 'react-router-dom';
 import { PageHeader } from '../components/PageHeader';
+import { NotificationSettings } from '../components/NotificationSettings';
 import { LOGO_STYLES, homeIconUrl, logoUrl, type LogoStyle } from '../lib/brand';
 import { LANGUAGE_OPTIONS, useLang, useT } from '../lib/i18n';
 
@@ -13,6 +15,7 @@ export function SettingsPage() {
     arrivalsSource, setArrivalsSource,
     vehiclesPerLine, setVehiclesPerLine,
     mapVehiclesPerLine, setMapVehiclesPerLine,
+    mapApproach, setMapApproach,
     arrivalsHorizonSec, setArrivalsHorizonSec,
     debugMode, setDebugMode,
     logoStyle, setLogoStyle,
@@ -20,6 +23,7 @@ export function SettingsPage() {
     clusterAnimation, setClusterAnimation,
     weatherHours, setWeatherHours,
     alertHours, setAlertHours,
+    cardAllDetails, setCardAllDetails,
     language, setLanguage,
     theme, setTheme,
   } = useSettings();
@@ -54,6 +58,12 @@ export function SettingsPage() {
             <Stepper value={vehiclesPerLine} min={1} max={12} onChange={setVehiclesPerLine} />
           </Row>
           <Row
+            title={t('Vehicles and routes on the map')}
+            description={t('With a stop selected, show its approaching vehicles and the routes they take on the map, and follow them. Off, the map shows only the stop.')}
+          >
+            <Toggle value={mapApproach} onChange={setMapApproach} />
+          </Row>
+          {mapApproach && <Row
             title={t('Map vehicles per line')}
             description={t('When a stop is selected, how many live vehicles per line to plot on the map. 0 disables the overlay entirely. Capped by the panel setting above.')}
           >
@@ -63,7 +73,7 @@ export function SettingsPage() {
               max={vehiclesPerLine}
               onChange={setMapVehiclesPerLine}
             />
-          </Row>
+          </Row>}
           <Row
             title={t('Look-ahead window')}
             description={t('How far into the future arrivals can surface, night lines included. A shorter window keeps the panel to what is about to happen.')}
@@ -81,6 +91,12 @@ export function SettingsPage() {
             />
           </Row>
           <Row
+            title={t('Every vehicle detail')}
+            description={t('Where there is room, vehicle cards show every detail, even with no data: Unknown AC, unknown passengers, unknown plate. On small screens, or with this off, they show only what is known.')}
+          >
+            <Toggle value={cardAllDetails} onChange={setCardAllDetails} />
+          </Row>
+          <Row
             title={t('Line warnings')}
             description={t('STB warnings on each line in the arrivals tab. A problem shows while it lasts, then for this long once it is solved; other notices for this long after they are posted. 0 turns them off there; the Alerts tab still lists them all.')}
           >
@@ -93,6 +109,10 @@ export function SettingsPage() {
               format={(n) => (n === 0 ? t('Off') : t('{n} h', { n }))}
             />
           </Row>
+        </Group>
+
+        <Group label={t('Notifications')}>
+          <NotificationSettings Row={Row} Toggle={Toggle} />
         </Group>
 
         <Group label={t('Appearance')}>
@@ -197,8 +217,25 @@ export function SettingsPage() {
         </Group>
 
         <Group label={t('About')}>
+          {/* The tour of what OpenTB adds (GuidePage), first in About. */}
+          <Link
+            to="/guide"
+            className="flex items-center gap-3 px-4 py-3 hover:bg-[color:var(--color-surface-2)] transition-colors"
+          >
+            <img src={`/tour/${shownLang}/approach.webp`} alt="" aria-hidden className="shrink-0 w-[52px] h-[52px] object-cover rounded-[12px] border border-[color:var(--color-line)]" />
+            <span className="min-w-0 flex-1">
+              <span className="block text-[14px] font-medium text-[color:var(--color-text-1)]">{t('Beyond InfoTB')}</span>
+              <span className="mt-0.5 block text-[12px] text-[color:var(--color-text-2)] leading-snug">
+                {t('A tour of what only OpenTB does, with pictures')}
+              </span>
+            </span>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
+              strokeLinecap="round" strokeLinejoin="round" aria-hidden className="shrink-0 text-[color:var(--color-primary)]">
+              <path d="M9 5l7 7-7 7" />
+            </svg>
+          </Link>
           <Row title={t('Version')}>
-            <span className="text-[13px] text-[color:var(--color-text-2)]">0.2.0</span>
+            <span className="text-[13px] text-[color:var(--color-text-2)]">{__APP_VERSION__}</span>
           </Row>
           <Row title={t('Map data')}>
             <a
@@ -244,6 +281,7 @@ export function SettingsPage() {
             </p>
           </div>
         </Group>
+
       </div>
     </div>
   );

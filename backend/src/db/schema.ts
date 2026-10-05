@@ -11,6 +11,7 @@ import {
   jsonb,
   index,
   primaryKey,
+  uuid,
 } from 'drizzle-orm/pg-core';
 
 // Tri-state classifier output: deviation `likely` / `unlikely` /
@@ -308,10 +309,9 @@ export const seedMeta = pgTable('seed_meta', {
 
 /* --------------------------- Operator-managed --------------------------- */
 
-// Community AC reports — one row per vehicle, status is "functional"
-// (user confirmed it works) or "broken" (user reported it doesn't).
-// Latest report wins; each POST upserts. reported_at lets the resolver
-// age out stale reports later if we want.
+// Current AC verdict per vehicle, worked out from ac_report_events by
+// services/acVotes (a recent, time-weighted majority). One row per
+// vehicle with a verdict; reported_at is the newest report behind it.
 export const acReports = pgTable(
   'ac_reports',
   {
@@ -320,6 +320,34 @@ export const acReports = pgTable(
     reportedAt: timestamp('reported_at', { withTimezone: true }).notNull().defaultNow(),
   },
 );
+
+// Every community AC report, kept individually so the verdict can be a
+// majority instead of "latest wins". `id` and `origin` (the server_id of
+// the OpenTB server the report was made on) make reports safe to share
+// between servers later; `reporter` is a salted hash of the reporter's
+// IP, local only, so one person counts once per vehicle.
+export const acReportEvents = pgTable(
+  'ac_report_events',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    vehicleId: text('vehicle_id').notNull(),
+    status: text('status').notNull(), // 'functional' | 'broken'
+    reportedAt: timestamp('reported_at', { withTimezone: true }).notNull().defaultNow(),
+    origin: text('origin').notNull(),
+    reporter: text('reporter'),
+  },
+  (t) => [
+    index('ac_report_events_vehicle_idx').on(t.vehicleId, t.reportedAt),
+    index('ac_report_events_reported_idx').on(t.reportedAt),
+  ],
+);
+
+// Small per-server values made once by migration 0004: server_id (this
+// server's identity in shared AC reports) and reporter_salt.
+export const serverMeta = pgTable('server_meta', {
+  key: text('key').primaryKey(),
+  value: text('value').notNull(),
+});
 
 /* ------------------------------- STB alerts ------------------------------- */
 
@@ -339,6 +367,26 @@ export const alerts = pgTable(
     // upsert time. Re-set on every poll so reclassifications take effect
     // when the classifier's rules change.
     deviationState: deviationStateEnum('deviation_state').notNull().default('unknown'),
+    // When the push notifier (services/pushNotify) handled this alert:
+    // set once, so each alert is announced at most once.
+    notifiedAt: timestamp('notified_at', { withTimezone: true }),
   },
   (t) => [index('idx_alerts_last_seen').on(t.lastSeenAt)],
 );
+
+/* ---------------------------- Push subscriptions -------------------------- */
+
+// One row per browser that turned on favourite-stop notifications. No
+// account, no location: the push address the browser's push service
+// gave it, the keys to encrypt for it, and which stops it follows with
+// what (prefs, see services/pushNotify). Removed when the browser turns
+// notifications off or the push service reports it gone.
+export const pushSubscriptions = pgTable('push_subscriptions', {
+  endpoint: text('endpoint').primaryKey(),
+  p256dh: text('p256dh').notNull(),
+  auth: text('auth').notNull(),
+  prefs: jsonb('prefs').notNull(),
+  lang: text('lang').notNull().default('ro'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});

@@ -6,6 +6,7 @@ import { formatRelativeDate } from '../format';
 import { PageHeader } from '../components/PageHeader';
 import { LineTag } from '../components/LineTag';
 import { useLocale, useT } from '../lib/i18n';
+import { alertText } from '../lib/alertText';
 
 const REFRESH_MS = 5 * 60 * 1000;
 
@@ -85,13 +86,15 @@ export function AlertsPage() {
 
 function AlertCard({ a, locale }: { a: Alert; locale: string }) {
   const stripe = stripeBackground(a.lines);
+  // STB's titles are cut at 65 characters: show the full sentence.
+  const { headline, rest } = alertText(a);
   return (
     <article className="card overflow-hidden">
       <div className="flex">
         <span aria-hidden className="shrink-0 w-1.5" style={{ background: stripe }} />
         <div className="flex-1 min-w-0 p-4">
           <h2 className="text-[15px] font-semibold leading-snug text-[color:var(--color-text-1)]">
-            {a.title}
+            {headline}
           </h2>
           {Array.isArray(a.lines) && a.lines.length > 0 && (
             <ul className="flex flex-wrap items-center gap-1.5 mt-2 list-none">
@@ -102,12 +105,13 @@ function AlertCard({ a, locale }: { a: Alert; locale: string }) {
               ))}
             </ul>
           )}
-          {a.message && (
+          {rest === null && a.message && (
             <div
               className="prose-opentb mt-3 text-[13px]"
               dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(a.message) }}
             />
           )}
+          {rest && <p className="prose-opentb mt-3 text-[13px]">{rest}</p>}
           <p className="text-[11px] text-[color:var(--color-text-3)] mt-3">
             {formatRelativeDate(a.created_at, locale)}
           </p>

@@ -418,10 +418,10 @@ paths:
   /api/v1/ac-reports:
     get:
       tags: [ac-reports]
-      summary: All active AC reports
+      summary: Vehicles with an AC verdict
       responses:
         '200':
-          description: Lists of vehicle ids by report status.
+          description: Lists of vehicle ids by verdict (the recent majority of reports).
           content:
             application/json:
               schema: { $ref: '#/components/schemas/AcReportsResponse' }
@@ -429,8 +429,11 @@ paths:
       tags: [ac-reports]
       summary: Submit an AC report
       description: |
-        Latest report wins — posting `functional` for a vehicle that's
-        currently flagged `broken` flips the row. Body is capped at 4 KiB.
+        Stores one report as a vote. A vehicle's verdict is the
+        time-weighted majority of the last 14 days (weight halves every
+        3 days, one vote per person per vehicle); too weak a majority is
+        no verdict. At most 30 reports per person per hour. Body is
+        capped at 4 KiB.
       requestBody:
         required: true
         content:
@@ -456,6 +459,54 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '429':
+          description: Too many reports from this person in the last hour (`TOO_MANY_REPORTS`).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+
+  /api/v1/ac-reports/vehicle/{fleet}:
+    get:
+      tags: [ac-reports]
+      summary: What a fleet number is (for report forms)
+      description: |
+        Fleet numbers are 1-4 digits (leading zeros ignored). Unknown
+        numbers and models listed without AC are still accepted by
+        POST /ac-reports.
+      parameters:
+        - { name: fleet, in: path, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: Vehicle info.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  fleet: { type: string }
+                  known: { type: boolean }
+                  class: { type: string, enum: [tram, trolleybus, bus, metro, rail, unknown] }
+                  model: { type: string, nullable: true }
+                  hasAc: { type: boolean, nullable: true }
+        '400':
+          description: Not a fleet number.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+
+  /api/v1/ac-reports/sharing:
+    get:
+      tags: [ac-reports]
+      summary: Whether AC reports are shared with other OpenTB servers
+      responses:
+        '200':
+          description: Sharing state.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  shared: { type: boolean }
 
   /api/v1/_status:
     get:

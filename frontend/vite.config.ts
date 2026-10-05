@@ -181,6 +181,8 @@ export default defineConfig(({ mode }) => {
   const apiTarget = env.VITE_API_PROXY_TARGET || 'http://localhost:3000';
 
   return {
+    // The app's version, from package.json, for Settings → About.
+    define: { __APP_VERSION__: JSON.stringify(JSON.parse(fs.readFileSync(new URL('./package.json', import.meta.url), 'utf8')).version) },
     plugins: [
       react(),
       tailwindcss(),
@@ -193,9 +195,28 @@ export default defineConfig(({ mode }) => {
         // Settings, so the plugin must not inject its own.
         manifest: false,
         workbox: {
+          // Notifications: the push and click handlers. The name must not
+          // look like a push script: ad blockers' notification filter
+          // lists (uBlock Origin) block files like "push-sw.js", the worker
+          // then fails to start and every push is silently lost. The query
+          // changes every build, so browsers always re-fetch it.
+          importScripts: [`opentb-worker.js?v=${Date.now()}`],
+          // One self-contained sw.js, so that import runs in the worker's
+          // first, synchronous start-up rather than in a later callback.
+          inlineWorkboxRuntime: true,
           // Cache the app shell + OSM tiles. We never cache /api responses
           // (real-time data — always go to network).
           runtimeCaching: [
+            {
+              // The guide's screenshots (pages/GuidePage): fetched when the
+              // guide is opened, then kept for offline reading.
+              urlPattern: ({ url }) => url.pathname.startsWith('/tour/'),
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'guide-shots',
+                expiration: { maxEntries: 60, maxAgeSeconds: 60 * 60 * 24 * 30 },
+              },
+            },
             {
               urlPattern: /^https:\/\/(?:[abc]\.)?tile\.openstreetmap\.org\/.*/i,
               handler: 'CacheFirst',

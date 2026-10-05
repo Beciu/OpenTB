@@ -1,0 +1,49 @@
+// Favourite-stop and followed-line notifications (lib/push, backend
+// services/pushNotify). Loaded into the generated service worker via
+// workbox importScripts.
+
+self.addEventListener('push', (event) => {
+  let data = {};
+  try { data = event.data ? event.data.json() : {}; } catch { data = { title: 'OpenTB', body: event.data && event.data.text() }; }
+  event.waitUntil((async () => {
+    // Open OpenTB pages hear that the push arrived, then whether showing
+    // it worked, failed, or hung (the Settings test reports it;
+    // lib/push sendTestPush).
+    const tell = async (msg) => {
+      const wins = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+      for (const w of wins) w.postMessage({ type: 'opentb-push', tag: data.tag || null, ...msg });
+    };
+    await tell({ stage: 'received' });
+    let error = null;
+    try {
+      const shown = self.registration.showNotification(data.title || 'OpenTB', {
+        body: data.body || '',
+        tag: data.tag,
+        icon: '/brand/icon-a-192.png',
+        badge: '/brand/icon-a-192.png',
+        data: { url: data.url || '/' },
+      });
+      const hung = new Promise((resolve) => setTimeout(() => resolve('hung'), 8000));
+      if ((await Promise.race([shown.then(() => 'ok'), hung])) === 'hung') error = 'showNotification did not finish within 8 s';
+    } catch (err) {
+      error = String(err && err.message ? err.message : err);
+    }
+    await tell({ stage: 'shown', error });
+  })());
+});
+
+// Tapping a notification opens the stop or line it is about, in an open
+// OpenTB window when there is one.
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const url = new URL((event.notification.data && event.notification.data.url) || '/', self.location.origin).href;
+  event.waitUntil((async () => {
+    const wins = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    const win = wins.find((w) => new URL(w.url).origin === self.location.origin);
+    if (win) {
+      await win.focus();
+      return win.navigate ? win.navigate(url) : undefined;
+    }
+    return self.clients.openWindow(url);
+  })());
+});

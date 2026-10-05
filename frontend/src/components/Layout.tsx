@@ -11,7 +11,7 @@ const tabs: TabDef[] = [
   { to: '/',         label: 'Map',      Icon: MapIcon },
   { to: '/lines',    label: 'Lines',    Icon: LinesIcon },
   { to: '/alerts',   label: 'Alerts',   Icon: AlertsIcon },
-  { to: '/faulty',   label: 'AC',       Icon: AcIcon },
+  { to: '/ac-report', label: 'AC',      Icon: AcIcon },
   { to: '/settings', label: 'Settings', Icon: SettingsIcon },
 ];
 

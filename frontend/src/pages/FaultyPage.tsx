@@ -1,12 +1,33 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { postAcReport } from '../api';
 import type { AcReportStatus } from '../types';
 import { PageHeader } from '../components/PageHeader';
-import { useT, type Translate } from '../lib/i18n';
+import { AcSharingNotice } from '../components/AcSharingNotice';
+import { useLang, useT, vehicleClassLabel, type Translate } from '../lib/i18n';
+import { guessFromWatch, guessNearby, type VehicleGuess } from '../lib/acGuess';
+import { cleanFleetInput, FLEET_MAX_DIGITS, useFleetInfo } from '../lib/fleetRules';
 
 export function FaultyPage() {
   const t = useT();
+  const lang = useLang();
   const [vehicle, setVehicle] = useState('');
+  // The vehicle number filled in for you (lib/acGuess): first from the
+  // stop you were watching, then, if location is allowed, confirmed or
+  // corrected by the vehicle right next to you. Typing takes over.
+  const [guess, setGuess] = useState<VehicleGuess | null>(null);
+  const typed = useRef(false);
+  useEffect(() => {
+    const first = guessFromWatch();
+    if (first) { setVehicle(first.fleet); setGuess(first); }
+    let cancelled = false;
+    guessNearby().then((near) => {
+      if (cancelled || !near || typed.current) return;
+      setVehicle(near.fleet);
+      setGuess(near);
+    });
+    return () => { cancelled = true; };
+  }, []);
+  const fleetInfo = useFleetInfo(vehicle);
   const [helpOpen, setHelpOpen] = useState(false);
   const [busy, setBusy] = useState<AcReportStatus | null>(null);
   const [feedback, setFeedback] = useState<{ kind: 'success' | 'error'; text: string } | null>(null);
@@ -48,9 +69,10 @@ export function FaultyPage() {
           <p className="text-[13px] text-[color:var(--color-text-2)] leading-relaxed">
             {t(
               'Rode a vehicle with broken AC, or one that turned out to be working ' +
-              'despite an earlier report? Drop the fleet number here. The latest ' +
-              'report wins, so confirmations and broken reports can flip each ' +
-              'other freely.',
+              'despite an earlier report? Drop the fleet number here. Each report ' +
+              'is a vote: the AC badge follows what most people said in the last ' +
+              'few days, newer reports count more, and each person counts once ' +
+              'per vehicle.',
             )}
           </p>
         </div>
@@ -62,8 +84,9 @@ export function FaultyPage() {
             </span>
             <input
               value={vehicle}
-              onChange={(e) => setVehicle(e.target.value.replace(/[^0-9]/g, ''))}
+              onChange={(e) => { typed.current = true; setGuess(null); setVehicle(cleanFleetInput(e.target.value)); }}
               inputMode="numeric"
+              maxLength={FLEET_MAX_DIGITS}
               placeholder={t('e.g. 4521')}
               disabled={busy !== null}
               className="
@@ -81,6 +104,37 @@ export function FaultyPage() {
               "
             />
           </label>
+
+          {guess && guess.fleet === vehicle && (
+            <div role="status" className="mt-2 flex items-start gap-2 text-[12px] leading-snug text-[color:var(--color-text-2)]">
+              <span className="flex-1">
+                <em className="block mb-0.5 text-[13px] text-[color:var(--color-text-1)]">{t('Is this the right vehicle number?')}</em>
+                {t(guess.how === 'near'
+                  ? 'Filled in for you: {line} #{fleet} is right next to you. Check it matches the number inside the vehicle.'
+                  : 'Filled in for you: {line} #{fleet} was arriving at the stop you were watching. Check it matches the number inside the vehicle.',
+                { line: `${vehicleClassLabel(lang, guess.cls)} ${guess.routeName}`, fleet: guess.fleet })}
+              </span>
+              <button
+                type="button"
+                onClick={() => { typed.current = true; setGuess(null); setVehicle(''); }}
+                className="shrink-0 font-semibold text-[color:var(--color-primary)] hover:underline"
+              >
+                {t('Not this one')}
+              </button>
+            </div>
+          )}
+
+          {fleetInfo && !(guess && guess.fleet === vehicle) && (
+            <p
+              role="status"
+              className="mt-2 text-[12px] leading-snug"
+              style={{ color: fleetInfo.known ? 'var(--color-text-2)' : 'var(--color-text-3)' }}
+            >
+              {fleetInfo.known
+                ? `✓ ${vehicleClassLabel(lang, fleetInfo.class)} ${fleetInfo.fleet} · ${fleetInfo.model}`
+                : t('We don’t know a vehicle numbered {fleet}. Check the number; you can still report it.', { fleet: fleetInfo.fleet })}
+            </p>
+          )}
 
           <div className="grid grid-cols-2 gap-2 mt-3">
             <button
@@ -132,6 +186,8 @@ export function FaultyPage() {
             </p>
           )}
         </div>
+
+        <AcSharingNotice />
       </div>
     </div>
   );
@@ -175,6 +231,8 @@ function friendlyError(code: string | null, t: Translate): string {
   switch (code) {
     case 'MALFORMED_REQUEST':
       return t('That doesn\'t look like a valid vehicle number.');
+    case 'TOO_MANY_REPORTS':
+      return t('That\'s a lot of reports for one hour. Try again later.');
     case 'PAYLOAD_TOO_LARGE':
       return t('Request rejected (too large).');
     default:

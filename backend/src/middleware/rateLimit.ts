@@ -14,7 +14,7 @@ let anonWarned = false;
 //   null                         (truly unknown — skip rate-limit so a
 //                                 single misconfigured proxy doesn't make
 //                                 every caller share one bucket)
-function clientKey(c: Context): string | null {
+export function clientKey(c: Context): string | null {
   const xff = c.req.header('x-forwarded-for');
   if (xff) return xff.split(',')[0]!.trim();
   const xri = c.req.header('x-real-ip');

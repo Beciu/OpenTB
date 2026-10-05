@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { fetchRoutes } from '../api';
 import type { Route, VehicleClass } from '../types';
 import { PageHeader } from '../components/PageHeader';
+import { LineBell } from '../components/LineBell';
 import { useT, type Translate } from '../lib/i18n';
 
 function useDebounced<T>(value: T, ms: number): T {
@@ -31,6 +32,13 @@ export function LinesPage() {
   const [routes, setRoutes] = useState<Route[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState('');
+  // Why a bell tap couldn't follow a line (notifications blocked).
+  const [bellNote, setBellNote] = useState<string | null>(null);
+  useEffect(() => {
+    if (!bellNote) return;
+    const id = setTimeout(() => setBellNote(null), 6000);
+    return () => clearTimeout(id);
+  }, [bellNote]);
   const debounced = useDebounced(query, 200);
 
   useEffect(() => {
@@ -71,6 +79,9 @@ export function LinesPage() {
 
       <div className="px-4 pt-4 max-w-3xl mx-auto">
         <SearchField value={query} onChange={setQuery} t={t} />
+        {bellNote && (
+          <p role="status" className="mt-2 text-[12px] text-[color:var(--color-danger)]">{bellNote}</p>
+        )}
       </div>
 
       <div className="max-w-3xl mx-auto px-4">
@@ -108,7 +119,7 @@ export function LinesPage() {
                   with the text on a single line. */}
               <ul className="flex flex-wrap gap-2">
                 {entries.map((r) => (
-                  <li key={r.route_id}>
+                  <li key={r.route_id} className="relative">
                     <Link
                       to={`/lines/${encodeURIComponent(r.route_id)}`}
                       className="
@@ -119,7 +130,7 @@ export function LinesPage() {
                         border border-[color:var(--color-line)]
                         rounded-[12px]
                         min-w-[72px]
-                        px-3 py-3
+                        px-4 py-3
                         flex flex-col items-center justify-center
                         transition-colors
                         shadow-[var(--shadow-card)]
@@ -134,6 +145,7 @@ export function LinesPage() {
                         {r.route_short_name}
                       </span>
                     </Link>
+                    <LineBell routeId={r.route_id} name={r.route_short_name} onBlocked={setBellNote} />
                   </li>
                 ))}
               </ul>

@@ -165,8 +165,30 @@ const RO: Record<string, string> = {
   // --- AC report page
   'Report AC status': 'Raportează starea AC',
   'Help others know what to expect': 'Ajută-i pe ceilalți să știe la ce să se aștepte',
-  'Rode a vehicle with broken AC, or one that turned out to be working despite an earlier report? Drop the fleet number here. The latest report wins, so confirmations and broken reports can flip each other freely.':
-    'Ai călătorit cu un vehicul cu AC-ul defect sau cu unul care funcționa, deși fusese raportat defect? Scrie numărul de parc aici. Contează ultimul raport, așa că o confirmare și un raport de defecțiune se pot răsturna oricând.',
+  'Rode a vehicle with broken AC, or one that turned out to be working despite an earlier report? Drop the fleet number here. Each report is a vote: the AC badge follows what most people said in the last few days, newer reports count more, and each person counts once per vehicle.':
+    'Ai călătorit cu un vehicul cu AC-ul defect sau cu unul care funcționa, deși fusese raportat defect? Scrie numărul de parc aici. Fiecare raport e un vot: eticheta AC urmează ce au spus cei mai mulți în ultimele zile, rapoartele noi contează mai mult și fiecare persoană contează o singură dată pentru un vehicul.',
+  'That\'s a lot of reports for one hour. Try again later.': 'Sunt prea multe rapoarte într-o oră. Încearcă din nou mai târziu.',
+  'We don’t know a vehicle numbered {fleet}. Check the number; you can still report it.':
+    'Nu știm de un vehicul cu numărul {fleet}. Verifică numărul; îl poți raporta oricum.',
+  'Shared with other servers:': 'Partajat cu alte servere:',
+  'yes': 'da',
+  'no': 'nu',
+  'AC reports from other servers': 'Rapoarte AC de pe alte servere',
+  'AC reports from other servers are off': 'Rapoartele AC de pe alte servere sunt oprite',
+  'Hide this for good? You will only see AC reports made on this server, not the ones people make on other OpenTB servers.':
+    'Ascunzi mesajul definitiv? Vei vedea doar rapoartele AC făcute pe acest server, nu și pe cele făcute pe alte servere OpenTB.',
+  'Hide it': 'Ascunde-l',
+  'Keep showing it': 'Lasă-l afișat',
+  'This server only counts AC reports made on it. To also get reports from other OpenTB servers, run this in the folder where OpenTB is installed:':
+    'Acest server numără doar rapoartele AC făcute pe el. Ca să primești și rapoarte de pe alte servere OpenTB, rulează asta în folderul în care e instalat OpenTB:',
+  'Copy': 'Copiază',
+  'Copied': 'Copiat',
+  'It starts one more small container next to OpenTB that swaps AC reports with other OpenTB servers. Only the vehicle number, working or broken, and the time are shared, never anything about who reported.':
+    'Pornește încă un container mic lângă OpenTB, care schimbă rapoarte AC cu alte servere OpenTB. Se trimit doar numărul vehiculului, dacă AC-ul merge sau nu și ora, niciodată ceva despre cine a raportat.',
+  'This server only shows AC reports made on it. Ask whoever runs it to turn on sharing with other OpenTB servers to see more.':
+    'Acest server arată doar rapoartele AC făcute pe el. Roagă-l pe cel care îl administrează să pornească partajarea cu alte servere OpenTB ca să vezi mai multe.',
+  'Remind me in 24 hours': 'Amintește-mi peste 24 de ore',
+  'Don’t show again': 'Nu mai arăta',
   'Where do I find this number?': 'Unde găsesc acest număr?',
   'On board': 'La bord',
   'Look above the driver\u2019s cab, or on the panel beside the front door. The fleet number is usually printed on a small plate there.':
@@ -295,6 +317,125 @@ const RO: Record<string, string> = {
   '{n} more on the line page': 'încă {n:de} pe pagina liniei',
   'Back to normal since {time}': 'Circulă normal de la {time}',
   'Line warnings': 'Avertizări pe linii',
+  'Every vehicle detail': 'Toate detaliile vehiculului',
+  'Where there is room, vehicle cards show every detail, even with no data: Unknown AC, unknown passengers, unknown plate. On small screens, or with this off, they show only what is known.':
+    'Unde e loc, cardurile vehiculelor arată toate detaliile, chiar și fără date: AC necunoscut, călători necunoscuți, număr necunoscut. Pe ecrane mici, sau cu opțiunea oprită, arată doar ce se știe.',
+  'Unknown plate': 'Număr necunoscut',
+  'Passengers on board not known': 'Nu se știe câți călători sunt la bord',
+  'Unknown model': 'Model necunoscut',
+  'Filled in for you: {line} #{fleet} is right next to you. Check it matches the number inside the vehicle.':
+    'Completat pentru tine: {line} #{fleet} e chiar lângă tine. Verifică dacă e numărul din interiorul vehiculului.',
+  'Filled in for you: {line} #{fleet} was arriving at the stop you were watching. Check it matches the number inside the vehicle.':
+    'Completat pentru tine: {line} #{fleet} sosea în stația pe care o urmăreai. Verifică dacă e numărul din interiorul vehiculului.',
+  'Not this one': 'Nu e acesta',
+  'Is this the right vehicle number?': 'E acesta numărul corect al vehiculului?',
+  'Beyond InfoTB':
+    'Dincolo de InfoTB',
+  'What only OpenTB does, and how to use it':
+    'Ce face doar OpenTB și cum îl folosești',
+  'A tour of what only OpenTB does, with pictures':
+    'Un tur, cu imagini, al lucrurilor pe care le face doar OpenTB',
+  'InfoTB plans your trips and shows each line’s vehicles. OpenTB adds what follows. Tap one to go straight to it.':
+    'InfoTB îți planifică drumul și arată vehiculele fiecărei linii. OpenTB adaugă ce urmează. Atinge una ca să mergi direct la ea.',
+  'Good to know':
+    'Bine de știut',
+  'Screenshots from OpenTB itself; live data changes all the time, so yours will look a little different.':
+    'Capturi din OpenTB; datele live se schimbă tot timpul, așa că la tine vor arăta puțin altfel.',
+  'Vehicles coming to your stop':
+    'Vehiculele care vin spre stația ta',
+  'Tap a stop on the map, or find it with the search.':
+    'Atinge o stație pe hartă sau caut-o.',
+  'The vehicles on their way there show up on the map, each with the stretch of route it still has to drive.':
+    'Vehiculele care vin spre ea apar pe hartă, fiecare cu bucata de traseu pe care o mai are de parcurs.',
+  'The map follows them as they come. Move it yourself and it stays where you put it.':
+    'Harta le urmărește cât se apropie. Dacă o muți tu, rămâne unde ai lăsat-o.',
+  'Tap a vehicle on the map to see its details.':
+    'Atinge un vehicul pe hartă ca să-i vezi detaliile.',
+  'Settings, Arrivals: turn this off, or pick how many vehicles per line to show.':
+    'Setări, Sosiri: dezactivează-le sau alege câte vehicule pe linie să apară.',
+  'Know your vehicle before it arrives':
+    'Află ce vehicul vine, înainte să ajungă',
+  'Every live arrival shows the vehicle: its model, fleet number, plate and how far away it is.':
+    'Fiecare sosire live arată vehiculul: modelul, numărul de parc, numărul de înmatriculare și cât de departe e.',
+  'The snowflake tells you about its air conditioning: has AC, no AC, or confirmed working or reported broken by other riders.':
+    'Fulgul îți spune de aerul condiționat: are, nu are, sau confirmat funcțional ori raportat defect de alți călători.',
+  'The person icon shows how many passengers are on board, on vehicles that count them.':
+    'Omulețul arată câți călători sunt la bord, la vehiculele care îi numără.',
+  'Report the AC':
+    'Raportează aerul condiționat',
+  'Open the AC tab at the bottom.':
+    'Deschide tabul AC din partea de jos.',
+  'Type the vehicle’s number: it is on the vehicle, and on its card in the arrivals.':
+    'Scrie numărul vehiculului: e pe vehicul și pe cardul lui din sosiri.',
+  'Tap whether the AC works or is broken. Everyone sees it on that vehicle.':
+    'Alege dacă aerul condiționat merge sau e defect. Toată lumea vede asta la acel vehicul.',
+  'A time for every vehicle':
+    'Un timp pentru fiecare vehicul',
+  'STB gives live times for about three vehicles per line. OpenTB times the others from where they are, marked “estimated”.':
+    'STB dă timpi live pentru cam trei vehicule pe linie. OpenTB îi calculează pe ceilalți după poziția lor, marcați „estimat”.',
+  'When you open a stop, its timetable shows at once; the live times replace it a few seconds later.':
+    'Când deschizi o stație, orarul ei apare imediat; timpii live îl înlocuiesc după câteva secunde.',
+  'Estimated times follow STB’s own running times. Like STB’s, they do not know about traffic.':
+    'Timpii estimați urmează timpii de parcurs ai STB. Ca și ai STB, nu țin cont de trafic.',
+  'One mode at a stop':
+    'Un singur mijloc de transport într-o stație',
+  'A stop served by several modes, or several metro lines, sends out a badge for each once there is room on the map.':
+    'O stație cu mai multe mijloace de transport sau mai multe magistrale de metrou scoate câte o insignă pentru fiecare, când e loc pe hartă.',
+  'Tap a badge to see only that mode’s, or that metro line’s, arrivals.':
+    'Atinge o insignă ca să vezi doar sosirile acelui mijloc de transport sau ale acelei magistrale.',
+  'Tap the × on the chip in the arrivals to see everything again.':
+    'Atinge × de pe eticheta din sosiri ca să vezi din nou tot.',
+  'The metro on the same map':
+    'Metroul pe aceeași hartă',
+  'Metro stations wear the colours of their lines, one band for each line that stops there.':
+    'Stațiile de metrou poartă culorile magistralelor, câte o bandă pentru fiecare magistrală care oprește acolo.',
+  'Tap a station for its next trains, the same way as any stop.':
+    'Atinge o stație ca să vezi următoarele trenuri, ca la orice stație.',
+  'The Metro filter at the bottom of the map shows only the metro.':
+    'Filtrul Metrou din josul hărții arată doar metroul.',
+  'Weather at a glance':
+    'Vremea dintr-o privire',
+  'The next hours of weather sit at the top right of the map.':
+    'Vremea pentru următoarele ore e în dreapta sus pe hartă.',
+  'Tap them to open your phone’s weather app.':
+    'Atinge-o ca să deschizi aplicația de vreme a telefonului.',
+  'Settings, Map: choose up to 12 hours, or 0 to hide it. When they do not all fit, slide them sideways.':
+    'Setări, Hartă: alege până la 12 ore sau 0 ca s-o ascunzi. Când nu încap toate, glisează-le în lateral.',
+  'Warnings that clear themselves':
+    'Avertizări care dispar singure',
+  'A line with a problem (blocked, diverted) shows an orange warning in the arrivals, for as long as it lasts.':
+    'O linie cu o problemă (blocată, deviată) are o avertizare portocalie în sosiri, cât timp durează.',
+  'When STB says it runs normally again, the warning turns green and says since when.':
+    'Când STB anunță că circulă din nou normal, avertizarea devine verde și arată de când.',
+  'A while later it goes away by itself. A new problem on the line replaces it straight away.':
+    'După o vreme dispare singură. O problemă nouă pe linie o înlocuiește imediat.',
+  'Settings, Arrivals, Line warnings: choose how many hours (0 to 24) they stay.':
+    'Setări, Sosiri, Avertizări pe linii: alege câte ore (de la 0 la 24) rămân.',
+  'Paying on board, step by step':
+    'Plata în vehicul, pas cu pas',
+  'Tap the ticket button on the map.':
+    'Atinge butonul de bilete de pe hartă.',
+  'Open “Buy your ticket on board”.':
+    'Deschide „Cumpără bilet din vehicul”.',
+  'Pick the machine you see in the vehicle, yellow or orange, and follow the pictures.':
+    'Alege aparatul pe care îl vezi în vehicul, galben sau portocaliu, și urmează imaginile.',
+  'Open a stop and tap its star to save it.':
+    'Deschide o stație și atinge steaua ca s-o salvezi.',
+  'The star at the top of the map lists your stops. Tap one to open it.':
+    'Steaua din partea de sus a hărții îți arată stațiile. Atinge una ca s-o deschizi.',
+  'More map, less panel':
+    'Mai multă hartă, mai puțin panou',
+  'On a phone, swipe the arrivals down to fold them to their header. Swipe up, or tap the handle, to bring them back.':
+    'Pe telefon, glisează sosirile în jos ca să rămână doar antetul. Glisează în sus sau atinge mânerul ca să revină.',
+  'On a computer, drag the panel to the right, or use the arrow beside its star. Click the strip to bring it back.':
+    'Pe calculator, trage panoul spre dreapta sau folosește săgeata de lângă stea. Dă clic pe bandă ca să revină.',
+  'While vehicles are shown, the top bar steps aside on phones so the map has more room.':
+    'Cât sunt afișate vehiculele, pe telefon bara de sus se ascunde ca harta să aibă mai mult loc.',
+  'Show arrivals': 'Arată sosirile',
+  'Minimise arrivals': 'Minimizează sosirile',
+  'Vehicles and routes on the map': 'Vehicule și trasee pe hartă',
+  'With a stop selected, show its approaching vehicles and the routes they take on the map, and follow them. Off, the map shows only the stop.':
+    'Cu o stație selectată, arată pe hartă vehiculele care vin spre ea și traseele lor, și le urmărește. Dezactivat, harta arată doar stația.',
   'STB warnings on each line in the arrivals tab. A problem shows while it lasts, then for this long once it is solved; other notices for this long after they are posted. 0 turns them off there; the Alerts tab still lists them all.':
     'Avertizările STB de pe fiecare linie, în tabul de sosiri. O problemă apare cât durează, apoi încă atât după ce s-a rezolvat; celelalte anunțuri, atât după ce au fost publicate. 0 le ascunde acolo; tabul Alerte le arată în continuare pe toate.',
   'No AC data for this vehicle': 'Nu avem date despre AC pentru acest vehicul',
@@ -365,6 +506,8 @@ const RO: Record<string, string> = {
   'No STB card? Pay with your bank card or phone on the yellow machine.':
     'N-ai card STB? Plătește cu cardul bancar sau cu telefonul la aparatul galben.',
   'Which machine do you see on board?': 'Ce aparat vezi în vehicul?',
+  'Red screen with a long beep, saying “Repetați validarea la același validator”? The card was not read fully. Hold it again on the same machine, not another one, until it shows “Card deja validat”: then you have paid. Other red messages (card expired, transaction refused) mean a problem with the card: pay on the yellow machine instead.':
+    'Ecran roșu cu un bip lung și mesajul „Repetați validarea la același validator”? Cardul nu a fost citit complet. Ține-l din nou pe același aparat, nu pe altul, până apare „Card deja validat”: atunci ai plătit. Alte mesaje roșii (card expirat, tranzacție refuzată) înseamnă o problemă cu cardul: plătește la aparatul galben.',
   'If you need it': 'Dacă ai nevoie',
   'Drawings by OpenTB, based on STB’s instructions.': 'Desene OpenTB, după instrucțiunile STB.',
   'STB’s own instructions': 'Instrucțiunile STB',
@@ -408,6 +551,50 @@ const RO: Record<string, string> = {
   'No buses approaching right now.': 'Niciun autobuz nu se apropie acum.',
   '{line} only': 'Doar {line}',
   'No {line} trains approaching right now.': 'Niciun tren {line} nu se apropie acum.',
+
+  // --- Settings → Notifications (favourite stops)
+  'Notifications': 'Notificări',
+  'A notification when a line serving one of your favourite stops is blocked or diverted, and when it runs normally again. Problems only leaves out the all-clear.':
+    'O notificare când o linie care trece prin una dintre stațiile tale favorite e blocată sau deviată, și când circulă din nou normal. Doar probleme lasă deoparte confirmarea că totul e în regulă.',
+  'Everything': 'Tot',
+  'Problems only': 'Doar probleme',
+  'On': 'Pornit',
+  'Same as general': 'Ca setarea generală',
+  'Route changes': 'Schimbări de traseu',
+  'Also tell me about new routes, event diversions and other changes on those lines.':
+    'Anunță-mă și despre trasee noi, devieri pentru evenimente și alte schimbări pe acele linii.',
+  'Each stop': 'Fiecare stație',
+  'Stops and lines': 'Stații și linii',
+  'A notification when one of your lines, or a line serving one of your favourite stops, is blocked or diverted, and when it runs normally again. Problems only leaves out the all-clear.':
+    'O notificare când una dintre liniile tale, sau o linie care trece prin una dintre stațiile tale favorite, e blocată sau deviată, și când circulă din nou normal. Doar probleme lasă deoparte confirmarea că totul e în regulă.',
+  'Each line': 'Fiecare linie',
+  '{n} followed lines, each with its own settings': '{n:de} linii urmărite, fiecare cu setările ei',
+  'Tap the bell on a line in the Lines tab to follow it here.': 'Apasă clopoțelul unei linii din fila Linii ca s-o urmărești aici.',
+  'Open Lines': 'Deschide Linii',
+  'Unfollow': 'Nu mai urmări',
+  'Line {id}': 'Linia {id}',
+  'Notify me about line {line}': 'Anunță-mă despre linia {line}',
+  'Stop notifications for line {line}': 'Oprește notificările pentru linia {line}',
+  '{n} favourite stops, each with its own settings': '{n:de} stații favorite, fiecare cu setările ei',
+  'Star a stop on the map to choose its notifications here.':
+    'Marchează o stație cu steluță pe hartă ca să-i alegi notificările aici.',
+  'Send a test': 'Trimite un test',
+  'Sending… (up to 15 s)': 'Se trimite… (până la 15 s)',
+  'Your browser received the test and created the notification. If you can’t see it, your system is hiding it: check that notifications for your browser are allowed in your system settings and Do Not Disturb is off.':
+    'Browserul a primit testul și a creat notificarea. Dacă n-o vezi, sistemul o ascunde: verifică dacă notificările pentru browser sunt permise în setările sistemului și dacă modul Nu deranja e oprit.',
+  'Your browser received the test but didn’t keep the notification. Notifications are probably paused in the browser: in Firefox, open Settings, search for “notifications” and make sure they aren’t paused, or restart Firefox.':
+    'Browserul a primit testul, dar nu a păstrat notificarea. Probabil notificările sunt puse pe pauză în browser: în Firefox, deschide Setările, caută „notificări” și verifică să nu fie pe pauză, sau repornește Firefox.',
+  'Your browser received the test but refused to show it: {error}': 'Browserul a primit testul, dar a refuzat să-l afișeze: {error}',
+  'The server sent the test, but it never reached this browser. Press the button below to give this browser a fresh notification address and test again.':
+    'Serverul a trimis testul, dar n-a ajuns niciodată în acest browser. Apasă butonul de mai jos ca browserul să primească o adresă nouă de notificare și să testeze din nou.',
+  'Reset notifications and try again': 'Resetează notificările și încearcă din nou',
+  'Notifications are blocked for OpenTB. Allow them in your browser or phone settings.':
+    'Notificările sunt blocate pentru OpenTB. Permite-le din setările browserului sau ale telefonului.',
+  'This browser cannot show notifications.': 'Acest browser nu poate afișa notificări.',
+  'Could not turn notifications on. Try again in a moment.':
+    'Notificările nu au putut fi pornite. Încearcă din nou peste puțin timp.',
+  'No account. To reach you when the app is closed, our server keeps only an anonymous push address and these choices, and forgets them when you turn notifications off. On iPhone, add OpenTB to your Home Screen first.':
+    'Fără cont. Ca să ajungă la tine și cu aplicația închisă, serverul păstrează doar o adresă anonimă de notificare și aceste alegeri, și le uită când oprești notificările. Pe iPhone, adaugă mai întâi OpenTB pe ecranul principal.',
 };
 
 const DICT: Record<Lang, Record<string, string>> = { en: {}, ro: RO };

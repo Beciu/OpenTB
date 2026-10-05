@@ -18,6 +18,7 @@ import { startAlertsSync } from './services/alertsSync.js';
 import { syncRoutesToInfoStb } from './services/routesMapping.js';
 import { startPolylineSync } from './services/polylineSync.js';
 import { startTicketOfficeSync } from './services/ticketOffices.js';
+import { startAcVotes } from './services/acVotes.js';
 import * as upstreamHealth from './services/upstreamHealth.js';
 import { stopsRouter } from './routes/stops.js';
 import { routesRouter } from './routes/routes.js';
@@ -25,6 +26,7 @@ import { acReportsRouter } from './routes/acReports.js';
 import { alertsRouter } from './routes/alerts.js';
 import { ticketOfficesRouter } from './routes/ticketOffices.js';
 import { weatherRouter } from './routes/weather.js';
+import { pushRouter } from './routes/push.js';
 
 // Boot stage gates the API. Until we're `ready`, /api/* returns 503 and
 // /health reports the current stage so external probes can distinguish
@@ -103,6 +105,7 @@ app.route('/api/v1', acReportsRouter);
 app.route('/api/v1', alertsRouter);
 app.route('/api/v1', ticketOfficesRouter);
 app.route('/api/v1', weatherRouter);
+app.route('/api/v1', pushRouter);
 
 // Per-upstream health snapshot. Useful for ops + the frontend debug
 // overlay. Lightweight: in-memory state, no upstream calls.
@@ -228,6 +231,8 @@ async function bootstrap() {
   startPolylineSync();
   // Ticket offices: loaded once now, refreshed daily.
   startTicketOfficeSync();
+  // AC verdicts fade with time: recomputed now and hourly.
+  startAcVotes();
 }
 
 bootstrap().catch((err) => {

@@ -93,8 +93,9 @@ export async function lookupVehicle(fleetNo: number | null | undefined): Promise
 // Resolves the AC verdict for one vehicle. Decision tree:
 //   policy.acTracking disabled       → 'unknown'    (never tracked, e.g. metro)
 //   model unrecognised               → 'unknown'    (no model row)
-//   has 'broken' report              → 'reported_broken'
-//   has 'functional' report          → 'reported_functional'
+//   reports say broken               → 'reported_broken'
+//   reports say working              → 'reported_functional'
+//   (the reports' verdict: services/acVotes, a recent majority)
 //   model attr has_ac = true         → 'equipped'
 //   model attr has_ac = false        → 'not_equipped'
 //   model row exists, no has_ac      → 'unknown'
@@ -119,16 +120,22 @@ export async function resolveAc(
     }
   }
 
-  const attr = await db
-    .select({ hasAc: modelAttributes.hasAc })
-    .from(modelAttributes)
-    .where(eq(modelAttributes.model, info.model))
-    .limit(1);
-  if (attr[0]) return attr[0].hasAc ? 'equipped' : 'not_equipped';
+  const hasAc = await modelHasAc(info.model);
+  if (hasAc !== null) return hasAc ? 'equipped' : 'not_equipped';
 
   // Model exists in vehicle_models/ranges but isn't in model_attributes —
   // we don't actually know whether it has AC.
   return 'unknown';
+}
+
+// Whether a model carries AC per modele.csv; null when it isn't listed.
+export async function modelHasAc(model: string): Promise<boolean | null> {
+  const attr = await db
+    .select({ hasAc: modelAttributes.hasAc })
+    .from(modelAttributes)
+    .where(eq(modelAttributes.model, model))
+    .limit(1);
+  return attr[0] ? attr[0].hasAc : null;
 }
 
 // Resolve the passenger-sensor presence for a vehicle. Class policy is
@@ -141,32 +148,4 @@ export function resolvePassengerSensor(info: VehicleInfo): EquipmentStatus {
   if (info.model === 'Unknown') return 'unknown';
   const policy = getPolicy(info.class);
   return policy.passengerCounts === 'none' ? 'not_equipped' : 'equipped';
-}
-
-/* ---------------------------- AC reports CRUD ---------------------------- */
-
-export type AcReportStatus = 'functional' | 'broken';
-
-// Upsert a community AC report. Latest report wins — a user reporting
-// "functional" today overrides a prior "broken" report and vice versa.
-// Returns whether the row was newly created (vs updated in place).
-export async function reportAc(
-  vehicleNumber: string,
-  status: AcReportStatus,
-): Promise<{ added: boolean }> {
-  const inserted = await db
-    .insert(acReports)
-    .values({ vehicleId: vehicleNumber, status })
-    .onConflictDoUpdate({
-      target: acReports.vehicleId,
-      set: {
-        status,
-        reportedAt: new Date(),
-      },
-    })
-    .returning({ vehicleId: acReports.vehicleId, reportedAt: acReports.reportedAt });
-  // `inserted` always has one row from RETURNING; the "added" semantics
-  // (was this the first report?) needs a separate read. For now, callers
-  // only need to know the operation succeeded — drop the flag distinction.
-  return { added: inserted.length > 0 };
 }

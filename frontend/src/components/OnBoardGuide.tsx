@@ -15,15 +15,18 @@ const STB_GUIDE_URL = 'https://www.stb.ro/img/carduri/instructiuni-validare_page
 // payment: "Achitat: 3.00 RON").
 const ONBOARD_PRICE = '3 lei';
 
-type Screen = 'idle' | 'ok' | 'fail';
+// 'retry' is the orange machine's read error: "Repetați validarea la
+// același validator" on red (TPBI's validation guide).
+type Screen = 'idle' | 'ok' | 'fail' | 'retry';
 type YellowPart = 'card' | 'plus' | 'screen';
 type OrangePart = 'card' | 'b1' | 'b2' | 'screen';
 
-const SCREEN_BG: Record<Screen, string> = { idle: '#2F5FC4', ok: '#5CBF4F', fail: '#E0463A' };
+const SCREEN_BG: Record<Screen, string> = { idle: '#2F5FC4', ok: '#5CBF4F', fail: '#E0463A', retry: '#D7372B' };
 const SCREEN_TEXT: Record<Screen, [string, string]> = {
   idle: ['Validați', 'cardul'],
   ok: ['Călătorie', 'plăcută!'],
   fail: ['Tranzacție', 'refuzată'],
+  retry: ['Repetați', 'validarea'],
 };
 const MONO = 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
 // Blue with a dark edge: gold vanished against the yellow and orange
@@ -64,7 +67,7 @@ function HeldCard({ x, y, color, tilt = -18 }: { x: number; y: number; color: st
 }
 
 function ScreenText({ screen, x, y, size, gap }: { screen: Screen; x: number; y: number; size: number; gap: number }) {
-  const ink = screen === 'idle' ? '#FFFFFF' : '#111111';
+  const ink = screen === 'idle' || screen === 'retry' ? '#FFFFFF' : '#111111';
   const [a, b] = SCREEN_TEXT[screen];
   return (
     <>
@@ -114,12 +117,15 @@ export function OrangeMachine({ screen = 'idle', mark, card, className }: {
   screen?: Exclude<Screen, 'fail'>; mark?: OrangePart; card?: boolean; className?: string;
 }) {
   const ok = screen === 'ok';
+  const retry = screen === 'retry';
   return (
     <svg viewBox="0 0 120 180" className={className} aria-hidden>
       <rect x="6" y="6" width="108" height="168" rx="22" fill="#EE7A1C" stroke="#C95F0C" strokeWidth="2" />
-      <rect x="24" y="20" width="72" height="32" rx="3" fill={ok ? SCREEN_BG.ok : '#20306E'} />
-      <ScreenText screen={ok ? 'ok' : 'idle'} x={60} y={33} size={8} gap={11} />
+      <rect x="24" y="20" width="72" height="32" rx="3" fill={ok || retry ? SCREEN_BG[screen] : '#20306E'} />
+      <ScreenText screen={screen} x={60} y={33} size={8} gap={11} />
+      {/* Left light red (lit when idle and on a read error), right green. */}
       <circle cx="18" cy="72" r="4" fill={ok ? '#7A2A22' : '#E0463A'} />
+      {retry && <circle cx="18" cy="72" r="7" fill="#E0463A" opacity="0.35" />}
       <circle cx="102" cy="72" r="4" fill={ok ? '#6CF06A' : '#2E5A33'} />
       <circle cx="22" cy="118" r="9" fill="#2A2A2A" />
       <text x="22" y="122" textAnchor="middle" fontSize="11" fontWeight="700" fontFamily={MONO} fill="#FFF">1</text>
@@ -170,20 +176,21 @@ export function OnBoardCard({ onOpen, t }: { onOpen: () => void; t: Translate })
   );
 }
 
-// A step everyone follows, in order: solid card, green number.
-function Step({ n, art, children }: { n: number; art: ReactNode; children: ReactNode }) {
+// A step everyone follows, in order: solid card, green number. Shared
+// with the app guide (GuidePage), where steps may have no drawing.
+export function Step({ n, art, children }: { n: number; art?: ReactNode; children: ReactNode }) {
   return (
     <li className="card p-3 flex items-center gap-3">
       <span className="shrink-0 w-7 h-7 rounded-full bg-[color:var(--color-primary)] text-[color:var(--color-primary-ink)] text-[14px] font-bold flex items-center justify-center">
         {n}
       </span>
-      <span className="shrink-0 w-[68px] flex justify-center">{art}</span>
+      {art && <span className="shrink-0 w-[68px] flex justify-center">{art}</span>}
       <p className="min-w-0 flex-1 text-[14px] leading-snug text-[color:var(--color-text-1)]">{children}</p>
     </li>
   );
 }
 
-type TipIcon = 'people' | 'alert' | 'info';
+export type TipIcon = 'people' | 'alert' | 'info';
 
 // What each kind of tip is about, instead of a number.
 function TipBadge({ icon }: { icon: TipIcon }) {
@@ -208,7 +215,7 @@ function TipBadge({ icon }: { icon: TipIcon }) {
 
 // Only when it applies: its own labelled group under the steps, dashed
 // and unfilled, with an icon where a step has its number.
-function Tips({ label, children }: { label: string; children: ReactNode }) {
+export function Tips({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="pt-1">
       <p className="mb-1.5 text-[12px] font-semibold uppercase tracking-wide text-[color:var(--color-text-3)]">{label}</p>
@@ -217,11 +224,11 @@ function Tips({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-function Tip({ icon, art, children }: { icon: TipIcon; art: ReactNode; children: ReactNode }) {
+export function Tip({ icon, art, children }: { icon: TipIcon; art?: ReactNode; children: ReactNode }) {
   return (
     <li className="rounded-[var(--radius-lg)] border border-dashed border-[color:var(--color-line)] px-3 py-2 flex items-center gap-3">
       <TipBadge icon={icon} />
-      <span className="shrink-0 w-[68px] flex justify-center opacity-90">{art}</span>
+      {art && <span className="shrink-0 w-[68px] flex justify-center opacity-90">{art}</span>}
       <p className="min-w-0 flex-1 text-[13px] leading-snug text-[color:var(--color-text-2)]">{children}</p>
     </li>
   );
@@ -351,6 +358,9 @@ export function OnBoardGuide({ t }: { t: Translate }) {
         </Tip>
         <Tip icon="info" art={<OrangeMachine mark="b1" className={O_ART} />}>
           {t('To see what is left on your card, press 1, then hold your card on it.')}
+        </Tip>
+        <Tip icon="alert" art={<OrangeMachine screen="retry" card className={O_ART} />}>
+          {t('Red screen with a long beep, saying “Repetați validarea la același validator”? The card was not read fully. Hold it again on the same machine, not another one, until it shows “Card deja validat”: then you have paid. Other red messages (card expired, transaction refused) mean a problem with the card: pay on the yellow machine instead.')}
         </Tip>
       </Tips>
       <p className="text-[13px] text-[color:var(--color-text-2)] leading-relaxed">

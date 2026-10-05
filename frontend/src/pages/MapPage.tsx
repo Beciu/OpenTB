@@ -16,6 +16,7 @@ import { TicketIcon, TicketsPanel } from '../components/TicketsPanel';
 import { Wordmark } from '../components/Wordmark';
 import { WeatherStrip } from '../components/WeatherStrip';
 import { useMeasureTopBar, useWeatherFit } from '../lib/weatherFit';
+import { saveLastWatch } from '../lib/acGuess';
 import { fetchRouteShape, fetchStopArrivals, fetchStops, fetchTicketOffices } from '../api';
 import { hasEta, visibleLines } from '../lib/arrivals';
 import { useT, type Translate } from '../lib/i18n';
@@ -72,13 +73,32 @@ export function MapPage() {
   const t = useT();
   const arrivalsSource = useSettings((s) => s.arrivalsSource);
   const arrivalsHorizonSec = useSettings((s) => s.arrivalsHorizonSec);
-  const mapVehiclesPerLine = useSettings((s) => s.mapVehiclesPerLine);
+  // 0 when the approach overlay is turned off in Settings: no vehicles,
+  // routes or following, only the stop.
+  const mapApproach = useSettings((s) => s.mapApproach);
+  const mapVehiclesPerLine = useSettings((s) => (s.mapApproach ? s.mapVehiclesPerLine : 0));
   const weatherHours = useSettings((s) => s.weatherHours);
   const weatherFit = useWeatherFit((s) => s.fit);
   const searchCompact = useWeatherFit((s) => s.searchCompact);
   const [stops, setStops] = useState<Stop[]>([]);
   const [vehicleFilter, setVehicleFilter] = useState<VehicleFilter>('all');
   const [selected, setSelected] = useState<Stop | null>(null);
+  // The arrivals sheet folded away by the user (dragged down on phones,
+  // into its strip on desktop). Every newly picked stop opens it again.
+  const [sheetMin, setSheetMin] = useState(false);
+  // Set at the first fold for a stop: the map re-fits once to the room
+  // the folded sheet leaves, and keeps that fit; later folds and unfolds
+  // leave the map alone. A new stop starts over.
+  const [fitFolded, setFitFolded] = useState(false);
+  const selectedStopId = selected?.stop_id ?? null;
+  useEffect(() => { setSheetMin(false); setFitFolded(false); }, [selectedStopId]);
+  const foldSheet = useCallback((m: boolean) => {
+    setSheetMin(m);
+    if (m && !fitFolded) {
+      setFitFolded(true);
+      setFollowKey((k) => k + 1);
+    }
+  }, [fitFolded]);
   // A mode picked from the selected stop's badges on the map: the panel
   // and the map then show only that mode's vehicles. Null = all.
   const [selectedMode, setSelectedMode] = useState<StopMode | null>(null);
@@ -381,6 +401,21 @@ export function MapPage() {
     [arrivals, selectedMode],
   );
 
+  // What the AC tab uses to guess which vehicle you boarded (lib/acGuess):
+  // the live vehicles coming to the stop you are watching, saved on this
+  // device at every live refresh, so it survives closing the app as the
+  // vehicle pulls in. Follows the mode picked from the stop's badges.
+  useEffect(() => {
+    if (!shownArrivals || timetableOnly) return;
+    saveLastWatch({
+      at: Date.now(),
+      stopId: shownArrivals.stop.stop_id,
+      vehicles: shownArrivals.lines.flatMap((L) => L.vehicles_upcoming
+        .filter((e) => e.is_live && e.fleet && e.arriving_time != null)
+        .map((e) => ({ fleet: e.fleet!, routeId: String(L.id), routeName: L.name, cls: L.class, eta: e.arriving_time! }))),
+    });
+  }, [shownArrivals, timetableOnly]);
+
   // The lines the arrivals panel shows. The map follows the panel, so
   // the two can never contradict each other.
   const panelLines = useMemo(() => visibleLines(shownArrivals), [shownArrivals]);
@@ -542,6 +577,16 @@ export function MapPage() {
     });
   }, [handleStopSelect]);
 
+  // /?stop=<id> opens that stop, once the stops have loaded: where a
+  // favourite-stop notification takes you (lib/push, public/opentb-worker.js).
+  useEffect(() => {
+    const id = new URLSearchParams(window.location.search).get('stop');
+    if (!id || stops.length === 0) return;
+    const stop = stops.find((s) => s.stop_id === id);
+    window.history.replaceState(null, '', window.location.pathname);
+    if (stop) handleSearchPick(stop);
+  }, [stops, handleSearchPick]);
+
   // A station with several stops: show them all while one is chosen.
   const handleSearchPreview = useCallback((station: Station) => {
     setFocusTarget({ key: Date.now(), bounds: station.bounds, clear: 'search' });
@@ -600,6 +645,13 @@ export function MapPage() {
   );
   // Any right-hand panel (stop, vehicle or ticket office) is open.
   const panelOpen = selected != null || selectedVehicle != null || selectedOffice != null || ticketsOpen || loading;
+  // A stop is open with its vehicles and routes on the map: on phones the
+  // top bar steps aside so the map gets the room, and the locate and
+  // ticket buttons stay where they are, under the arrivals sheet.
+  const stopFocus = selected != null && mapApproach;
+  // The arrivals sheet folded to its header leaves the buttons room.
+  const arrivalsShown = selected != null && !ticketsOpen && !selectedOffice && !selectedVehicle;
+  const raiseButtons = panelOpen && !stopFocus && !(arrivalsShown && sheetMin);
   const selectedVehicleKey = useMemo(
     () => (selectedVehicle ? approachingVehicleKey(selectedVehicle) : null),
     [selectedVehicle],
@@ -620,6 +672,7 @@ export function MapPage() {
           flyToUserVersion={userVersion}
           focusTarget={focusTarget}
           followKey={followKey}
+          sheetFolded={fitFolded}
           selectedMode={selectedMode}
           onPickMode={handleModePick}
           dataSources={CATALOG_DATA_SOURCES}
@@ -631,7 +684,7 @@ export function MapPage() {
           getShape={getShape}
           shapesVersion={shapesVersion}
         />
-        <TopBar hideWordmark={searchOpen ? (searchCompact ? 'always' : 'phone') : 'never'}>
+        <TopBar hideWordmark={searchOpen ? (searchCompact ? 'always' : 'phone') : 'never'} hideOnPhone={stopFocus}>
           <StopSearch
             compact={searchCompact}
             stops={stops}
@@ -676,7 +729,7 @@ export function MapPage() {
             shadow-[var(--shadow-pop)]
             flex items-center justify-center
             transition-colors
-            ${panelOpen
+            ${raiseButtons
               ? 'bottom-[calc(60dvh+0.75rem)] md:bottom-[calc(max(env(safe-area-inset-bottom),1rem)+3.25rem)]'
               : 'bottom-[calc(max(env(safe-area-inset-bottom),1rem)+3.25rem)]'}
           `}
@@ -709,7 +762,7 @@ export function MapPage() {
               shadow-[var(--shadow-pop)]
               flex items-center justify-center
               transition-colors
-              ${panelOpen
+              ${raiseButtons
                 ? 'bottom-[calc(60dvh+0.75rem)] md:bottom-[calc(max(env(safe-area-inset-bottom),1rem)+3.25rem)]'
                 : 'bottom-[calc(max(env(safe-area-inset-bottom),1rem)+3.25rem)]'}
             `}
@@ -723,7 +776,7 @@ export function MapPage() {
         <div
           className="
             pointer-events-none md:pointer-events-auto
-            absolute inset-x-0 bottom-0
+            absolute inset-x-0 bottom-0 z-20 md:z-auto
             md:relative md:inset-auto md:bottom-auto md:left-auto md:right-auto md:top-auto
             md:shrink-0 md:h-full
           "
@@ -753,6 +806,8 @@ export function MapPage() {
             />
           ) : (
             <ArrivalsPanel
+              minimized={sheetMin}
+              onMinimizedChange={foldSheet}
               stopId={selected?.stop_id}
               stopClasses={selected?.classes}
               regionalBus={selected?.regional_bus_only}
@@ -833,14 +888,19 @@ function VehicleFilterBar({
 // Wordmark and stop search along the top of the map, favourites star and
 // weather at the right end. On phones the wordmark steps aside while the search is
 // open, for a wider box.
-function TopBar({ hideWordmark, children }: { hideWordmark: 'never' | 'phone' | 'always'; children: React.ReactNode }) {
+function TopBar({ hideWordmark, hideOnPhone = false, children }: {
+  hideWordmark: 'never' | 'phone' | 'always';
+  // Hidden below md, where the map has the whole screen above the sheet.
+  hideOnPhone?: boolean;
+  children: React.ReactNode;
+}) {
   // Works out how the bar's width is shared (lib/weatherFit).
   const barRef = useRef<HTMLDivElement>(null);
   useMeasureTopBar(barRef);
   return (
     <div
       ref={barRef}
-      className="pointer-events-none absolute left-3 right-3 z-20 flex items-start gap-2"
+      className={`pointer-events-none absolute left-3 right-3 z-20 ${hideOnPhone ? 'hidden md:flex' : 'flex'} items-start gap-2`}
       style={{ top: 'max(env(safe-area-inset-top), 0.75rem)' }}
     >
       <div className={`

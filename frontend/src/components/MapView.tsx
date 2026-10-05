@@ -38,6 +38,9 @@ type Props = {
   focusTarget?: FocusTarget | null;
   // Bumped on every stop or mode pick; see FollowApproach.
   followKey?: number;
+  // The phone's arrivals sheet was folded to its header (MapPage), so
+  // following vehicles may use the room it left.
+  sheetFolded?: boolean;
   // The mode picked from the selected stop's badges (ModeBadges), and
   // the handler for a badge tap.
   selectedMode?: StopMode | null;
@@ -103,6 +106,7 @@ function PlaceCluster({
   const inGroup = useRef(new Set<string>());
   // Stand-in for the selected place while the others are hidden.
   const soloRef = useRef<L.CircleMarker | null>(null);
+  const soloKey = useRef<string | null>(null);
   // Drawing places one by one (CLUSTER_OFF_ZOOM and closer). Turns off
   // as a zoom-out past it starts, so no stop is left under the bubbles,
   // and on once a zoom-in to it has ended, when the bubbles are gone.
@@ -246,31 +250,38 @@ function PlaceCluster({
   // With a place selected, zoom levels that would cluster show only
   // that place: the bubbles and the lone offices come off the map and a
   // stand-in marker marks the selection. Zooming back in to
-  // CLUSTER_OFF_ZOOM restores every place.
+  // CLUSTER_OFF_ZOOM restores every place. The stand-in is built from the
+  // place itself, not from its drawn marker: a stop picked from the
+  // favourites or the search while zoomed out has only ever been inside
+  // a bubble, so it has no marker yet, and the bubbles used to stay.
+  const selectedPlace = useMemo(
+    () => (selectedKey ? places.find((p) => p.key === selectedKey) ?? null : null),
+    [places, selectedKey],
+  );
   useEffect(() => {
     const group = groupRef.current;
     const clusters = clustersRef.current;
     if (!group || !clusters) return;
-    const selMarker = selectedKey ? markerPool.current.get(selectedKey) : undefined;
-    const hideOthers = selMarker != null && !near;
+    const hideOthers = selectedPlace != null && !near;
+    if (soloRef.current && (!hideOthers || soloKey.current !== selectedPlace?.key)) {
+      map.removeLayer(soloRef.current);
+      soloRef.current = null;
+    }
     if (hideOthers) {
       if (map.hasLayer(group)) map.removeLayer(group);
       if (map.hasLayer(clusters)) map.removeLayer(clusters);
       if (!soloRef.current) {
-        const look = lookByKey.current.get(selectedKey!);
-        if (look) {
-          soloRef.current = placeMarker(selMarker.getLatLng(), look, true, {
-            renderer: rendererRef.current ?? undefined,
-            bubblingMouseEvents: false,
-          }).addTo(map);
-        }
+        soloRef.current = placeMarker([selectedPlace.lat, selectedPlace.lon], selectedPlace.look, true, {
+          renderer: rendererRef.current ?? undefined,
+          bubblingMouseEvents: false,
+        }).addTo(map);
+        soloKey.current = selectedPlace.key;
       }
     } else {
-      if (soloRef.current) { map.removeLayer(soloRef.current); soloRef.current = null; }
       if (!map.hasLayer(group)) map.addLayer(group);
       if (!map.hasLayer(clusters)) map.addLayer(clusters);
     }
-  }, [map, selectedKey, near]);
+  }, [map, selectedPlace, near]);
 
   useEffect(() => () => {
     if (soloRef.current) { map.removeLayer(soloRef.current); soloRef.current = null; }
@@ -290,7 +301,7 @@ function PlaceCluster({
 // the camera to the user until another stop (or mode) is picked.
 const FOLLOW_MAX_ZOOM = 17;
 
-function FollowApproach({ stop, vehicles, getShape, shapesVersion, followKey }: {
+function FollowApproach({ stop, vehicles, getShape, shapesVersion, followKey, sheetFolded = false }: {
   stop: { lat: number; lon: number } | null | undefined;
   vehicles: ApproachingVehicle[];
   getShape?: (routeId: string) => RouteShapeResponse | null;
@@ -298,11 +309,12 @@ function FollowApproach({ stop, vehicles, getShape, shapesVersion, followKey }: 
   // Bumped on every pick of a stop or mode, even the one already
   // selected, so picking it again takes the camera back.
   followKey: number;
+  sheetFolded?: boolean;
 }) {
   const map = useMap();
   const userMoved = useRef(false);
-  const latest = useRef({ stop, vehicles, getShape });
-  latest.current = { stop, vehicles, getShape };
+  const latest = useRef({ stop, vehicles, getShape, sheetFolded });
+  latest.current = { stop, vehicles, getShape, sheetFolded };
 
   const follow = useCallback(() => {
     const { stop: s, vehicles: vs, getShape: gs } = latest.current;
@@ -314,9 +326,13 @@ function FollowApproach({ stop, vehicles, getShape, shapesVersion, followKey }: 
     const size = map.getSize();
     // Room for the search bar on top, the arrivals sheet at the bottom on
     // phones, and a selected stop's mode badges (~58 px out) at the sides.
-    const padTopLeft = L.point(56, 84);
-    // The sheet is 60 % of the window (60dvh), not of the map above the tab bar.
-    const padBottomRight = L.point(56, size.x < 768 ? Math.round(window.innerHeight * 0.6) + 56 : 56);
+    // Phones hide the top bar while following (MapPage's stopFocus), so
+    // there only the badges need room at the top.
+    const padTopLeft = L.point(56, size.x < 768 ? 48 : 84);
+    // The sheet is 60 % of the window (60dvh), not of the map above the tab
+    // bar; folded, only its header (~80 px) is left.
+    const sheetPx = latest.current.sheetFolded ? 84 : Math.round(window.innerHeight * 0.6);
+    const padBottomRight = L.point(56, size.x < 768 ? sheetPx + 56 : 56);
     const usable = L.latLngBounds(
       map.containerPointToLatLng(padTopLeft),
       map.containerPointToLatLng(size.subtract(padBottomRight)),
@@ -427,6 +443,18 @@ function UserMarker({ pos }: { pos: { lat: number; lon: number } | null | undefi
 // Every bump follows a GPS fix, so no position at that moment means the
 // fix fell outside the service area (MapPage drops those): the map then
 // shows the whole city, centred, one step in from the furthest zoom out.
+// Leaflet only notices window resizes; the map's own box also changes
+// when the desktop arrivals panel folds into its strip.
+function TrackSize() {
+  const map = useMap();
+  useEffect(() => {
+    const ro = new ResizeObserver(() => map.invalidateSize({ pan: false }));
+    ro.observe(map.getContainer());
+    return () => ro.disconnect();
+  }, [map]);
+  return null;
+}
+
 function FlyToUser({ pos, version }: { pos: { lat: number; lon: number } | null | undefined; version: number }) {
   const map = useMap();
   const posRef = useRef(pos);
@@ -485,6 +513,7 @@ export const MapView = memo(function MapView({
   flyToUserVersion = 0,
   focusTarget,
   followKey = 0,
+  sheetFolded = false,
   selectedMode = null,
   onPickMode,
   dataSources,
@@ -527,6 +556,7 @@ export const MapView = memo(function MapView({
         drawn={drawn}
       />
       <UserMarker pos={userLocation ?? null} />
+      <TrackSize />
       <FlyToUser pos={userLocation ?? null} version={flyToUserVersion} />
       <FocusOn target={focusTarget} />
       {onPickMode && (
@@ -546,6 +576,7 @@ export const MapView = memo(function MapView({
         getShape={getShape}
         shapesVersion={shapesVersion ?? 0}
         followKey={followKey}
+        sheetFolded={sheetFolded}
       />
       {approachingVehicles && approachingVehicles.length > 0 && onApproachingVehicleSelect && getShape && (
         <ApproachingVehiclesLayer

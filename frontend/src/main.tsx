@@ -1,12 +1,13 @@
 import { lazy, StrictMode, Suspense } from 'react';
 import { createRoot } from 'react-dom/client';
-import { BrowserRouter, Route, Routes } from 'react-router-dom';
+import { BrowserRouter, Route, Routes, Navigate } from 'react-router-dom';
 import { Layout } from './components/Layout';
 import { MapPage } from './pages/MapPage';
 import { loadImageScaling } from './lib/imageScaling';
 import { applyBrand } from './lib/brand';
 import { resolveLang } from './lib/i18n';
 import { useSettings } from './store';
+import { startPushSync } from './lib/push';
 import './styles.css';
 
 // Pull /image-scaling.json before mounting React so the first render
@@ -31,6 +32,7 @@ const applySettings = (s: ReturnType<typeof useSettings.getState>) => {
 applySettings(useSettings.getState());
 useSettings.subscribe(applySettings);
 window.addEventListener('languagechange', () => applySettings(useSettings.getState()));
+startPushSync();
 
 // Code-splitting. MapPage is the landing route (`/`) so it stays
 // eager — pre-loading it lets the map render without a flicker on
@@ -45,6 +47,7 @@ const LineDetailPage = lazy(() => import('./pages/LineDetailPage').then((m) => (
 const AlertsPage = lazy(() => import('./pages/AlertsPage').then((m) => ({ default: m.AlertsPage })));
 const FaultyPage = lazy(() => import('./pages/FaultyPage').then((m) => ({ default: m.FaultyPage })));
 const SettingsPage = lazy(() => import('./pages/SettingsPage').then((m) => ({ default: m.SettingsPage })));
+const GuidePage = lazy(() => import('./pages/GuidePage').then((m) => ({ default: m.GuidePage })));
 const NotFoundPage = lazy(() => import('./pages/NotFoundPage').then((m) => ({ default: m.NotFoundPage })));
 
 // Touch-device detection. Tablets have viewport widths in the same
@@ -78,8 +81,11 @@ createRoot(document.getElementById('root')!).render(
             <Route path="/lines" element={<LinesPage />} />
             <Route path="/lines/:routeId" element={<LineDetailPage />} />
             <Route path="/alerts" element={<AlertsPage />} />
-            <Route path="/faulty" element={<FaultyPage />} />
+            <Route path="/ac-report" element={<FaultyPage />} />
+            {/* The AC tab's old address: bookmarks and installed apps still land on it. */}
+            <Route path="/faulty" element={<Navigate to="/ac-report" replace />} />
             <Route path="/settings" element={<SettingsPage />} />
+            <Route path="/guide" element={<GuidePage />} />
             <Route path="*" element={<NotFoundPage />} />
           </Route>
         </Routes>
