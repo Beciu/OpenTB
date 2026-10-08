@@ -17,7 +17,36 @@ import type { VehicleClass } from '../types';
 // adds a gold drop-shadow + uses the size multiplier from
 // `markerSize`. `mirrored` flips the image horizontally so the vehicle
 // faces its direction of travel (see lib/facing).
+export type LineLabel = { text: string; color: string };
+
+// The line number badge above a sprite (`label`), in the line's colour.
+// It hangs outside the icon box, so the anchor and click area stay the
+// sprite's own.
+export function lineBadgeHtml(label: LineLabel): string {
+  const text = label.text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+  return `<span class="opentb-line-badge" style="background:${label.color}">${text}</span>`;
+}
+
 export function vehicleIconHtml(
+  model: string,
+  cls: VehicleClass,
+  selected: boolean,
+  mirrored: boolean,
+  fleet?: string,
+  label?: LineLabel | null,
+): string {
+  const body = spriteHtml(model, cls, selected, mirrored, fleet);
+  if (!label) return body;
+  const { w: W, h: H } = markerSize(model, cls, selected, fleet);
+  return `
+    <div style="position:relative;width:${W}px;height:${H}px">
+      ${body}
+      <div style="position:absolute;left:50%;bottom:calc(100% + 1px);transform:translateX(-50%)">${lineBadgeHtml(label)}</div>
+    </div>
+  `;
+}
+
+function spriteHtml(
   model: string,
   cls: VehicleClass,
   selected: boolean,

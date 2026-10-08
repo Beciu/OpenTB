@@ -565,7 +565,8 @@ function MetroIcon() {
 //   right: vehicle | model · #fleet | plate
 // With the "cardAllDetails" setting on and room for it (a card at least
 // 22rem wide, i.e. not a phone), every detail shows, even with no data:
-// "Unknown" AC, "?" passengers, a dash for distance, "Unknown model", an
+// "Unknown" AC, "?" passengers, a dash for an unknown distance ("At the
+// stop" when it's within 30 m), "Unknown model", an
 // "Unknown plate" placeholder. On a narrow card, or with the setting off,
 // only what the feed actually gives (and isn't 0) shows, and the columns
 // close up. The vehicle sits in a fixed-width box; the model wraps rather
@@ -589,6 +590,8 @@ function VehicleCard({ entry, line, t }: { entry: UpcomingEntry; line: ArrivalLi
   const onBoard = line.capabilities.passenger_count && entry.passenger_sensor === 'equipped' && entry.on_board != null
     ? entry.on_board : null;
   const distance = entry.distance_m != null && entry.distance_m > 30 ? localNumber(formatDistance(entry.distance_m), lang) : null;
+  // Within 30 m the vehicle is at the stop: said in words, not as a distance.
+  const atStop = entry.distance_m != null && entry.distance_m <= 30;
   const model = entry.model && entry.model !== 'Unknown' ? entry.model : null;
   const acKnown = acTone(entry.ac) !== 'unknown';
   // Wheelchair access is STB's per-line flag (info.stb has none per
@@ -622,8 +625,8 @@ function VehicleCard({ entry, line, t }: { entry: UpcomingEntry; line: ArrivalLi
           {wheelchair && (
             <span className={acKnown ? 'hidden' : allDetails ? 'inline-flex @min-[22rem]:hidden' : 'inline-flex'}>{wheelchair}</span>
           )}
-          <span className={`${shown(!distance, 'inline')} whitespace-nowrap`}>
-            {distance ? t('{distance} away', { distance }) : '—'}
+          <span className={`${shown(!distance && !atStop, 'inline')} whitespace-nowrap`}>
+            {atStop ? t('At the stop') : distance ? t('{distance} away', { distance }) : '—'}
           </span>
           {entry.eta_source === 'estimate' && (
             <span

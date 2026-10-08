@@ -12,7 +12,7 @@ import type { LatLon, VehicleClass } from '../types';
 import { facesLeft, leansSideways, offsetMetres } from '../lib/facing';
 import { useSettings } from '../store';
 import { markerSize } from './vehicleImages';
-import { vehicleIconHtml } from './vehicleMarker';
+import { vehicleIconHtml, type LineLabel } from './vehicleMarker';
 
 type MarkerVehicle = {
   lat: number;
@@ -23,7 +23,7 @@ type MarkerVehicle = {
   fleet: string;
 };
 
-const GLIDE_MS = 1200;
+export const GLIDE_MS = 1200;
 // Further than this between polls is a vehicle reappearing elsewhere,
 // not motion: jump instead of sliding across the map.
 const GLIDE_MAX_M = 1500;
@@ -55,10 +55,10 @@ function glideTo(marker: L.Marker, to: L.LatLng) {
   glides.set(marker, { frame: requestAnimationFrame(step), to });
 }
 
-function iconFor(v: MarkerVehicle, selected: boolean, mirrored: boolean): L.DivIcon {
+function iconFor(v: MarkerVehicle, selected: boolean, mirrored: boolean, label: LineLabel | null): L.DivIcon {
   const { w, h, anchorX, anchorY } = markerSize(v.model, v.class, selected, v.fleet);
   return L.divIcon({
-    html: vehicleIconHtml(v.model, v.class, selected, mirrored, v.fleet),
+    html: vehicleIconHtml(v.model, v.class, selected, mirrored, v.fleet, label),
     className: 'opentb-bus-wrapper',
     iconSize: [w, h],
     iconAnchor: [anchorX, anchorY],
@@ -86,7 +86,8 @@ function mirroredFor(
 // `shapeOf` returns the route polyline for the vehicle's direction of
 // travel, or null while unknown. `zIndexBase` lifts the markers above
 // other layers in the shared marker pane; the selected vehicle gets
-// another +1000 so it stays on top of overlapping ones.
+// another +1000 so it stays on top of overlapping ones. `labelOf` puts
+// a line number badge above each sprite.
 export function useVehicleMarkers<V extends MarkerVehicle>(
   vehicles: V[],
   keyOf: (v: V) => string,
@@ -94,6 +95,7 @@ export function useVehicleMarkers<V extends MarkerVehicle>(
   onSelect: (v: V) => void,
   zIndexBase = 0,
   shapeOf?: (v: V) => LatLon[] | null,
+  labelOf?: (v: V) => LineLabel | null,
 ) {
   const map = useMap();
   const glide = useSettings((s) => s.vehicleGlide);
@@ -117,13 +119,14 @@ export function useVehicleMarkers<V extends MarkerVehicle>(
         shapeOf?.(v) ?? null,
         existing && { pos: existing.marker.getLatLng(), mirrored: existing.mirrored },
       );
-      const look = `${v.model}|${v.class}|${mirrored}|${v.fleet}|${selected}`;
+      const label = labelOf?.(v) ?? null;
+      const look = `${v.model}|${v.class}|${mirrored}|${v.fleet}|${selected}|${label?.text}|${label?.color}`;
       if (existing) {
         existing.mirrored = mirrored;
         if (glide) glideTo(existing.marker, L.latLng(v.lat, v.lon));
         else { finishGlide(existing.marker); existing.marker.setLatLng([v.lat, v.lon]); }
         if (existing.look !== look) {
-          existing.marker.setIcon(iconFor(v, selected, mirrored));
+          existing.marker.setIcon(iconFor(v, selected, mirrored, label));
           existing.marker.setTooltipContent(v.model || v.class);
           existing.look = look;
         }
@@ -131,7 +134,7 @@ export function useVehicleMarkers<V extends MarkerVehicle>(
         continue;
       }
       const marker = L.marker([v.lat, v.lon], {
-        icon: iconFor(v, selected, mirrored),
+        icon: iconFor(v, selected, mirrored, label),
         riseOnHover: true,
         keyboard: false,
         zIndexOffset: zIndexBase + (selected ? 1000 : 0),
@@ -156,7 +159,7 @@ export function useVehicleMarkers<V extends MarkerVehicle>(
       markers.current.delete(key);
       latest.current.delete(key);
     }
-  }, [vehicles, selectedKey, keyOf, zIndexBase, map, glide, shapeOf]);
+  }, [vehicles, selectedKey, keyOf, zIndexBase, map, glide, shapeOf, labelOf]);
 
   // A glide mid-zoom would fight Leaflet's zoom animation; land it.
   useEffect(() => {
@@ -173,4 +176,6 @@ export function useVehicleMarkers<V extends MarkerVehicle>(
     markers.current.clear();
     latest.current.clear();
   }, [map]);
+
+  return markers;
 }

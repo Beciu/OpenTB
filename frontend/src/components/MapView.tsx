@@ -12,6 +12,8 @@ import { DataSourceAttribution, WeatherAttribution, type TransitSource } from '.
 import type { RouteShapeResponse } from '../types';
 import { ApproachingVehiclesLayer, type ApproachingVehicle } from './ApproachingVehiclesLayer';
 import { StopApproachPolylines, approachSlices } from './StopApproachPolylines';
+import { ApproachLineLabels } from './ApproachLineLabels';
+import { shadeLines } from '../lib/lineShades';
 
 // Somewhere to fly the map to, e.g. a stop picked in search. A new
 // `key` flies again even to the same place. `clear` names what will sit
@@ -518,7 +520,7 @@ export const MapView = memo(function MapView({
   onPickMode,
   dataSources,
   weatherCredit = false,
-  approachingVehicles,
+  approachingVehicles: approachingRaw,
   onApproachingVehicleSelect,
   selectedApproachingVehicleKey,
   selectedStopLatLon,
@@ -526,6 +528,9 @@ export const MapView = memo(function MapView({
   shapesVersion,
 }: Props) {
   const drawn = useRef<DrawnPlaces>({ lone: new Map(), bubbles: () => [] });
+  // Lines sharing a mode colour each get a shade of it, for their path
+  // and the number above their vehicles alike (lib/lineShades).
+  const approachingVehicles = useMemo(() => approachingRaw && shadeLines(approachingRaw), [approachingRaw]);
   return (
     <MapContainer
       center={BUCHAREST_CENTER}
@@ -570,6 +575,14 @@ export const MapView = memo(function MapView({
           shapesVersion={shapesVersion ?? 0}
         />
       )}
+      {approachingVehicles && approachingVehicles.length > 0 && getShape && (
+        <ApproachLineLabels
+          stop={selectedStopLatLon ?? null}
+          vehicles={approachingVehicles}
+          getShape={getShape}
+          shapesVersion={shapesVersion ?? 0}
+        />
+      )}
       <FollowApproach
         stop={selectedStopLatLon}
         vehicles={approachingVehicles ?? []}
@@ -585,6 +598,7 @@ export const MapView = memo(function MapView({
           onSelect={onApproachingVehicleSelect}
           getShape={getShape}
           shapesVersion={shapesVersion ?? 0}
+          stop={selectedStopLatLon ?? null}
         />
       )}
       {dataSources && dataSources.length > 0 && (

@@ -564,6 +564,7 @@ const RO: Record<string, string> = {
   'Also tell me about new routes, event diversions and other changes on those lines.':
     'Anunță-mă și despre trasee noi, devieri pentru evenimente și alte schimbări pe acele linii.',
   'Each stop': 'Fiecare stație',
+  'At the stop': 'În stație',
   'Stops and lines': 'Stații și linii',
   'A notification when one of your lines, or a line serving one of your favourite stops, is blocked or diverted, and when it runs normally again. Problems only leaves out the all-clear.':
     'O notificare când una dintre liniile tale, sau o linie care trece prin una dintre stațiile tale favorite, e blocată sau deviată, și când circulă din nou normal. Doar probleme lasă deoparte confirmarea că totul e în regulă.',

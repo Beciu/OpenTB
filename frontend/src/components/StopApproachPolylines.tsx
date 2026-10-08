@@ -12,7 +12,7 @@ import { useMap } from 'react-leaflet';
 import type { LatLon, RouteShapeResponse } from '../types';
 import type { ApproachingVehicle } from './ApproachingVehiclesLayer';
 import { projectOntoPolyline, slicePolyline } from '../lib/polyline';
-import { layRibbons } from '../lib/ribbon';
+import { layRibbons, type RibbonLaid } from '../lib/ribbon';
 import { CITY_TOUR_COLOR, MODE_COLOR, NIGHT_BUS_COLOR, REGIONAL_BUS_COLOR } from './mapConfig';
 
 type Props = {
@@ -28,7 +28,7 @@ type Props = {
 const SLICE_WEIGHT = 5;
 // Centre-to-centre distance of side-by-side stripes, in pixels; a hair
 // under the weight so no map shows through between them.
-const STRIPE_SPACING = 4.5;
+export const STRIPE_SPACING = 4.5;
 // Stripe order across a shared street.
 const COLOR_ORDER = [MODE_COLOR.tram, MODE_COLOR.trolleybus, MODE_COLOR.bus, NIGHT_BUS_COLOR, CITY_TOUR_COLOR, REGIONAL_BUS_COLOR];
 
@@ -80,13 +80,7 @@ export function StopApproachPolylines({ stop, vehicles, getShape, shapesVersion 
 
     const group = L.layerGroup();
     let anyAdded = false;
-    const slices = approachSlices(stop, vehicles, getShape);
-    const laid = layRibbons(slices.map((s) => ({
-      path: s.path,
-      color: s.color,
-      order: COLOR_ORDER.includes(s.color) ? COLOR_ORDER.indexOf(s.color) : COLOR_ORDER.length,
-    })));
-    for (const r of laid) {
+    for (const r of layApproach(stop, vehicles, getShape)) {
       new RibbonLine(r.points, {
         color: r.color,
         weight: SLICE_WEIGHT,
@@ -117,7 +111,24 @@ export function StopApproachPolylines({ stop, vehicles, getShape, shapesVersion 
   return null;
 }
 
-export type ApproachSlice = { path: LatLon[]; color: string };
+export type ApproachSlice = { path: LatLon[]; color: string; modeColor: string; routeId: string; routeName: string };
+
+// The approach paths laid out as ribbon stripes, each with the line
+// number it carries (the line labels write it on the stripe). Stripes on
+// a shared street go in mode-colour order, then by shade.
+export function layApproach(
+  stop: { lat: number; lon: number },
+  vehicles: ApproachingVehicle[],
+  getShape: (routeId: string) => RouteShapeResponse | null,
+): (RibbonLaid & { routeName: string })[] {
+  const slices = approachSlices(stop, vehicles, getShape);
+  const nameOf = new Map(slices.map((s) => [s.color, s.routeName]));
+  return layRibbons(slices.map((s, i) => ({
+    path: s.path,
+    color: s.color,
+    order: (COLOR_ORDER.includes(s.modeColor) ? COLOR_ORDER.indexOf(s.modeColor) : COLOR_ORDER.length) * 100 + (i % 100),
+  }))).map((r) => ({ ...r, routeName: nameOf.get(r.color) ?? '' }));
+}
 
 // One path per (route, direction): the route line from the vehicle
 // furthest behind the stop up to the stop itself. Shared with the map's
@@ -127,12 +138,12 @@ export function approachSlices(
   vehicles: ApproachingVehicle[],
   getShape: (routeId: string) => RouteShapeResponse | null,
 ): ApproachSlice[] {
-  const groups = new Map<string, { routeId: string; direction: 0 | 1; color: string; vehicles: ApproachingVehicle[] }>();
+  const groups = new Map<string, { routeId: string; routeName: string; direction: 0 | 1; color: string; modeColor: string; vehicles: ApproachingVehicle[] }>();
   for (const v of vehicles) {
     const key = `${v.route_id}|${v.direction}`;
     let g = groups.get(key);
     if (!g) {
-      g = { routeId: v.route_id, direction: v.direction, color: v.line_color, vehicles: [] };
+      g = { routeId: v.route_id, routeName: v.route_name, direction: v.direction, color: v.line_color, modeColor: v.mode_color ?? v.line_color, vehicles: [] };
       groups.set(key, g);
     }
     g.vehicles.push(v);
@@ -140,7 +151,7 @@ export function approachSlices(
 
   const stopLatLon: LatLon = [stop.lat, stop.lon];
   const out: ApproachSlice[] = [];
-  for (const { routeId, direction, color, vehicles: vs } of groups.values()) {
+  for (const { routeId, routeName, direction, color, modeColor, vehicles: vs } of groups.values()) {
     const shape = getShape(routeId);
     if (!shape) continue;
     const polyline = direction === 0 ? shape.tour : shape.retour;
@@ -170,7 +181,7 @@ export function approachSlices(
     // polyline projection often lands a few metres off the actual
     // stop sign (road centerline vs kerbside).
     path.push(stopLatLon);
-    out.push({ path, color });
+    out.push({ path, color, modeColor, routeId, routeName });
   }
   return out;
 }

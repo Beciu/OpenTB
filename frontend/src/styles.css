@@ -305,6 +305,41 @@ body,
   transform: scale(1.12);
 }
 
+/* Line number badge: above each approaching vehicle and along its
+ * coloured route line on the map. The background is the line's own
+ * colour (set inline); the white rim keeps it readable on any tile. */
+.opentb-line-badge {
+  display: inline-block;
+  padding: 0 5px;
+  min-width: 18px;
+  border-radius: 6px;
+  border: 1.5px solid #fff;
+  color: #fff;
+  font: 700 11px/14px system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  text-align: center;
+  white-space: nowrap;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
+  pointer-events: none;
+}
+/* A line number written on its coloured path: white text outlined in
+ * the line's own shade (--line), so it reads as part of the stripe. */
+.opentb-line-text {
+  width: max-content;
+  color: #fff;
+  font: 800 11px/13px system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  letter-spacing: 0.2px;
+  white-space: nowrap;
+  -webkit-text-stroke: 3px var(--line);
+  paint-order: stroke fill;
+  text-shadow: 0 0 2px rgba(0, 0, 0, 0.35);
+  pointer-events: none;
+}
+.opentb-line-badge-marker {
+  background: transparent !important;
+  border: none !important;
+  pointer-events: none;
+}
+
 /* Route polyline — keep the stroke at a constant pixel width during
  * Leaflet's zoom animation. The SVG container gets CSS-scaled while
  * the user zooms; without this rule the line's apparent thickness
