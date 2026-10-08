@@ -77,7 +77,7 @@ under a minute.
 - **`frontend/`** — React 19 + Vite + TypeScript + Tailwind 4 + Leaflet.
   Built as a static bundle and served by `nginx:alpine`. Same-origin proxy
   forwards `/api/*` to the backend container.
-- **`backend/`** — Hono on Node 20-alpine. Pulls live vehicles and
+- **`backend/`** — Hono on Node 24-alpine. Pulls live vehicles and
   schedules from info.stb, passenger-count enrichment from mo-bi.ro,
   static schedule and stop catalogue from gtfs.tpbi.ro, and service
   alerts from info.stb's notifications endpoint, and the map's hourly

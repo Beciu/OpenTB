@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1.7
 
-ARG NODE_VERSION=20-alpine
+ARG NODE_VERSION=24-alpine
 
 # ---------- Stage 1: install all deps + build TS ----------
 FROM node:${NODE_VERSION} AS builder
