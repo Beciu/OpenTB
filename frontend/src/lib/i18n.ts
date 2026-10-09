@@ -183,8 +183,18 @@ const RO: Record<string, string> = {
     'Acest server numără doar rapoartele AC făcute pe el. Ca să primești și rapoarte de pe alte servere OpenTB, rulează asta în folderul în care e instalat OpenTB:',
   'Copy': 'Copiază',
   'Copied': 'Copiat',
-  'It starts one more small container next to OpenTB that swaps AC reports with other OpenTB servers. Only the vehicle number, working or broken, and the time are shared, never anything about who reported.':
-    'Pornește încă un container mic lângă OpenTB, care schimbă rapoarte AC cu alte servere OpenTB. Se trimit doar numărul vehiculului, dacă AC-ul merge sau nu și ora, niciodată ceva despre cine a raportat.',
+  'It turns on sharing through public Nostr relays: this server publishes a signed summary of its AC votes and reads those of the servers you trust (their keys go in NOSTR_TRUSTED_KEYS in .env). Only vehicle numbers and vote totals are shared, never anything about who reported.':
+    'Pornește partajarea prin releuri Nostr publice: acest server publică un rezumat semnat al voturilor AC și le citește pe ale serverelor în care ai încredere (cheile lor se pun în NOSTR_TRUSTED_KEYS din .env). Se trimit doar numerele vehiculelor și totalurile voturilor, niciodată ceva despre cine a raportat.',
+  'This server’s key:': 'Cheia acestui server:',
+  'AC reports': 'Rapoarte AC',
+  'Your name': 'Numele tău',
+  'e.g. Beciu': 'ex. Beciu',
+  'Type your name above to send a report.': 'Scrie-ți numele mai sus ca să trimiți un raport.',
+  'Type your name to see your reports': 'Scrie-ți numele ca să-ți vezi rapoartele',
+  'Reports from {name}': 'Rapoarte de pe {name}',
+  'All reports on this server': 'Toate rapoartele de pe acest server',
+  'on, reconnecting to the relays…': 'pornit, se reconectează la releuri…',
+  'on, connecting…': 'pornit, se conectează…',
   'This server only shows AC reports made on it. Ask whoever runs it to turn on sharing with other OpenTB servers to see more.':
     'Acest server arată doar rapoartele AC făcute pe el. Roagă-l pe cel care îl administrează să pornească partajarea cu alte servere OpenTB ca să vezi mai multe.',
   'Remind me in 24 hours': 'Amintește-mi peste 24 de ore',

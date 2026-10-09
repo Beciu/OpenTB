@@ -41,6 +41,7 @@
 //
 // Short-TTL caches in this file collapse repeats across callers.
 
+import { noteInfoStbVehicles } from './fleetRegistry.js';
 import { Agent, setGlobalDispatcher } from 'undici';
 import { config } from '../config.js';
 import { log } from '../log.js';
@@ -612,6 +613,8 @@ export async function fetchVehicles(lineId: number, directionId: 0 | 1): Promise
         if (id > 0) out.push({ id, lat, lon, fleet, type });
       }
       vehiclesLastGood.set(key, { at: Date.now(), list: out });
+      // The fleet register (weekly fleet workbook) notes who runs where.
+      noteInfoStbVehicles(lineId, out);
       return out;
     } catch (err) {
       const last = vehiclesLastGood.get(key);

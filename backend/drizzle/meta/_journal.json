@@ -36,6 +36,27 @@
       "when": 1791100000000,
       "tag": "0004_ac_report_events",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1791200000000,
+      "tag": "0005_ac_remote_summaries",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1791300000000,
+      "tag": "0006_ac_remote_first_seen",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1791400000000,
+      "tag": "0007_fleet_register",
+      "breakpoints": true
     }
   ]
 }

@@ -121,13 +121,17 @@ export function layApproach(
   vehicles: ApproachingVehicle[],
   getShape: (routeId: string) => RouteShapeResponse | null,
 ): (RibbonLaid & { routeName: string })[] {
-  const slices = approachSlices(stop, vehicles, getShape);
-  const nameOf = new Map(slices.map((s) => [s.color, s.routeName]));
+  // layRibbons lays out one stripe per path, in the same order (after
+  // dropping paths too short to draw, done here first so the order holds).
+  // Each stripe carries its own path's line number: lines that end up the
+  // same colour share a stripe, and a lookup by colour gave all of them
+  // the same number.
+  const slices = approachSlices(stop, vehicles, getShape).filter((s) => s.path.length >= 2);
   return layRibbons(slices.map((s, i) => ({
     path: s.path,
     color: s.color,
     order: (COLOR_ORDER.includes(s.modeColor) ? COLOR_ORDER.indexOf(s.modeColor) : COLOR_ORDER.length) * 100 + (i % 100),
-  }))).map((r) => ({ ...r, routeName: nameOf.get(r.color) ?? '' }));
+  }))).map((r, i) => ({ ...r, routeName: slices[i]?.routeName ?? '' }));
 }
 
 // One path per (route, direction): the route line from the vehicle

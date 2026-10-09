@@ -19,6 +19,12 @@ import { syncRoutesToInfoStb } from './services/routesMapping.js';
 import { startPolylineSync } from './services/polylineSync.js';
 import { startTicketOfficeSync } from './services/ticketOffices.js';
 import { startAcVotes } from './services/acVotes.js';
+import { startAcSync } from './services/acSync.js';
+import { initDeviceLog } from './services/acDeviceLog.js';
+import { startAcExport } from './services/acExport.js';
+import { startFleetRegistry } from './services/fleetRegistry.js';
+import { startFleetExport } from './services/fleetExport.js';
+import { fetchBusData, fetchDataset } from './services/mobi.js';
 import * as upstreamHealth from './services/upstreamHealth.js';
 import { stopsRouter } from './routes/stops.js';
 import { routesRouter } from './routes/routes.js';
@@ -233,6 +239,15 @@ async function bootstrap() {
   startTicketOfficeSync();
   // AC verdicts fade with time: recomputed now and hourly.
   startAcVotes();
+  // AC reports by device, in a file of their own.
+  await initDeviceLog();
+  // Weekly public files of this server's AC reports (one per finished week).
+  startAcExport();
+  // Register of every vehicle seen live, and the weekly fleet workbook.
+  startFleetRegistry(async () => { await Promise.all([fetchBusData(), fetchDataset()]); });
+  startFleetExport();
+  // Sharing AC votes with other OpenTB servers over Nostr, if AC_SYNC=on.
+  startAcSync().catch((err) => log.error('ac sync failed to start', { err: String(err) }));
 }
 
 bootstrap().catch((err) => {

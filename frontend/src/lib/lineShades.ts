@@ -12,8 +12,9 @@
 // night bus. Candidates keep the colour's hue within ±16°, and nothing
 // too dark to see on the dark map or too light for the white number.
 // Among those that qualify, the one closest to the mode colour wins.
-// A colour has room for 4-8 clearly different shades; past that, shades
-// are reused in turn (the numbers still tell those lines apart).
+// A colour has room for 3-8 clearly different shades; past that, lines
+// share them (the numbers on the lines still tell them apart). A line
+// keeps its shade while it stays on the map (shadeLines' memory).
 
 import { CITY_TOUR_COLOR, MODE_COLOR, NIGHT_BUS_COLOR, REGIONAL_BUS_COLOR } from '../components/mapConfig';
 
@@ -90,42 +91,48 @@ function hslToHex(h: number, s: number, l: number): string {
   return `#${to(f(0))}${to(f(8))}${to(f(4))}`;
 }
 
-// The mode colour's shades in the order they're handed out.
+// The mode colour's clearly different shades, in the order they're handed
+// out. `borrow`: other line colours whose family may be used too, and
+// which then stop being kept away from (night lines borrowing the
+// regular bus blue once regular buses are done for the night).
 const cache = new Map<string, string[]>();
-export function shadesOf(base: string, count: number): string[] {
-  const hit = cache.get(base);
-  if (hit && hit.length >= count) return hit.slice(0, count);
-  const baseLab = toLab(base), hsl = hexToHsl(base);
-  if (!baseLab || !hsl) return Array(count).fill(base);
-  const reserved = LINE_COLORS.filter((c) => c.toLowerCase() !== base.toLowerCase()).map((c) => toLab(c)!);
-  // Near the colour's hue; lightness and saturation varied.
-  const candidates: { hex: string; lab: Lab; dh: number }[] = [];
-  for (const dh of HUE_STEPS) {
-    for (let l = 10; l <= 84; l += 2) {
-      for (const sk of [1, 0.85, 0.7, 1.15]) {
-        const hex = hslToHex((hsl[0] + dh + 360) % 360, Math.min(100, hsl[1] * sk), l);
-        const lab = toLab(hex)!;
-        if (lab[0] < MIN_L || lab[0] > MAX_L) continue;
-        candidates.push({ hex, lab, dh: Math.abs(dh) });
+export function shadesOf(base: string, borrow: string[] = []): string[] {
+  const key = `${base}|${borrow.join(',')}`;
+  const hit = cache.get(key);
+  if (hit) return hit;
+  const baseLab = toLab(base);
+  if (!baseLab) return [base];
+  const lower = [base, ...borrow].map((c) => c.toLowerCase());
+  const reserved = LINE_COLORS.filter((c) => !lower.includes(c.toLowerCase())).map((c) => toLab(c)!);
+  // Near the colour's hue (and the borrowed colours' hues); lightness and
+  // saturation varied. A borrowed family ranks after the own one.
+  const candidates: { hex: string; lab: Lab; penalty: number }[] = [];
+  [base, ...borrow].forEach((family, fi) => {
+    const hsl = hexToHsl(family);
+    if (!hsl) return;
+    if (fi > 0) candidates.push({ hex: family, lab: toLab(family)!, penalty: 40 });
+    for (const dh of HUE_STEPS) {
+      for (let l = 10; l <= 84; l += 2) {
+        for (const sk of [1, 0.85, 0.7, 1.15]) {
+          const hex = hslToHex((hsl[0] + dh + 360) % 360, Math.min(100, hsl[1] * sk), l);
+          const lab = toLab(hex)!;
+          if (lab[0] < MIN_L || lab[0] > MAX_L) continue;
+          candidates.push({ hex, lab, penalty: Math.abs(dh) * 0.6 + (fi > 0 ? 40 : 0) });
+        }
       }
     }
-  }
-  const closeness = (c: { lab: Lab; dh: number }) => deltaE(c.lab, baseLab) + c.dh * 0.6;
-  const chosen: { hex: string; lab: Lab; dh: number }[] = [{ hex: base, lab: baseLab, dh: 0 }];
-  let distinct = 0;
-  while (chosen.length < count) {
-    if (!distinct) {
-      const ok = candidates
-        .filter((c) => chosen.every((o) => deltaE(c.lab, o.lab) >= SHADE_DE) && reserved.every((r) => deltaE(c.lab, r) >= RESERVED_DE))
-        .sort((a, b) => closeness(a) - closeness(b));
-      if (ok.length > 0) { chosen.push(ok[0]); continue; }
-      distinct = chosen.length;
-    }
-    // Out of clearly different shades: reuse them in turn.
-    chosen.push(chosen[chosen.length % distinct]);
+  });
+  const closeness = (c: { lab: Lab; penalty: number }) => deltaE(c.lab, baseLab) + c.penalty;
+  const chosen: { hex: string; lab: Lab }[] = [{ hex: base, lab: baseLab }];
+  for (;;) {
+    const ok = candidates
+      .filter((c) => chosen.every((o) => deltaE(c.lab, o.lab) >= SHADE_DE) && reserved.every((r) => deltaE(c.lab, r) >= RESERVED_DE))
+      .sort((a, b) => closeness(a) - closeness(b));
+    if (ok.length === 0) break;
+    chosen.push(ok[0]);
   }
   const hexes = chosen.map((c) => c.hex);
-  cache.set(base, hexes);
+  cache.set(key, hexes);
   return hexes;
 }
 
@@ -135,10 +142,23 @@ const byNumber = (a: string, b: string) => {
   return a.localeCompare(b);
 };
 
+// Remembers each line's shade (route_id → colour) for as long as the map
+// is open, so lines already drawn keep theirs when others appear.
+export type ShadeMemory = Map<string, string>;
+
 // Gives each vehicle its line's shade as `line_color`, keeping the mode
 // colour as `mode_color` (it orders the stripes on shared streets).
+//   - a line that had a shade keeps it while that shade is still on offer
+//     and no other line on the map took it first;
+//   - a new line gets the first shade no line on the map uses (lines
+//     arriving together go in number order); only when every shade is in
+//     use does it share the least-used one;
+//   - with `nightBorrowsBus` (no regular bus left in the stop's timetable),
+//     night lines may also use shades of the regular bus blue.
 export function shadeLines<T extends { route_id: string; route_name: string; line_color: string }>(
   vehicles: T[],
+  memory: ShadeMemory = new Map(),
+  opts: { nightBorrowsBus?: boolean } = {},
 ): (T & { mode_color: string })[] {
   const lines = new Map<string, Map<string, string>>(); // colour → route_id → name
   for (const v of vehicles) {
@@ -148,9 +168,23 @@ export function shadeLines<T extends { route_id: string; route_name: string; lin
   }
   const shadeOf = new Map<string, string>();
   for (const [color, routes] of lines) {
+    const borrow = opts.nightBorrowsBus && color.toLowerCase() === NIGHT_BUS_COLOR.toLowerCase() ? [MODE_COLOR.bus] : [];
+    const palette = shadesOf(color, borrow);
+    const used = new Map<string, number>(palette.map((h) => [h, 0]));
     const sorted = [...routes.entries()].sort((a, b) => byNumber(a[1], b[1]));
-    const shades = shadesOf(color, sorted.length);
-    sorted.forEach(([routeId], i) => shadeOf.set(routeId, shades[i]));
+    const fresh: string[] = [];
+    for (const [routeId] of sorted) {
+      const had = memory.get(routeId);
+      if (had && used.get(had) === 0) { shadeOf.set(routeId, had); used.set(had, 1); }
+      else fresh.push(routeId);
+    }
+    for (const routeId of fresh) {
+      const free = palette.find((h) => used.get(h) === 0);
+      const pick = free ?? palette.reduce((a, b) => (used.get(b)! < used.get(a)! ? b : a));
+      shadeOf.set(routeId, pick);
+      used.set(pick, used.get(pick)! + 1);
+    }
   }
+  for (const [routeId, hex] of shadeOf) memory.set(routeId, hex);
   return vehicles.map((v) => ({ ...v, mode_color: v.line_color, line_color: shadeOf.get(v.route_id) ?? v.line_color }));
 }

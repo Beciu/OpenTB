@@ -450,7 +450,7 @@ paths:
                   vehicleId: { type: string }
                   status: { type: string, enum: [functional, broken] }
         '400':
-          description: Malformed body.
+          description: Malformed body, or `NAME_REQUIRED` when `device` (the sender's name, 1–40 letters, digits, spaces or . _ ' -) is missing.
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ErrorResponse' }
@@ -494,19 +494,56 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/ErrorResponse' }
 
-  /api/v1/ac-reports/sharing:
+  /api/v1/ac-reports/counts:
     get:
       tags: [ac-reports]
-      summary: Whether AC reports are shared with other OpenTB servers
+      summary: AC reports from one named device, and from everyone on this server
+      description: |
+        Device names are what riders type in the AC tab ("Beciu's phone") and
+        are sent as `device` with POST /ac-reports. They are kept only in a
+        file for the server's owner (local-data/ac-reports-by-device.csv),
+        never in the database or the summaries shared with other servers.
+      parameters:
+        - { name: device, in: query, required: false, schema: { type: string } }
       responses:
         '200':
-          description: Sharing state.
+          description: Counts.
           content:
             application/json:
               schema:
                 type: object
                 properties:
-                  shared: { type: boolean }
+                  device: { type: integer, nullable: true, description: "null without a valid device name" }
+                  server: { type: integer }
+
+  /api/v1/ac-reports/sharing:
+    get:
+      tags: [ac-reports]
+      summary: Whether AC votes are shared with other OpenTB servers (Nostr)
+      description: |
+        With AC_SYNC=on the server publishes one signed, replaceable summary
+        of its own AC votes per vehicle (kind 30078, d="opentb-ac") to the
+        best-ranked public Nostr relays, and adds the summaries of the
+        servers in NOSTR_TRUSTED_KEYS to its votes. A summary can never
+        exceed 1 MB (worst case ~360 KB; it is also trimmed to the smallest
+        limit among the relays in use).
+      responses:
+        '200':
+          description: Sharing state, this server's public key and the relay ranking.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  shared: { type: boolean, description: "on, and published to at least one relay recently" }
+                  enabled: { type: boolean }
+                  public_key: { type: string, nullable: true, description: "npub… of this server" }
+                  trusted_servers: { type: integer }
+                  summaries_received: { type: integer }
+                  last_published: { type: object, nullable: true }
+                  last_read: { type: object, nullable: true }
+                  worst_case_bytes: { type: integer }
+                  relays: { type: object }
 
   /api/v1/_status:
     get:
@@ -1058,8 +1095,12 @@ components:
 
     AcReportSubmit:
       type: object
-      required: [vehicleNumber, status]
+      required: [vehicleNumber, status, device]
       properties:
+        device:
+          type: string
+          description: The sender's name as typed in the AC tab (1–40 letters, digits, spaces or . _ ' -). Kept only in the server owner's local report log.
+          example: "Beciu"
         vehicleNumber:
           type: string
           description: Numeric fleet number, positive, up to 5 digits.

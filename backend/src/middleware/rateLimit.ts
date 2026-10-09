@@ -7,8 +7,13 @@ type Bucket = { count: number; resetAt: number };
 const buckets = new Map<string, Bucket>();
 let anonWarned = false;
 
-// IP key resolution priority:
-//   X-Forwarded-For first entry  (set by our nginx in prod)
+// The visitor's IP (rate limits; one AC vote per person per vehicle).
+//   X-Forwarded-For: every proxy in front of the backend appends the
+//     address it saw, so with TRUSTED_PROXY_HOPS proxies (1 = OpenTB's own
+//     nginx; 2 with another reverse proxy in front of it) the visitor is
+//     the entry that many places from the end. Anything to its left was
+//     written by the visitor and is ignored: taking the first entry let
+//     anyone count as as many "people" as they made up addresses.
 //   X-Real-IP                    (alternate proxy convention)
 //   underlying socket address    (when hitting the backend port directly)
 //   null                         (truly unknown — skip rate-limit so a
@@ -16,7 +21,10 @@ let anonWarned = false;
 //                                 every caller share one bucket)
 export function clientKey(c: Context): string | null {
   const xff = c.req.header('x-forwarded-for');
-  if (xff) return xff.split(',')[0]!.trim();
+  if (xff) {
+    const hops = xff.split(',').map((s) => s.trim()).filter(Boolean);
+    if (hops.length) return hops[Math.max(0, hops.length - config.trustedProxyHops)]!;
+  }
   const xri = c.req.header('x-real-ip');
   if (xri) return xri;
   // @hono/node-server stashes the underlying IncomingMessage on env.

@@ -47,7 +47,8 @@ COPY drizzle /app/drizzle
 # OpenAPI spec served at /api/docs/openapi.yaml — read once at startup.
 COPY openapi.yaml /app/openapi.yaml
 
-RUN chown -R node:node /app
+# Owner-only files outside the database (bind-mounted from ./local-data).
+RUN mkdir -p /app/local-data && chown -R node:node /app
 
 USER node
 EXPOSE 3000

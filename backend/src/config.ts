@@ -87,6 +87,14 @@ export const config = {
   // sits above any realistic human usage (~50/min/user, even across
   // parallel tabs or a NAT) and below a runaway poll-loop bug
   // (≥ 6000/min from a setInterval(fn, 10)). 30/sec/IP threads the needle.
+  // Proxies in front of the backend that append to X-Forwarded-For:
+  // 1 = OpenTB's own nginx (the frontend container); 2 when another
+  // reverse proxy (nginx, Caddy…) sits in front of OpenTB. Decides which
+  // address is the visitor's (middleware/rateLimit clientKey).
+  trustedProxyHops: Math.max(1, num(process.env.TRUSTED_PROXY_HOPS, 1)),
+  // Files this server keeps for its owner, outside the database (e.g. the
+  // AC reports by device, services/acDeviceLog). ./local-data on the host.
+  localDataDir: process.env.LOCAL_DATA_DIR || path.resolve('./local-data'),
   rateLimit: {
     windowMs: num(process.env.RATE_LIMIT_WINDOW_MS, 60_000),
     max: num(process.env.RATE_LIMIT_MAX, 1800),
@@ -216,6 +224,21 @@ export const config = {
     publicKey: process.env.VAPID_PUBLIC_KEY || '',
     privateKey: process.env.VAPID_PRIVATE_KEY || '',
     subject: process.env.VAPID_SUBJECT || 'mailto:noreply@opentb.local',
+  },
+  // Sharing AC reports with other OpenTB servers over public Nostr relays
+  // (services/acSync). Off unless AC_SYNC=on. Any OpenTB server's summary
+  // counts, under the safeguards in services/syncPolicy; keys (npub… or
+  // hex, comma-separated) in NOSTR_TRUSTED_KEYS always count, those in
+  // NOSTR_BLOCKED_KEYS never do. NOSTR_TRUST=listed: only trusted keys.
+  acSync: {
+    enabled: (process.env.AC_SYNC || '').toLowerCase() === 'on',
+    trust: (process.env.NOSTR_TRUST || 'open').toLowerCase() === 'listed' ? 'listed' as const : 'open' as const,
+    trustedKeys: (process.env.NOSTR_TRUSTED_KEYS || '').split(',').map((s) => s.trim()).filter(Boolean),
+    blockedKeys: (process.env.NOSTR_BLOCKED_KEYS || '').split(',').map((s) => s.trim()).filter(Boolean),
+    // Public relays to rank at start-up; empty = the built-in list.
+    relays: (process.env.NOSTR_RELAYS || '').split(',').map((s) => s.trim()).filter(Boolean),
+    // How many of the best-ranked relays to publish to and read from.
+    maxRelays: num(process.env.NOSTR_MAX_RELAYS, 5),
   },
   log: {
     level: process.env.LOG_LEVEL || 'info',

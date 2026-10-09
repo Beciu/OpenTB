@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { postAcReport } from '../api';
+import { fetchAcCounts, postAcReport } from '../api';
+import { useSettings } from '../store';
 import type { AcReportStatus } from '../types';
 import { PageHeader } from '../components/PageHeader';
 import { AcSharingNotice } from '../components/AcSharingNotice';
@@ -31,6 +32,14 @@ export function FaultyPage() {
   const [helpOpen, setHelpOpen] = useState(false);
   const [busy, setBusy] = useState<AcReportStatus | null>(null);
   const [feedback, setFeedback] = useState<{ kind: 'success' | 'error'; text: string } | null>(null);
+  // Reports sent under this device's name, and from everyone on this server.
+  const deviceName = useSettings((s) => s.deviceName);
+  const [counts, setCounts] = useState<{ device: number | null; server: number } | null>(null);
+  const loadCounts = () => { fetchAcCounts(useSettings.getState().deviceName).then(setCounts).catch(() => undefined); };
+  useEffect(() => {
+    const id = setTimeout(loadCounts, 400);
+    return () => clearTimeout(id);
+  }, [deviceName]);
 
   const submit = async (status: AcReportStatus) => {
     const v = vehicle.trim();
@@ -49,7 +58,7 @@ export function FaultyPage() {
               : t('Confirmed working. Thanks!'))
           : friendlyError(res.code, t),
       });
-      if (res.ok) setVehicle('');
+      if (res.ok) { setVehicle(''); loadCounts(); }
     } catch (err) {
       setFeedback({ kind: 'error', text: (err as Error).message });
     } finally {
@@ -78,6 +87,30 @@ export function FaultyPage() {
         </div>
 
         <div className="card p-4">
+          <label className="block mb-3">
+            <span className="text-[12px] font-medium text-[color:var(--color-text-2)]">
+              {t('Your name')}
+            </span>
+            <input
+              value={deviceName}
+              onChange={(e) => useSettings.getState().setDeviceName(e.target.value)}
+              placeholder={t('e.g. Beciu')}
+              maxLength={40}
+              autoComplete="nickname"
+              disabled={busy !== null}
+              className="
+                mt-1.5 w-full
+                bg-[color:var(--color-canvas-2)]
+                border border-[color:var(--color-line)]
+                focus:border-[color:var(--color-primary)]
+                outline-none rounded-[12px]
+                py-2.5 desktop:py-2 px-4
+                text-[15px] desktop:text-[14px] text-[color:var(--color-text-1)]
+                placeholder:text-[color:var(--color-text-3)]
+                disabled:opacity-60 transition-colors
+              "
+            />
+          </label>
           <label className="block">
             <span className="text-[12px] font-medium text-[color:var(--color-text-2)]">
               {t('Vehicle ID')}
@@ -136,18 +169,21 @@ export function FaultyPage() {
             </p>
           )}
 
+          {!deviceName.trim() && (
+            <p className="mt-3 text-[12px] text-[color:var(--color-text-3)]">{t('Type your name above to send a report.')}</p>
+          )}
           <div className="grid grid-cols-2 gap-2 mt-3">
             <button
               onClick={() => submit('broken')}
-              disabled={busy !== null || !vehicle.trim()}
-              className="btn-primary py-2.5 desktop:py-2 text-[13px] desktop:text-[12px]"
+              disabled={busy !== null || !vehicle.trim() || !deviceName.trim()}
+              className="btn-report-broken py-2.5 desktop:py-2 text-[13px] desktop:text-[12px]"
             >
               {busy === 'broken' ? t('Submitting…') : t('Report broken')}
             </button>
             <button
               onClick={() => submit('functional')}
-              disabled={busy !== null || !vehicle.trim()}
-              className="btn-secondary py-2.5 desktop:py-2 text-[13px] desktop:text-[12px]"
+              disabled={busy !== null || !vehicle.trim() || !deviceName.trim()}
+              className="btn-secondary btn-confirm-working py-2.5 desktop:py-2 text-[13px] desktop:text-[12px]"
             >
               {busy === 'functional' ? t('Submitting…') : t('Confirm working')}
             </button>
@@ -186,6 +222,21 @@ export function FaultyPage() {
             </p>
           )}
         </div>
+
+        {counts && (
+          <div className="grid grid-cols-2 gap-2" aria-label={t('AC reports')}>
+            <div className="card px-3 py-2.5">
+              <p className="text-[20px] font-bold tabular-nums leading-tight text-[color:var(--color-text-1)]">{counts.device == null ? '—' : counts.device.toLocaleString(lang)}</p>
+              <p className="text-[11px] text-[color:var(--color-text-3)]">
+                {counts.device == null ? t('Type your name to see your reports') : t('Reports from {name}', { name: deviceName.trim() })}
+              </p>
+            </div>
+            <div className="card px-3 py-2.5">
+              <p className="text-[20px] font-bold tabular-nums leading-tight text-[color:var(--color-text-1)]">{counts.server.toLocaleString(lang)}</p>
+              <p className="text-[11px] text-[color:var(--color-text-3)]">{t('All reports on this server')}</p>
+            </div>
+          </div>
+        )}
 
         <AcSharingNotice />
       </div>
@@ -231,6 +282,8 @@ function friendlyError(code: string | null, t: Translate): string {
   switch (code) {
     case 'MALFORMED_REQUEST':
       return t('That doesn\'t look like a valid vehicle number.');
+    case 'NAME_REQUIRED':
+      return t('Type your name above to send a report.');
     case 'TOO_MANY_REPORTS':
       return t('That\'s a lot of reports for one hour. Try again later.');
     case 'PAYLOAD_TOO_LARGE':

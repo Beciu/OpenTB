@@ -342,6 +342,19 @@ export const acReportEvents = pgTable(
   ],
 );
 
+// The latest AC summary from each OpenTB server seen over Nostr
+// (services/acSync): `pubkey` is that server's Nostr key, `created_at` the
+// summary's own time (unix s), `totals` its per-vehicle votes as
+// { fleet: [score, people, newest unix s] }, `first_seen_at` when this
+// server first heard from it (services/syncPolicy's waiting period).
+export const acRemoteSummaries = pgTable('ac_remote_summaries', {
+  pubkey: text('pubkey').primaryKey(),
+  createdAt: bigint('created_at', { mode: 'number' }).notNull(),
+  totals: jsonb('totals').notNull(),
+  receivedAt: timestamp('received_at', { withTimezone: true }).notNull().defaultNow(),
+  firstSeenAt: timestamp('first_seen_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
 // Small per-server values made once by migration 0004: server_id (this
 // server's identity in shared AC reports) and reporter_salt.
 export const serverMeta = pgTable('server_meta', {

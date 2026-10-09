@@ -191,9 +191,9 @@ STB already knows which vehicles have AC, and controls the API limits and the ap
 - **Ready for syncing:** each report has a unique `id` and an `origin`, the server's own `server_id`, stored in the new `server_meta` table and created once by migration `0004_ac_report_events`. Old reports were carried over as events.
 
 **Sharing status and the info box:**
-- `GET /api/v1/ac-reports/sharing` returns `{ shared: false }`. Syncing isn't built yet.
+- `GET /api/v1/ac-reports/sharing` returns whether sharing is on, the server's public key, the relays in use and the servers counted (see below).
 - **Info box on the AC tab** while sharing is off:
-  - **Opened from the local network** (localhost, `*.local`, private IPs): it explains that sharing is off and shows the command `docker compose --profile sync up -d` with a Copy button, plus a short note on what it does and what is shared.
+  - **Opened from the local network** (localhost, `*.local`, private IPs): it explains that sharing is off and shows the command `echo AC_SYNC=on >> .env && docker compose up -d` with a Copy button, plus a short note on what it does and what is shared.
   - **Opened from anywhere else:** it says to ask whoever runs the server to turn sharing on.
   - **Buttons:** "Remind me in 24 hours" and "Don't show again" (which asks for confirmation first). There's no close button.
   - **When the box isn't shown:** a small line says "Shared with other servers: yes/no". "No" is bright red, "yes" is green.
@@ -214,17 +214,38 @@ STB already knows which vehicles have AC, and controls the API limits and the ap
 
 **Known limits:**
 - The command in the box **doesn't do anything yet**: there is no `sync` profile in `docker-compose.yml`.
-- The per-person check uses the first `X-Forwarded-For` address, like the existing rate limiter, so a determined user can fake it.
+- ~~The per-person check uses the first `X-Forwarded-For` address, so a determined user can fake it.~~ Fixed 2026-10-09: the visitor's address is read from the end of the list, past the proxies OpenTB knows about (`TRUSTED_PROXY_HOPS`: 1 = OpenTB alone, 2 = behind another reverse proxy), so addresses the visitor writes in are ignored.
+
+## Implemented: sharing over Nostr public relays (2026-10-08)
+
+After testing every option against live public servers (see the P2P options report), sharing was built on **Nostr, using public relays only**.
+
+- **Switch:** `AC_SYNC=on` in `.env`, then `docker compose up -d`. Off by default; when off, the server never contacts any relay.
+- **Identity:** each server makes its own Nostr key once (kept in `server_meta`) and shows it at `GET /api/v1/ac-reports/sharing` and, on the local network, in the AC tab.
+- **What is shared:** one signed, *replaceable* summary per server (kind 30078, `d = "opentb-ac"`) with the server's own vote per vehicle: score, number of people, newest report. Relays keep only the latest one per server, so nothing piles up. It carries a 30-day expiry, so servers that stop updating fade out. Raw reports never leave the server.
+- **Size, guaranteed under 1 MB:** fleet numbers are 1–9999, so a summary has at most 9,999 entries. The worst case is about 360 KB, and that is checked at every start. A realistic summary (~2,500 vehicles) is about 73 KB. Every summary is measured before sending and, if it exceeds 1 MB or the smallest limit of the relays in use, the weakest votes are left out first.
+- **Relays, ranked at every start and every 6 hours:** 11 well-known free relays are checked for their published rules (payment, login or restricted writing rule a relay out) and for a real round trip. The usable ones are ordered by reputation tier, then speed. The best 5 are used (`NOSTR_MAX_RELAYS`), and the list can be replaced with `NOSTR_RELAYS`.
+- **Trust (open, no gatekeeper):** any OpenTB server's summary counts. Each is signature-checked, expiry-checked and strictly validated, then stored (`ac_remote_summaries`) and added to the vote, faded by its age like local reports. Since Nostr keys are free, safeguards keep faking expensive (`services/syncPolicy`):
+  - a new server counts after 2 days of publishing;
+  - a server's say on one vehicle is at most ±10 (ten fresh reports), times the **influence it earns by agreeing**: each server's votes are compared with this server's own riders where they have a clear verdict, otherwise with all other servers together (weighted by their influence). New servers start at 20%; agreeing raises it toward 100% (about 20 agreeing comparisons); mostly disagreeing drops it to 0, so a lying server stops counting. It's recalculated from the current summaries each time, with no history kept;
+  - at most 100 other servers count, longest-running first;
+  - `NOSTR_BLOCKED_KEYS` never count. `NOSTR_TRUSTED_KEYS` always count, from the start and uncapped; `NOSTR_TRUST=listed` limits counting to that list.
+- **Relay outages:** if no relay in use takes the summary, the server re-ranks the relays at once (at most every 15 minutes while the outage lasts) instead of waiting for the 6-hourly check. The AC tab shows "on, reconnecting" rather than "off". Votes already received keep counting meanwhile.
+- **Setup:** `./setup.sh` does the whole install in one command (manual steps stay in the README).
+- **Weekly public export:** one CSV per finished ISO week of this server's reports (`local-data/exports/ac-reports/YYYY-Www.csv`, in Romanian: id_raport, data_raport, vehicul, stare), written once in exclusive mode and never changed. `scripts/publish-ac-reports.sh` pushes new weeks to a GitHub checkout and skips weeks already there. This is the permanent public archive; relays only ever hold the current summaries.
+- **Names and counters (local only):** riders must type their name in the AC tab ("Beciu") to send a report; the server refuses a report without one (`NAME_REQUIRED`). Each report made on this server is also written, with that name, to `local-data/ac-reports-by-device.csv` (report id, time, vehicle, status, device), a file for the server's owner only. The database and the shared summaries carry no device information. The AC tab shows "Reports from <name>" and "All reports on this server".
+- **Rhythm:** every 5 minutes the server publishes if its votes changed (and at least every 6 hours anyway), and reads trusted summaries.
+- **Tested live:** two servers (one a throwaway test key) synced through the real relays. The summary reached 5/5 relays; the other server verified it and its verdicts changed accordingly. Trimming was checked with tiny budgets. Test data was removed from the relays and the database.
 
 ## Future plans
 
 1. Talk to STB through ScapeLabs, with the demo and vote statistics.
-2. Choose the transport (B, C or E) based on who will actually run servers, then add the `sync` profile so the command in the box works and `/ac-reports/sharing` reports `true`.
+2. ~~Choose the transport~~ Done: Nostr with public relays (see above). Optional later: an OpenTB-run relay as the primary.
 3. Add an outbox: reports are saved first and sent later, so nothing is lost while a server or homeserver is offline.
 4. Add a trusted-servers list (allow-list plus a block-list) and per-server weighting of incoming votes.
 5. Check votes against STB fleet data if STB provides it.
 6. Optionally, let the app keep a report on the phone and retry it when the server is unreachable.
-7. Harden the per-person identification against forged `X-Forwarded-For`, e.g. trust only the proxy's own header.
+7. ~~Harden the per-person identification against forged `X-Forwarded-For`.~~ Done (`TRUSTED_PROXY_HOPS`).
 
 ## Sources
 

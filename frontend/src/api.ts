@@ -15,7 +15,7 @@ import type {
   VehicleClass,
   WeatherResponse,
 } from './types';
-import { MAX_WEATHER_HOURS } from './store';
+import { MAX_WEATHER_HOURS, useSettings } from './store';
 
 class HttpError extends Error {
   status: number;
@@ -171,7 +171,7 @@ export async function postAcReport(
     await getJSON<{ vehicleId: string; status: AcReportStatus }>('/api/v1/ac-reports', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ vehicleNumber, status }),
+      body: JSON.stringify({ vehicleNumber, status, device: useSettings.getState().deviceName.trim() || undefined }),
     });
     return { ok: true, code: null, message: 'Vehicle reported' };
   } catch (err) {
@@ -181,8 +181,9 @@ export async function postAcReport(
 }
 
 // Whether this server shares AC reports with other OpenTB servers.
-export function fetchAcSharing(signal?: AbortSignal): Promise<{ shared: boolean }> {
-  return getJSON<{ shared: boolean }>('/api/v1/ac-reports/sharing', { signal });
+export type AcSharing = { shared: boolean; enabled: boolean; relays_reachable: boolean | null; public_key: string | null; servers_counted: number };
+export function fetchAcSharing(signal?: AbortSignal): Promise<AcSharing> {
+  return getJSON<AcSharing>('/api/v1/ac-reports/sharing', { signal });
 }
 
 // What a fleet number is, for the AC tab's form (lib/fleetRules).
@@ -195,4 +196,10 @@ export type FleetInfo = {
 };
 export function fetchFleetInfo(fleet: string, signal?: AbortSignal): Promise<FleetInfo> {
   return getJSON<FleetInfo>(`/api/v1/ac-reports/vehicle/${encodeURIComponent(fleet)}`, { signal });
+}
+
+// AC reports sent under this device's name (null without a name), and from
+// everyone on this server.
+export function fetchAcCounts(deviceName: string, signal?: AbortSignal): Promise<{ device: number | null; server: number }> {
+  return getJSON<{ device: number | null; server: number }>(`/api/v1/ac-reports/counts?device=${encodeURIComponent(deviceName.trim())}`, { signal });
 }

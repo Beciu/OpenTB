@@ -401,11 +401,9 @@ type EnrichedVehicle = {
 // Source dispatch:
 //   - mode-A (info_stb mapping present) → info.stb /vehicles
 //   - mode-B (no mapping, surface class)  → mo-bi /busData, filtered
-//     by route_short_name. mo-bi's `routeId` is the public-facing
-//     short name ("121", "406"); join via route.routeShortName. Cross-
-//     operator short-name collisions are not a concern: mode-A routes
-//     don't take this path, so we never accidentally pull info.stb-
-//     served vehicles via the mo-bi pool.
+//     to the route (see mobiVehiclesFor). Mode-A routes don't take this
+//     path, so we never accidentally pull info.stb-served vehicles via
+//     the mo-bi pool.
 async function enrichedVehiclesFor(
   route: RouteRow,
   dirs: Array<0 | 1>,
@@ -475,15 +473,19 @@ async function enrichedVehiclesFor(
 }
 
 // mo-bi-sourced vehicles for mode-B routes. Filters citywide mo-bi
-// busData down to the route by matching `mobi.trip.routeId` against
-// `route.routeShortName`, then to the requested directions, then to
+// busData down to the route, then to the requested directions, then to
 // freshness via the same age cap used for info.stb positions.
 //
-// `id` and `fleet` both derive from mo-bi's `th_id` (the operator's
-// fleet number). info.stb-sourced vehicles use a separate opaque id
-// namespace; for mo-bi we have no such id, and the fleet number is
-// stable per vehicle, so it doubles as the render key. Vehicles
-// missing `th_id` are skipped — they'd have no stable identifier.
+// busData's `trip.routeId` is a GTFS route_id, matched against the
+// route's own id only: ids missing from our GTFS (mo-bi's feed has some,
+// e.g. "54") are not line numbers, and matching them by name put other
+// lines' trams on line 54. Its `vehicle.id` is mo-bi's
+// own vehicle id, not the fleet number: the fleet number (`th_id`) and the
+// passenger count come from the dataset entry with the same id.
+//
+// `id` and `fleet` both derive from the fleet number, stable per vehicle,
+// so it doubles as the render key. Vehicles with no known fleet number
+// are skipped — they'd have no stable identifier.
 async function mobiVehiclesFor(
   route: RouteRow,
   dirs: Array<0 | 1>,
@@ -496,8 +498,17 @@ async function mobiVehiclesFor(
     log.warn('mo-bi busData fetch failed', { routeId: route.routeId, err: String(err) });
     return [];
   }
+  // mo-bi vehicle id → dataset entry (fleet number, passengers).
+  const datasetById = new Map<string, MobiDatasetEntry>();
+  try {
+    for (const e of await fetchDataset()) {
+      const id = e.vehicle?.vehicle?.id;
+      if (id != null) datasetById.set(String(id), e);
+    }
+  } catch (err) {
+    log.warn('mo-bi dataset failed (mo-bi vehicles need it for fleet numbers)', { err: String(err) });
+  }
 
-  const shortName = route.routeShortName;
   const wantDirs = new Set<0 | 1>(dirs);
   const nowMs = Date.now();
   const maxAgeMs = config.vehiclePositionMaxAgeMs;
@@ -507,7 +518,7 @@ async function mobiVehiclesFor(
     if (!isVehicleFresh(entry, nowMs, maxAgeMs)) continue;
     const inner = entry.vehicle;
     if (!inner) continue;
-    if (String(inner.trip?.routeId ?? '') !== shortName) continue;
+    if (String(inner.trip?.routeId ?? '') !== route.routeId) continue;
 
     const dirRaw = inner.trip?.directionId;
     const dir: 0 | 1 | null =
@@ -518,7 +529,8 @@ async function mobiVehiclesFor(
 
     const pos = inner.position;
     if (!pos) continue;
-    const thId = inner.vehicle?.th_id;
+    const known = inner.vehicle?.id != null ? datasetById.get(String(inner.vehicle.id)) : undefined;
+    const thId = inner.vehicle?.th_id ?? known?.vehicle?.vehicle?.th_id;
     if (thId == null) continue;
 
     const fleet = String(thId);
@@ -526,7 +538,7 @@ async function mobiVehiclesFor(
     const info = await lookupVehicle(Number.isFinite(fleetNum) ? fleetNum : null);
     const ac = await resolveAc(Number.isFinite(fleetNum) ? fleetNum : null, info);
     const passenger_sensor = resolvePassengerSensor(info);
-    const ds = datasetByThId.get(fleet);
+    const ds = known ?? datasetByThId.get(fleet);
     out.push({
       id: thId,
       fleet,

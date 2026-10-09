@@ -16,6 +16,15 @@
  * not touch-friendliness, and a tablet in landscape benefits from the
  * desktop side-by-side layout.
  */
+/*
+ * `hover:` — on hover with a mouse, and while pressed (:active) everywhere,
+ * so every hover colour in the app shows on a touchscreen tap too.
+ * Tailwind's own hover only applies on devices that can hover, so touch
+ * got nothing. Real :hover stays off on phones and tablets (data-touch,
+ * set in main.tsx) so a tapped element doesn't stay "hovered" afterwards.
+ */
+@custom-variant hover (&:active, &:where(html:not([data-touch]) *):hover);
+
 @custom-variant desktop {
   @media (min-width: 48rem) {
     :where(html:not([data-touch="true"])) & {
@@ -176,15 +185,19 @@ body,
   border-radius: 0 0 var(--radius-lg) var(--radius-lg);
 }
 
+/* Buttons. Hover colours show with a mouse (only on devices that can
+ * hover, so a tap never leaves a button stuck "hovered"), and the same
+ * colours show while a button is pressed, so a tap on a touchscreen gives
+ * the same feedback. Disabled buttons don't react. */
 .btn-primary {
   background: var(--color-primary);
   color: var(--color-primary-ink);
   font-weight: 600;
   border-radius: var(--radius-md);
-  transition: background 120ms ease, transform 120ms ease;
+  transition: background 120ms ease, transform 120ms ease, filter 120ms ease;
 }
-.btn-primary:hover { background: #f08363; }
-.btn-primary:active { transform: translateY(1px); }
+@media (hover: hover) { .btn-primary:not(:disabled):hover { background: #f08363; } }
+.btn-primary:not(:disabled):active { background: #f08363; transform: translateY(1px); }
 .btn-primary:disabled {
   background: var(--color-surface-2);
   color: var(--color-text-3);
@@ -197,10 +210,41 @@ body,
   font-weight: 600;
   border: 1px solid var(--color-line);
   border-radius: var(--radius-md);
-  transition: background 120ms ease;
+  transition: background 120ms ease, border-color 120ms ease, color 120ms ease, filter 120ms ease;
 }
-.btn-secondary:hover { background: var(--color-surface-2); }
+@media (hover: hover) { .btn-secondary:not(:disabled):hover { background: var(--color-surface-2); } }
+.btn-secondary:not(:disabled):active { background: var(--color-surface-2); }
 .btn-secondary:disabled {
+  color: var(--color-text-3);
+  cursor: not-allowed;
+}
+
+/* A destructive choice turns bright red; a reassuring one green. */
+@media (hover: hover) {
+  .btn-secondary.btn-hover-danger:not(:disabled):hover,
+  .btn-report-broken:not(:disabled):hover { background: #FF2D2D; border-color: #FF2D2D; color: #fff; }
+  [data-theme="light"] .btn-secondary.btn-hover-danger:not(:disabled):hover,
+  [data-theme="light"] .btn-report-broken:not(:disabled):hover { background: #D90F0F; border-color: #D90F0F; }
+  .btn-primary.btn-hover-brighter:not(:disabled):hover { background: var(--color-primary); filter: brightness(1.2) saturate(1.1); }
+  .btn-confirm-working:not(:disabled):hover { background: var(--color-primary); border-color: var(--color-primary); color: var(--color-primary-ink); }
+}
+.btn-secondary.btn-hover-danger:not(:disabled):active,
+.btn-report-broken:not(:disabled):active { background: #FF2D2D; border-color: #FF2D2D; color: #fff; }
+[data-theme="light"] .btn-secondary.btn-hover-danger:not(:disabled):active,
+[data-theme="light"] .btn-report-broken:not(:disabled):active { background: #D90F0F; border-color: #D90F0F; }
+.btn-primary.btn-hover-brighter:not(:disabled):active { background: var(--color-primary); filter: brightness(1.2) saturate(1.1); }
+.btn-confirm-working:not(:disabled):active { background: var(--color-primary); border-color: var(--color-primary); color: var(--color-primary-ink); }
+
+/* AC tab: "Report broken" has no fill until hovered or pressed. */
+.btn-report-broken {
+  background: transparent;
+  color: var(--color-text-1);
+  font-weight: 600;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-md);
+  transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+.btn-report-broken:disabled {
   color: var(--color-text-3);
   cursor: not-allowed;
 }
@@ -258,6 +302,7 @@ body,
   color: var(--color-primary) !important;
   text-decoration: none;
 }
+.leaflet-control-attribution a:active,
 .leaflet-control-attribution a:hover {
   text-decoration: underline;
 }
@@ -267,6 +312,7 @@ body,
   border: 1px solid var(--color-line) !important;
   border-radius: 6px !important;
 }
+.leaflet-control-zoom a:active,
 .leaflet-control-zoom a:hover {
   background: var(--color-surface-2) !important;
 }
@@ -301,6 +347,7 @@ body,
   filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.6));
   transition: transform 140ms ease;
 }
+.opentb-bus-wrapper:active svg,
 .opentb-bus-wrapper:hover svg {
   transform: scale(1.12);
 }

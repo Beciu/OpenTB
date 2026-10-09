@@ -60,6 +60,10 @@ type SettingsState = {
   // Lines followed with the bell on the Lines tab, oldest first, each
   // with the same choices as a favourite stop.
   notifyLines: Record<string, StopNotify>;
+  // The name the rider sends AC reports under ("Beciu"), typed in the AC
+  // tab and required to report; kept in the server's report log file.
+  deviceName: string;
+  setDeviceName: (name: string) => void;
   setLineNotify: (routeId: string, n: Partial<StopNotify>) => void;
   unfollowLine: (routeId: string) => void;
   // The green stop bubbles fly apart and together as the map zooms
@@ -132,6 +136,8 @@ export const useSettings = create<SettingsState>()(
       notifyRouteChanges: false,
       notifyStops: {},
       notifyLines: {},
+      deviceName: '',
+      setDeviceName: (name) => set({ deviceName: name.replace(/[,"]/g, '').slice(0, 40) }),
       setNotifyMode: (m) => set({ notifyMode: m }),
       setNotifyRouteChanges: (b) => set({ notifyRouteChanges: !!b }),
       setLineNotify: (routeId, n) => set((s) => ({

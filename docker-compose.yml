@@ -60,6 +60,10 @@ services:
       INFO_STB_WORKERS: ${INFO_STB_WORKERS:-1}
     ports:
       - "${BACKEND_PORT:-3000}:3000"
+    volumes:
+      # Files for the server's owner, kept outside the database: the AC
+      # reports by device (local-data/ac-reports-by-device.csv).
+      - ./local-data:/app/local-data
     depends_on:
       db:
         condition: service_healthy

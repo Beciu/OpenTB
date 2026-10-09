@@ -57,6 +57,9 @@ type Props = {
   onApproachingVehicleSelect?: (v: ApproachingVehicle) => void;
   selectedApproachingVehicleKey?: string | null;
   selectedStopLatLon?: { lat: number; lon: number } | null;
+  // No regular bus left in the stop's timetable: night lines may use
+  // shades of the regular bus blue too (lib/lineShades).
+  nightBorrowsBus?: boolean;
   // Shape cache lives in MapPage. `shapesVersion` ticks when a fetch
   // resolves, prompting child layers to rebuild.
   getShape?: (routeId: string) => RouteShapeResponse | null;
@@ -526,11 +529,17 @@ export const MapView = memo(function MapView({
   selectedStopLatLon,
   getShape,
   shapesVersion,
+  nightBorrowsBus = false,
 }: Props) {
   const drawn = useRef<DrawnPlaces>({ lone: new Map(), bubbles: () => [] });
   // Lines sharing a mode colour each get a shade of it, for their path
-  // and the number above their vehicles alike (lib/lineShades).
-  const approachingVehicles = useMemo(() => approachingRaw && shadeLines(approachingRaw), [approachingRaw]);
+  // and the number above their vehicles alike (lib/lineShades). The memory
+  // lets lines already on the map keep their shade when others appear.
+  const shadeMemory = useRef(new Map<string, string>());
+  const approachingVehicles = useMemo(
+    () => approachingRaw && shadeLines(approachingRaw, shadeMemory.current, { nightBorrowsBus }),
+    [approachingRaw, nightBorrowsBus],
+  );
   return (
     <MapContainer
       center={BUCHAREST_CENTER}

@@ -2,9 +2,10 @@
 // is the recent, time-weighted majority of them (services/acVotes),
 // which resolveAc() turns into the AC badge.
 //   GET  /ac-reports          vehicles with a verdict, by verdict
-//   POST /ac-reports          report one vehicle working or broken
+//   POST /ac-reports          report one vehicle working or broken (name required)
 //   GET  /ac-reports/sharing  whether reports are shared with other servers
 //   GET  /ac-reports/vehicle/:fleet  what a fleet number is, for the form
+//   GET  /ac-reports/counts?device=…  reports from this named device / this server
 //
 // Fleet number rules (the numbers in data/vehicles.csv + ranges.csv):
 //   - digits only, leading zeros dropped, 1 to 4 digits (every known
@@ -16,7 +17,9 @@
 //     modele.csv: it may have been fitted with AC since.
 
 import { Hono } from 'hono';
-import { recordReport, type AcReportStatus } from '../services/acVotes.js';
+import { localReportCount, recordReport, type AcReportStatus } from '../services/acVotes.js';
+import { cleanDeviceName, deviceReportCount, logReport } from '../services/acDeviceLog.js';
+import { syncStatus } from '../services/acSync.js';
 import { lookupVehicle, modelHasAc } from '../services/vehicles.js';
 import { clientKey } from '../middleware/rateLimit.js';
 import { db } from '../db/client.js';
@@ -68,14 +71,18 @@ acReportsRouter.get('/ac-reports', async (c) => {
 
 acReportsRouter.post('/ac-reports', async (c) => {
   const body = (await c.req.json().catch(() => null)) as
-    | { vehicleNumber?: unknown; status?: unknown }
+    | { vehicleNumber?: unknown; status?: unknown; device?: unknown }
     | null;
   const num = parseVehicleNumber(body?.vehicleNumber);
   const status = parseStatus(body?.status);
   if (!num || !status) return c.json({ error: 'MALFORMED_REQUEST' }, 400);
-  if ((await recordReport(num, status, clientKey(c))) === 'limited') {
-    return c.json({ error: 'TOO_MANY_REPORTS' }, 429);
-  }
+  // Every report carries the name its sender typed in the AC tab.
+  const name = cleanDeviceName(body?.device);
+  if (name === 'unnamed') return c.json({ error: 'NAME_REQUIRED' }, 400);
+  const saved = await recordReport(num, status, clientKey(c));
+  if (saved === 'limited') return c.json({ error: 'TOO_MANY_REPORTS' }, 429);
+  // The device goes to its own file (services/acDeviceLog), not the database.
+  logReport(saved.id, saved.reportedAt, num, status, name);
   return c.json({ vehicleId: num, status }, 201);
 });
 
@@ -85,6 +92,11 @@ acReportsRouter.get('/ac-reports/vehicle/:fleet', async (c) => {
   return c.json(await describe(num));
 });
 
-// Sharing AC reports between OpenTB servers isn't built yet, so this
-// server only ever counts its own reports.
-acReportsRouter.get('/ac-reports/sharing', (c) => c.json({ shared: false }));
+acReportsRouter.get('/ac-reports/counts', async (c) => {
+  const device = cleanDeviceName(c.req.query('device'));
+  return c.json({ device: device === 'unnamed' ? null : deviceReportCount(device), server: await localReportCount() });
+});
+
+// Whether this server shares AC votes with other OpenTB servers over
+// Nostr (services/acSync), its public key, and the relays in use.
+acReportsRouter.get('/ac-reports/sharing', (c) => c.json(syncStatus()));

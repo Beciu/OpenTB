@@ -15,3 +15,6 @@
 
 # STB site images downloaded for the sprite provenance check (local reference only)
 /stb-site-sprites/
+
+# Owner-only files the backend writes (AC reports by device)
+local-data/

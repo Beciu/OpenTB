@@ -70,6 +70,10 @@ const isTouchDevice =
 if (isTouchDevice) {
   document.documentElement.setAttribute('data-touch', 'true');
 }
+// Safari on iOS only applies :active (the pressed look that stands in for
+// hover colours on touchscreens, see styles.css) when the page listens for
+// touches.
+document.addEventListener('touchstart', () => {}, { passive: true });
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

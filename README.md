@@ -144,22 +144,70 @@ overwritten on each apply, and rows whose primary key is no longer present
 in the CSV are deleted. Operator-managed tables (`no_ac_reports`, `alerts`)
 are never touched.
 
-## Quick start
+## Quick start (one command)
+
+```bash
+git clone <this-repo> OpenTB && cd OpenTB && ./setup.sh
+```
+
+`setup.sh` checks Docker, creates `.env`, picks a random database password
+(fresh installs only), generates the push-notification keys, asks for the
+info.stb credentials, the port and whether to share AC reports with other
+OpenTB servers, then builds, starts and prints the address. Re-running it
+keeps what is already set. No questions: `./setup.sh --yes --port 1111
+--info-stb-id … --info-stb-key …` (`./setup.sh --help` lists the options).
+It needs Bash (Linux, macOS, WSL or Git Bash).
+
+## Manual setup
 
 ```bash
 git clone <this-repo>
 cd OpenTB
-cp .env.example .env
+cp .env.example .env   # then edit: POSTGRES_PASSWORD, INFO_STB_APP_ID/KEY,
+                       # VAPID_* (npx web-push generate-vapid-keys), AC_SYNC
+mkdir -p local-data && chmod a+rwx local-data   # the backend's own files (exports, report names)
 docker compose up -d --build
 ```
 
-- **Frontend**: <http://localhost:8080>
+- **Frontend**: <http://localhost:8080> (or `FRONTEND_PORT`)
 - **Backend** (direct, optional): <http://localhost:3000/health>
 
 The backend takes ~40 s on first boot — it applies the Drizzle schema,
 downloads the GTFS dataset (~9 MB, refreshed daily at 03:00 by default),
 seeds `vehicle_models` from `tramvaie.csv` and warms STB auth. Subsequent
 boots are sub-second when the GTFS feed and CSV are unchanged.
+
+## Publishing the AC reports weekly
+
+The backend writes one CSV per finished week (Monday–Sunday, Bucharest
+time) of the AC reports made on this server:
+`local-data/exports/ac-reports/2026-W41.csv` with
+`id_raport,data_raport,vehicul,stare` (in Romanian, `stare` is `defect` or
+`funcțional`; `id_raport` is a random id that only tells reports apart).
+No names, no person fingerprints. A week's file is written once and never changed; later
+reports only go into later weeks.
+
+Alongside it, a workbook of the whole STB fleet that week,
+`local-data/exports/fleet/2026-W41.xlsx`, in Romanian (sheets Vehicule,
+Modele, Rapoarte AC, Despre) plus `2026-W41.csv` (the Vehicule sheet, for
+databases):
+one row per vehicle with the fleet list (tramvaie.csv), model batches
+(the Yutong trolleybuses 5601–5622 one by one), which models have AC, what
+info.stb and mo-bi showed that week (lines, plate, passenger counts) and
+the week's AC reports and verdict. Live sightings come from OpenTB's fleet
+register, which notes every vehicle the APIs show.
+
+To push them to a GitHub repository (one you can push to, cloned on the
+server):
+
+```bash
+scripts/publish-ac-reports.sh /path/to/data-checkout     # files go in ac-reports/ and fleet/
+# every Monday at 01:00 (crontab -e):
+0 1 * * 1  /path/to/OpenTB/scripts/publish-ac-reports.sh /path/to/data-checkout
+```
+
+Weeks already in the repository are skipped, so published weeks are never
+overwritten.
 
 ## Configuration
 

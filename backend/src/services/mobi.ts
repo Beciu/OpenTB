@@ -2,6 +2,7 @@ import { config } from '../config.js';
 import * as upstreamHealth from './upstreamHealth.js';
 import { Throttle } from './throttle.js';
 import { log } from '../log.js';
+import { noteMobiBusData, noteMobiDataset } from './fleetRegistry.js';
 
 // Single shared throttle for every mo-bi call (busData, dataset,
 // nextArrivals). Concurrency + per-worker pacing keep us a good
@@ -154,15 +155,19 @@ function cached<T>(c: Cache<T>, ttlMs: number, load: () => Promise<T>): Promise<
   return c.settled ? Promise.resolve(c.value) : c.inflight;
 }
 
+// Each fresh download is also noted in the fleet register (weekly fleet
+// workbook): fleet numbers, lines, plates, passenger sensors.
 export function fetchBusData(signal?: AbortSignal): Promise<MobiBusVehicle[]> {
   return cached(busDataCache, BUS_DATA_TTL_MS, () =>
-    getJSON<MobiBusVehicle[]>(config.mobi.busData, signal, { timeoutMs: MOBI_BULK_TIMEOUT_MS }),
+    getJSON<MobiBusVehicle[]>(config.mobi.busData, signal, { timeoutMs: MOBI_BULK_TIMEOUT_MS })
+      .then((v) => { noteMobiBusData(v); return v; }),
   );
 }
 
 export function fetchDataset(signal?: AbortSignal): Promise<MobiDatasetEntry[]> {
   return cached(datasetCache, DATASET_TTL_MS, () =>
-    getJSON<MobiDatasetEntry[]>(config.mobi.dataset, signal, { timeoutMs: MOBI_BULK_TIMEOUT_MS }),
+    getJSON<MobiDatasetEntry[]>(config.mobi.dataset, signal, { timeoutMs: MOBI_BULK_TIMEOUT_MS })
+      .then((v) => { noteMobiDataset(v); return v; }),
   );
 }
 

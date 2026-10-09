@@ -505,6 +505,14 @@ export function MapPage() {
     return out;
   }, [arrivals, panelLines, mapVehiclesPerLine]);
 
+  // Regular (day) buses done for the night at this stop: no regular bus
+  // line has anything left in its timetable within the look-ahead window.
+  // Night lines may then borrow shades of the regular bus blue on the map
+  // (lib/lineShades), as no regular bus can turn up to be confused with.
+  const nightBorrowsBus = useMemo(() => !!arrivals && !arrivals.lines.some((l) =>
+    l.class === 'bus' && lineModeColor(l.class, l.color) === MODE_COLOR.bus && l.vehicles_upcoming.length > 0,
+  ), [arrivals]);
+
   const handleVehicleSelect = useCallback((v: ApproachingVehicle) => {
     setSelectedVehicle(v);
   }, []);
@@ -681,6 +689,7 @@ export function MapPage() {
           onApproachingVehicleSelect={handleVehicleSelect}
           selectedApproachingVehicleKey={selectedVehicleKey}
           selectedStopLatLon={selectedStopLatLon}
+          nightBorrowsBus={nightBorrowsBus}
           getShape={getShape}
           shapesVersion={shapesVersion}
         />
