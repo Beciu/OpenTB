@@ -280,6 +280,16 @@ independent project so nobody mistakes it for the official STB app.
 > acestuia, eventuale limitări sau condiții de utilizare, adresați-vă direct
 > TPBI. Conform răspunsului scris al STB nr. 14310 din 26 mai 2026.
 
+## Contributors
+
+- **[LogicalKarma](https://github.com/t6fb3m59)** — wrote the May 2026
+  foundation of OpenTB (backend, data pipeline, arrivals).
+- **Beciu** — the September 2026 onward work: map, arrivals, tickets
+  guide, notifications, AC reports and their sharing between servers.
+- **Claude** (Anthropic's AI assistant, via Claude Code) — co-wrote the
+  September 2026 onward work with Beciu; credited as co-author on those
+  commits.
+
 ## Credits
 
 OpenTB stands on the shoulders of several public-good projects and
