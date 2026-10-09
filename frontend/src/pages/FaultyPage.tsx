@@ -89,14 +89,14 @@ export function FaultyPage() {
         <div className="card p-4">
           <label className="block mb-3">
             <span className="text-[12px] font-medium text-[color:var(--color-text-2)]">
-              {t('Your name')}
+              {t('Your device’s name')}
             </span>
             <input
               value={deviceName}
               onChange={(e) => useSettings.getState().setDeviceName(e.target.value)}
-              placeholder={t('e.g. Beciu')}
+              placeholder={t('e.g. Beciu’s phone')}
               maxLength={40}
-              autoComplete="nickname"
+              autoComplete="off"
               disabled={busy !== null}
               className="
                 mt-1.5 w-full
@@ -170,7 +170,7 @@ export function FaultyPage() {
           )}
 
           {!deviceName.trim() && (
-            <p className="mt-3 text-[12px] text-[color:var(--color-text-3)]">{t('Type your name above to send a report.')}</p>
+            <p className="mt-3 text-[12px] text-[color:var(--color-text-3)]">{t('Type your device’s name above to send a report.')}</p>
           )}
           <div className="grid grid-cols-2 gap-2 mt-3">
             <button
@@ -228,7 +228,7 @@ export function FaultyPage() {
             <div className="card px-3 py-2.5">
               <p className="text-[20px] font-bold tabular-nums leading-tight text-[color:var(--color-text-1)]">{counts.device == null ? '—' : counts.device.toLocaleString(lang)}</p>
               <p className="text-[11px] text-[color:var(--color-text-3)]">
-                {counts.device == null ? t('Type your name to see your reports') : t('Reports from {name}', { name: deviceName.trim() })}
+                {counts.device == null ? t('Type your device’s name to see its reports') : t('Reports from {name}', { name: deviceName.trim() })}
               </p>
             </div>
             <div className="card px-3 py-2.5">
@@ -283,7 +283,7 @@ function friendlyError(code: string | null, t: Translate): string {
     case 'MALFORMED_REQUEST':
       return t('That doesn\'t look like a valid vehicle number.');
     case 'NAME_REQUIRED':
-      return t('Type your name above to send a report.');
+      return t('Type your device’s name above to send a report.');
     case 'TOO_MANY_REPORTS':
       return t('That\'s a lot of reports for one hour. Try again later.');
     case 'PAYLOAD_TOO_LARGE':

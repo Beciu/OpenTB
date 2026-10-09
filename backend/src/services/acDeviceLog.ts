@@ -5,8 +5,8 @@
 //
 //   report_id,reported_at,vehicle,status,device
 //
-// `device` is the name the rider typed in the AC tab ("Beciu"), required
-// to report; the same name counts together. Reports from before this
+// `device` is the device's name typed in the AC tab ("Beciu's phone"),
+// required to report; the same name counts together. Reports from before this
 // existed are listed once as "before-device-tracking".
 // Writing here can fail (a read-only folder, say) without ever stopping a
 // report from counting: the counters then only cover what's in memory.
@@ -36,7 +36,7 @@ export function cleanDeviceName(raw: unknown): string {
   const name = typeof raw === 'string' ? raw.trim().replace(/\s+/g, ' ') : '';
   return NAME_RE.test(name) ? name : 'unnamed';
 }
-// Counted case-insensitively: "Beciu" and "BECIU" are one.
+// Counted case-insensitively: "Beciu's phone" and "beciu's PHONE" are one.
 const keyOf = (name: string) => name.toLowerCase();
 
 const line = (id: string, at: Date, vehicle: string, status: string, device: string) =>

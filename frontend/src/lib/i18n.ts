@@ -187,10 +187,10 @@ const RO: Record<string, string> = {
     'Pornește partajarea prin releuri Nostr publice: acest server publică un rezumat semnat al voturilor AC și le citește pe ale serverelor în care ai încredere (cheile lor se pun în NOSTR_TRUSTED_KEYS din .env). Se trimit doar numerele vehiculelor și totalurile voturilor, niciodată ceva despre cine a raportat.',
   'This server’s key:': 'Cheia acestui server:',
   'AC reports': 'Rapoarte AC',
-  'Your name': 'Numele tău',
-  'e.g. Beciu': 'ex. Beciu',
-  'Type your name above to send a report.': 'Scrie-ți numele mai sus ca să trimiți un raport.',
-  'Type your name to see your reports': 'Scrie-ți numele ca să-ți vezi rapoartele',
+  'Your device’s name': 'Numele dispozitivului tău',
+  'e.g. Beciu’s phone': 'ex. Telefonul lui Beciu',
+  'Type your device’s name above to send a report.': 'Scrie mai sus numele dispozitivului ca să trimiți un raport.',
+  'Type your device’s name to see its reports': 'Scrie numele dispozitivului ca să-i vezi rapoartele',
   'Reports from {name}': 'Rapoarte de pe {name}',
   'All reports on this server': 'Toate rapoartele de pe acest server',
   'on, reconnecting to the relays…': 'pornit, se reconectează la releuri…',
@@ -377,8 +377,8 @@ const RO: Record<string, string> = {
     'Raportează aerul condiționat',
   'Open the AC tab at the bottom.':
     'Deschide tabul AC din partea de jos.',
-  'Type your name: a report needs one. Only whoever runs the server sees it.':
-    'Scrie-ți numele: un raport are nevoie de el. Îl vede doar cine administrează serverul.',
+  'Type your device’s name: a report needs one. Only whoever runs the server sees it.':
+    'Scrie numele dispozitivului tău: un raport are nevoie de el. Îl vede doar cine administrează serverul.',
   'Type the vehicle’s number: it is on the vehicle, and on its card in the arrivals.':
     'Scrie numărul vehiculului: e pe vehicul și pe cardul lui din sosiri.',
   'Tap whether the AC works or is broken. Everyone sees it on that vehicle.':

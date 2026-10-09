@@ -60,8 +60,9 @@ type SettingsState = {
   // Lines followed with the bell on the Lines tab, oldest first, each
   // with the same choices as a favourite stop.
   notifyLines: Record<string, StopNotify>;
-  // The name the rider sends AC reports under ("Beciu"), typed in the AC
-  // tab and required to report; kept in the server's report log file.
+  // The name of the device AC reports are sent from ("Beciu's phone"),
+  // typed in the AC tab and required to report; kept in the server's
+  // report log file.
   deviceName: string;
   setDeviceName: (name: string) => void;
   setLineNotify: (routeId: string, n: Partial<StopNotify>) => void;

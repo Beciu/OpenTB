@@ -1099,8 +1099,8 @@ components:
       properties:
         device:
           type: string
-          description: The sender's name as typed in the AC tab (1–40 letters, digits, spaces or . _ ' -). Kept only in the server owner's local report log.
-          example: "Beciu"
+          description: The sending device's name as typed in the AC tab (1–40 letters, digits, spaces or . _ ' -). Kept only in the server owner's local report log.
+          example: "Beciu's phone"
         vehicleNumber:
           type: string
           description: Numeric fleet number, positive, up to 5 digits.
