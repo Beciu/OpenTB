@@ -359,6 +359,8 @@ const RO: Record<string, string> = {
     'Vehiculele care vin spre ea apar pe hartă, fiecare cu bucata de traseu pe care o mai are de parcurs.',
   'The map follows them as they come. Move it yourself and it stays where you put it.':
     'Harta le urmărește cât se apropie. Dacă o muți tu, rămâne unde ai lăsat-o.',
+  'Each vehicle, and its route, carries its line number; lines of one colour get different shades.':
+    'Fiecare vehicul și traseul lui poartă numărul liniei; liniile de aceeași culoare primesc nuanțe diferite.',
   'Tap a vehicle on the map to see its details.':
     'Atinge un vehicul pe hartă ca să-i vezi detaliile.',
   'Settings, Arrivals: turn this off, or pick how many vehicles per line to show.':
@@ -375,6 +377,8 @@ const RO: Record<string, string> = {
     'Raportează aerul condiționat',
   'Open the AC tab at the bottom.':
     'Deschide tabul AC din partea de jos.',
+  'Type your name: a report needs one. Only whoever runs the server sees it.':
+    'Scrie-ți numele: un raport are nevoie de el. Îl vede doar cine administrează serverul.',
   'Type the vehicle’s number: it is on the vehicle, and on its card in the arrivals.':
     'Scrie numărul vehiculului: e pe vehicul și pe cardul lui din sosiri.',
   'Tap whether the AC works or is broken. Everyone sees it on that vehicle.':

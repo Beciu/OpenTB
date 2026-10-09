@@ -8,7 +8,8 @@ import { useLang, useT, type Translate } from '../lib/i18n';
 // points and service alerts are InfoTB's already), told like the
 // on-board ticket guide: a screenshot, numbered steps, then dashed tips.
 // The screenshots are real ones, per language, in public/tour/<lang>/
-// (made with the session's headless-browser tooling, phone sized).
+// (made with the session's headless-browser tooling: a phone at 3x, the
+// full phone width, taken once each screen had finished loading).
 
 type Section = {
   id: string;
@@ -28,6 +29,7 @@ function sections(t: Translate): Section[] {
         t('Tap a stop on the map, or find it with the search.'),
         t('The vehicles on their way there show up on the map, each with the stretch of route it still has to drive.'),
         t('The map follows them as they come. Move it yourself and it stays where you put it.'),
+        t('Each vehicle, and its route, carries its line number; lines of one colour get different shades.'),
       ],
       tips: [
         { icon: 'info', text: t('Tap a vehicle on the map to see its details.') },
@@ -50,6 +52,7 @@ function sections(t: Translate): Section[] {
       shot: 'ac',
       steps: [
         t('Open the AC tab at the bottom.'),
+        t('Type your name: a report needs one. Only whoever runs the server sees it.'),
         t('Type the vehicle’s number: it is on the vehicle, and on its card in the arrivals.'),
         t('Tap whether the AC works or is broken. Everyone sees it on that vehicle.'),
       ],
@@ -151,7 +154,7 @@ function Shot({ name, alt }: { name: string; alt: string }) {
         src={`/tour/${lang}/${name}.webp`}
         alt={alt}
         loading="lazy"
-        className="w-full max-w-[320px] h-auto rounded-[var(--radius-lg)] border border-[color:var(--color-line)] shadow-[var(--shadow-pop)]"
+        className="block max-w-full max-h-[85vh] w-auto h-auto rounded-[var(--radius-lg)] border border-[color:var(--color-line)] shadow-[var(--shadow-pop)]"
       />
     </figure>
   );
@@ -176,7 +179,7 @@ export function GuidePage() {
           </Link>
         )}
       />
-      <div className="max-w-[560px] mx-auto px-4 pt-4 space-y-4">
+      <div className="max-w-[560px] desktop:max-w-[720px] mx-auto px-4 pt-4 space-y-4">
         <p className="text-[14px] text-[color:var(--color-text-2)] leading-relaxed">
           {t('InfoTB plans your trips and shows each line’s vehicles. OpenTB adds what follows. Tap one to go straight to it.')}
         </p>

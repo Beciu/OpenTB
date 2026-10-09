@@ -3,7 +3,7 @@
 A self-hostable, real-time public-transport companion for Bucharest. Browse
 trams, trolleybuses, buses and metro lines on a live map, see arrivals at any
 stop, follow a line as it traces itself across the city, and check service
-alerts — installable as a PWA, runnable in two `docker compose up` commands.
+alerts — installable as a PWA, deployed with the two commands below.
 
 OpenTB is an independent re-implementation inspired by **[NexTB][nextb]** by
 [rocristoi][rocristoi]. The original was a React Native / Expo mobile app
@@ -13,6 +13,19 @@ under a minute.
 
 [nextb]: https://github.com/rocristoi/NexTB
 [rocristoi]: https://github.com/rocristoi
+
+## Deploy
+
+On any machine with Docker (Linux, macOS, WSL or Git Bash):
+
+```bash
+git clone https://github.com/Beciu/OpenTB.git && cd OpenTB
+./setup.sh
+```
+
+`setup.sh` asks a few questions (port, info.stb credentials, AC sharing),
+then builds, starts and prints the address. More in
+[Quick start](#quick-start-one-command) and [Manual setup](#manual-setup).
 
 ---
 
@@ -56,6 +69,50 @@ under a minute.
 - **No tracking, no third-party CDNs** — everything ships from your own
   containers. The public API is open by default (no auth) for trivial
   self-hosting.
+
+### Vehicles coming to your stop
+
+<img src="frontend/public/tour/en/approach.webp" alt="Vehicles coming to your stop" width="480">
+
+### Know your vehicle before it arrives
+
+<img src="frontend/public/tour/en/vehicle.webp" alt="Know your vehicle before it arrives" width="480">
+
+### Report the AC
+
+<img src="frontend/public/tour/en/ac.webp" alt="Report the AC" width="480">
+
+### A time for every vehicle
+
+<img src="frontend/public/tour/en/times.webp" alt="A time for every vehicle" width="480">
+
+### One mode at a stop
+
+<img src="frontend/public/tour/en/badges.webp" alt="One mode at a stop" width="480">
+
+### The metro on the same map
+
+<img src="frontend/public/tour/en/metro.webp" alt="The metro on the same map" width="480">
+
+### Weather at a glance
+
+<img src="frontend/public/tour/en/weather.webp" alt="Weather at a glance" width="480">
+
+### Warnings that clear themselves
+
+<img src="frontend/public/tour/en/warnings.webp" alt="Warnings that clear themselves" width="480">
+
+### Paying on board, step by step
+
+<img src="frontend/public/tour/en/tickets.webp" alt="Paying on board, step by step" width="480">
+
+### Favourite stops
+
+<img src="frontend/public/tour/en/favourites.webp" alt="Favourite stops" width="480">
+
+### More map, less panel
+
+<img src="frontend/public/tour/en/room.webp" alt="More map, less panel" width="360">
 
 ## Architecture
 
