@@ -14,6 +14,9 @@
 #   --email ADDRESS       contact for push notifications (VAPID_SUBJECT)
 #   --behind-proxy        OpenTB sits behind another reverse proxy (nginx,
 #                         Caddy…): TRUSTED_PROXY_HOPS=2
+#   --auto-update         at every start-up, update OpenTB from the git remote
+#                         it was cloned from before starting it
+#                         (docker-compose.autoupdate.yml)
 #   --no-start            only write .env, don't start the containers
 #
 # What it does:
@@ -33,7 +36,7 @@ cd "$(dirname "$0")"
 
 YES=0; START=1
 PORT="${FRONTEND_PORT:-}"; STB_ID="${INFO_STB_APP_ID:-}"; STB_KEY="${INFO_STB_APP_KEY:-}"
-SYNC="${AC_SYNC:-}"; EMAIL="${VAPID_EMAIL:-}"; PROXY="${BEHIND_PROXY:-}"
+SYNC="${AC_SYNC:-}"; EMAIL="${VAPID_EMAIL:-}"; PROXY="${BEHIND_PROXY:-}"; AUTOUPDATE=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --yes|-y) YES=1 ;;
@@ -44,7 +47,8 @@ while [ $# -gt 0 ]; do
     --sync) SYNC="$2"; shift ;;
     --email) EMAIL="$2"; shift ;;
     --behind-proxy) PROXY=yes ;;
-    -h|--help) sed -n '2,30p' "$0"; exit 0 ;;
+    --auto-update) AUTOUPDATE=1 ;;
+    -h|--help) sed -n '2,33p' "$0"; exit 0 ;;
     *) echo "Unknown option: $1 (see ./setup.sh --help)"; exit 1 ;;
   esac
   shift
@@ -127,6 +131,21 @@ if [ -z "$PROXY" ]; then
 fi
 case "$PROXY" in yes|y|Y|YES) set_env TRUSTED_PROXY_HOPS 2 ;; *) set_env TRUSTED_PROXY_HOPS 1 ;; esac
 say "Settings written to .env (port $PORT, AC sharing $SYNC, proxy hops $(get_env TRUSTED_PROXY_HOPS))"
+
+# Optional: update from git at every start-up (docker-compose.autoupdate.yml).
+if [ "$AUTOUPDATE" = 1 ]; then
+  if [ ! -d .git ]; then warn "--auto-update needs a git clone of OpenTB (no .git folder here): skipped"
+  else
+    DGID="$(getent group docker 2>/dev/null | cut -d: -f3)"
+    [ -n "$DGID" ] || DGID="$(stat -c %g /var/run/docker.sock 2>/dev/null || true)"
+    if [ -z "$DGID" ]; then warn "Couldn't find the docker group: set DOCKER_GID in .env to turn auto-update on"
+    else
+      set_env COMPOSE_FILE docker-compose.yml:docker-compose.autoupdate.yml
+      set_env OPENTB_DIR "$(pwd)"; set_env OPENTB_UID "$(id -u)"; set_env DOCKER_GID "$DGID"
+      say "Auto-update on: OpenTB updates from $(git remote get-url origin 2>/dev/null) at every start-up"
+    fi
+  fi
+fi
 
 # Folder for the owner's files (AC reports by device). The backend runs as
 # an unprivileged user, so it must be able to write here.

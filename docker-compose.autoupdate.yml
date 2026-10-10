@@ -1,0 +1,37 @@
+# Optional: update OpenTB from its git remote at every start-up.
+#
+# Turn it on with `./setup.sh --auto-update`, or by hand in .env:
+#   COMPOSE_FILE=docker-compose.yml:docker-compose.autoupdate.yml
+#   OPENTB_DIR=/full/path/to/OpenTB      (this folder)
+#   OPENTB_UID=1000                      (id -u of the folder's owner)
+#   DOCKER_GID=999                       (getent group docker | cut -d: -f3)
+# then `docker compose up -d --build`.
+#
+# At boot Docker starts the database and the updater; the updater fetches
+# the remote, fast-forwards and rebuilds if there is something new, then
+# starts the backend and frontend (autoupdate/update.sh). Those two restart
+# by themselves only if they crash, so they wait for the updater at boot.
+# Update right now: `docker restart opentb-updater`; see what it did:
+# `docker logs opentb-updater` (times in UTC).
+
+services:
+  backend:
+    restart: on-failure
+  frontend:
+    restart: on-failure
+
+  updater:
+    build: ./autoupdate
+    image: opentb-updater:latest
+    container_name: opentb-updater
+    restart: unless-stopped
+    user: "${OPENTB_UID:-1000}:${DOCKER_GID:?set DOCKER_GID in .env (see docker-compose.autoupdate.yml)}"
+    working_dir: ${OPENTB_DIR:?set OPENTB_DIR in .env (see docker-compose.autoupdate.yml)}
+    environment:
+      OPENTB_DIR: ${OPENTB_DIR}
+      HOME: /tmp
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      # Same path inside as outside, so compose's ./local-data etc. resolve.
+      - ${OPENTB_DIR}:${OPENTB_DIR}
+    entrypoint: ["/bin/sh", "${OPENTB_DIR}/autoupdate/update.sh"]

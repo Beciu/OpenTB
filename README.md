@@ -33,6 +33,9 @@ then builds, starts and prints the address. More in
 
 - **Live map** — every stop on the Bucharest/Ilfov network, clustered for
   performance, dimmed OSM tiles for clarity.
+
+  <img src="docs/screenshots/live-map.webp" alt="Live map" width="100%">
+
 - **Stops coloured by what serves them** — tram red, trolleybus green, bus
   blue, regional bus purple (the line colours); a stop served by several has
   its outline split between them. Zoomed in, leave the map still for a
@@ -40,79 +43,64 @@ then builds, starts and prints the address. More in
   soon as you move; tap a badge to see only that mode at that stop. Metro
   stations show the Metrorex logo, ticket offices and machines a ticket
   (green office, red machine).
+
+  <img src="docs/screenshots/stop-colours.webp" alt="Stops coloured by what serves them" width="100%">
+
 - **Stop search** — find any stop by name from the map. Forgiving about
   diacritics, abbreviations (`Bd.`, `Sos.`, `Pta`, `C.F.R.`) and typos, with
   a "did you mean" suggestion; a station with several stops lists them by
   street so you can pick your direction. Recent picks are remembered on the
   device.
+
+  <img src="docs/screenshots/stop-search.webp" alt="Stop search" width="100%">
+
 - **Stop arrivals** — tap a stop, see what's coming and how far away each
   vehicle is, with AC status, passenger count and an inline vehicle
   pictogram. Polls every 10 s while a stop is selected.
+
+  <img src="docs/screenshots/arrivals.webp" alt="Stop arrivals" width="100%">
+
 - **Approaching-vehicle overlay** — when a stop is selected, live vehicles
   heading towards it are drawn on the map with their model photo and an
   orange polyline tracing back along each line. Configurable cap per
   line in Settings.
+
+  <img src="docs/screenshots/approach.webp" alt="Approaching-vehicle overlay" width="100%">
+
 - **Lines index** — every line, grouped by mode (metro / tram / trolleybus
   / bus), searchable by number, colour-coded with the actual STB palette.
+
+  <img src="docs/screenshots/lines.webp" alt="Lines index" width="100%">
+
 - **Line detail** — animated route polyline, live vehicle markers refreshed
   every 10 s, tour ⇄ retour toggle, all stops along the route, contextual
   alerts filtered to that line. Tour/retour selection is preserved in the
   URL for deep linking.
+
+  <img src="docs/screenshots/line-detail.webp" alt="Line detail" width="100%">
+
 - **Service alerts** — STB notifications with HTML rendering, line tags and
   timestamps, refreshed every 5 minutes.
+
+  <img src="docs/screenshots/alerts.webp" alt="Service alerts" width="100%">
+
 - **Faulty AC list** — community-curated, instance-local list of vehicles
   with broken air-conditioning. Reports surface as red "No AC" badges
   across the rest of the app.
+
+  <img src="docs/screenshots/ac.webp" alt="Faulty AC list" width="100%">
+
 - **PWA** — installable to a phone home-screen or a desktop dock. Service
   worker caches the app shell and OSM tiles; live API responses are never
   cached.
+
+  <img src="docs/screenshots/pwa.webp" alt="PWA" width="100%">
+
 - **No tracking, no third-party CDNs** — everything ships from your own
   containers. The public API is open by default (no auth) for trivial
   self-hosting.
 
-### Vehicles coming to your stop
-
-<img src="frontend/public/tour/en/approach.webp" alt="Vehicles coming to your stop" width="480">
-
-### Know your vehicle before it arrives
-
-<img src="frontend/public/tour/en/vehicle.webp" alt="Know your vehicle before it arrives" width="480">
-
-### Report the AC
-
-<img src="frontend/public/tour/en/ac.webp" alt="Report the AC" width="480">
-
-### A time for every vehicle
-
-<img src="frontend/public/tour/en/times.webp" alt="A time for every vehicle" width="480">
-
-### One mode at a stop
-
-<img src="frontend/public/tour/en/badges.webp" alt="One mode at a stop" width="480">
-
-### The metro on the same map
-
-<img src="frontend/public/tour/en/metro.webp" alt="The metro on the same map" width="480">
-
-### Weather at a glance
-
-<img src="frontend/public/tour/en/weather.webp" alt="Weather at a glance" width="480">
-
-### Warnings that clear themselves
-
-<img src="frontend/public/tour/en/warnings.webp" alt="Warnings that clear themselves" width="480">
-
-### Paying on board, step by step
-
-<img src="frontend/public/tour/en/tickets.webp" alt="Paying on board, step by step" width="480">
-
-### Favourite stops
-
-<img src="frontend/public/tour/en/favourites.webp" alt="Favourite stops" width="480">
-
-### More map, less panel
-
-<img src="frontend/public/tour/en/room.webp" alt="More map, less panel" width="360">
+  <img src="docs/screenshots/privacy.webp" alt="No tracking, no third-party CDNs" width="100%">
 
 ## Architecture
 
@@ -204,7 +192,7 @@ are never touched.
 ## Quick start (one command)
 
 ```bash
-git clone <this-repo> OpenTB && cd OpenTB && ./setup.sh
+git clone https://github.com/Beciu/OpenTB.git && cd OpenTB && ./setup.sh
 ```
 
 `setup.sh` checks Docker, creates `.env`, picks a random database password
@@ -214,6 +202,20 @@ OpenTB servers, then builds, starts and prints the address. Re-running it
 keeps what is already set. No questions: `./setup.sh --yes --port 1111
 --info-stb-id … --info-stb-key …` (`./setup.sh --help` lists the options).
 It needs Bash (Linux, macOS, WSL or Git Bash).
+
+### Updating
+
+By hand: `git pull && docker compose up -d --build` (the database, `.env` and
+`local-data` are kept).
+
+Or let OpenTB update itself at every start-up: `./setup.sh --auto-update`
+(or the four `.env` lines in `docker-compose.autoupdate.yml`). After that,
+each time the server boots, a small `opentb-updater` container checks the git
+remote this copy was cloned from, fast-forwards and rebuilds if there is
+something new, and only then starts OpenTB. If the remote can't be reached,
+or the copy has local edits, it starts the version already there; it never
+deletes anything. Update right away with `docker restart opentb-updater`;
+`docker logs opentb-updater` shows what it did.
 
 ## Manual setup
 
