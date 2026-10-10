@@ -1,18 +1,4 @@
-import {
-  pgEnum,
-  pgTable,
-  text,
-  integer,
-  smallint,
-  boolean,
-  doublePrecision,
-  bigint,
-  timestamp,
-  jsonb,
-  index,
-  primaryKey,
-  uuid,
-} from 'drizzle-orm/pg-core';
+import { pgEnum, pgTable, text, integer, smallint, boolean, doublePrecision, bigint, timestamp, jsonb, index, primaryKey, uuid, bigserial } from 'drizzle-orm/pg-core';
 
 // Tri-state classifier output: deviation `likely` / `unlikely` /
 // `unknown`. Promoted to a Postgres enum so the DB itself rejects
@@ -394,6 +380,15 @@ export const alerts = pgTable(
 // gave it, the keys to encrypt for it, and which stops it follows with
 // what (prefs, see services/pushNotify). Removed when the browser turns
 // notifications off or the push service reports it gone.
+// Notifications waiting for an Android app to collect them (its endpoint
+// is "opentb-app:<uuid>": it has no browser push service to deliver to).
+export const pushInbox = pgTable('push_inbox', {
+  id: bigserial('id', { mode: 'number' }).primaryKey(),
+  endpoint: text('endpoint').notNull(),
+  payload: jsonb('payload').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
 export const pushSubscriptions = pgTable('push_subscriptions', {
   endpoint: text('endpoint').primaryKey(),
   p256dh: text('p256dh').notNull(),

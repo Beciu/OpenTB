@@ -298,6 +298,26 @@ body,
   border-top-left-radius: 6px;
   padding: 2px 8px !important;
 }
+/* Phones: the credits (map, transit and weather sources) would wrap and
+ * hide behind the filter bar. Keep them on one line along the bottom edge,
+ * swipeable sideways when too long, and lift the filter bar and the round
+ * buttons above them (--attr-lift). */
+@media (max-width: 767px) {
+  :root { --attr-lift: 1.25rem; }
+  .leaflet-bottom.leaflet-right { left: 0; }
+  .leaflet-bottom.leaflet-right .leaflet-control-attribution {
+    float: none;
+    margin: 0 !important;
+    white-space: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    text-align: right;
+    border-top-left-radius: 0;
+    line-height: 1.25rem;
+    padding: 0 8px !important;
+  }
+  .leaflet-bottom.leaflet-right .leaflet-control-attribution::-webkit-scrollbar { display: none; }
+}
 .leaflet-control-attribution a {
   color: var(--color-primary) !important;
   text-decoration: none;

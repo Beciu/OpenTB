@@ -143,10 +143,9 @@ export function NotificationSettings({ Row, Toggle }: {
   }, [wantLines, lineNames.size]);
 
   const supported = pushSupported();
-  const unsupportedNote = isAndroidApp()
-    ? t('The Android app can’t show notifications yet. To get them, open OpenTB in Chrome or Firefox on this phone and turn them on there.')
-    : t('This browser cannot show notifications.');
-  const blocked = supported && Notification.permission === 'denied';
+  const unsupportedNote = t('This browser cannot show notifications.');
+  // The Android app asks Android itself; there is no browser permission.
+  const blocked = supported && !isAndroidApp() && Notification.permission === 'denied';
 
   // Turning anything on needs the browser's permission and a subscription.
   const turnOn = async (apply: () => void) => {

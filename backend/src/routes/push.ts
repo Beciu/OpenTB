@@ -3,13 +3,15 @@ import { eq, sql } from 'drizzle-orm';
 import { db } from '../db/client.js';
 import { pushSubscriptions } from '../db/schema.js';
 import { config } from '../config.js';
-import { cleanPrefs, pushEnabled, sendTest } from '../services/pushNotify.js';
+import { APP_ENDPOINT, cleanPrefs, pushEnabled, sendTest, takeInbox } from '../services/pushNotify.js';
 
 // Favourite-stop notifications (services/pushNotify).
 //   GET    /push/key           the server's public key, to subscribe with
 //   PUT    /push/subscription  save this browser's subscription + prefs
 //   DELETE /push/subscription  forget it
 //   POST   /push/test          send it one test notification
+//   GET    /push/inbox?endpoint=opentb-app:…   the Android app collects its
+//                                              waiting notifications
 export const pushRouter = new Hono();
 
 // The server posts to whatever address a subscription names, so only the
@@ -23,6 +25,8 @@ const PUSH_HOSTS = [
 ];
 function pushEndpoint(raw: unknown): string | null {
   if (typeof raw !== 'string' || raw.length > 1024) return null;
+  // The Android app: notifications wait for it in the inbox.
+  if (APP_ENDPOINT.test(raw)) return raw;
   try {
     const u = new URL(raw);
     return u.protocol === 'https:' && PUSH_HOSTS.some((h) => h.test(u.hostname)) ? u.toString() : null;
@@ -44,8 +48,10 @@ pushRouter.put('/push/subscription', async (c) => {
     lang?: unknown;
   } | null;
   const endpoint = pushEndpoint(body?.subscription?.endpoint);
-  const p256dh = body?.subscription?.keys?.p256dh;
-  const auth = body?.subscription?.keys?.auth;
+  // The app has no encryption keys: nothing is sent to it, it collects.
+  const isApp = !!endpoint && APP_ENDPOINT.test(endpoint);
+  const p256dh = isApp ? '-' : body?.subscription?.keys?.p256dh;
+  const auth = isApp ? '-' : body?.subscription?.keys?.auth;
   const prefs = cleanPrefs(body?.prefs);
   if (!endpoint || typeof p256dh !== 'string' || typeof auth !== 'string' || p256dh.length > 200 || auth.length > 100 || !prefs) {
     return c.json({ error: 'INVALID_SUBSCRIPTION' }, 400);
@@ -66,6 +72,13 @@ pushRouter.delete('/push/subscription', async (c) => {
   if (!endpoint) return c.json({ error: 'INVALID_SUBSCRIPTION' }, 400);
   await db.delete(pushSubscriptions).where(eq(pushSubscriptions.endpoint, endpoint));
   return c.json({ ok: true });
+});
+
+pushRouter.get('/push/inbox', async (c) => {
+  const endpoint = c.req.query('endpoint') ?? '';
+  if (!APP_ENDPOINT.test(endpoint)) return c.json({ error: 'INVALID_SUBSCRIPTION' }, 400);
+  const messages = await takeInbox(endpoint);
+  return messages ? c.json({ messages }) : c.json({ error: 'NOT_SUBSCRIBED' }, 404);
 });
 
 pushRouter.post('/push/test', async (c) => {

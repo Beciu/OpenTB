@@ -13,7 +13,14 @@ plugins {
 }
 
 val geckoviewVersion = "157.0.20261005135250"
-val shellVersion = "1.0.0"
+// Same version as the OpenTB web app and Docker images (frontend/package.json),
+// passed in by build.sh; the version code follows it (0.2.5 -> 2050 + ABI).
+val shellVersion = System.getenv("OPENTB_VERSION")
+    ?: Regex("\"version\"\\s*:\\s*\"([^\"]+)\"").find(rootProject.file("../frontend/package.json").takeIf { it.exists() }?.readText() ?: "")?.groupValues?.get(1)
+    ?: "0.0.0"
+val versionBase = shellVersion.split(".").map { it.toIntOrNull() ?: 0 }.let { v ->
+    v.getOrElse(0) { 0 } * 100000 + v.getOrElse(1) { 0 } * 1000 + v.getOrElse(2) { 0 } * 10
+}
 
 android {
     namespace = "ro.opentb.app"
@@ -26,25 +33,32 @@ android {
         minSdk = 26
         targetSdk = 36
         versionName = shellVersion
-        versionCode = 100
+        versionCode = versionBase
     }
+
+    // Each APK knows which processor type it is (BuildConfig.ABI), to fetch
+    // the matching file when it updates itself (Updater).
+    buildFeatures { buildConfig = true }
 
     flavorDimensions += "abi"
     productFlavors {
         create("armv7") {
             dimension = "abi"
-            versionCode = 101
+            versionCode = versionBase + 1
             ndk { abiFilters += "armeabi-v7a" }
+            buildConfigField("String", "ABI", "\"armeabi-v7a\"")
         }
         create("arm64") {
             dimension = "abi"
-            versionCode = 102
+            versionCode = versionBase + 2
             ndk { abiFilters += "arm64-v8a" }
+            buildConfigField("String", "ABI", "\"arm64-v8a\"")
         }
         create("x86_64") {
             dimension = "abi"
-            versionCode = 103
+            versionCode = versionBase + 3
             ndk { abiFilters += "x86_64" }
+            buildConfigField("String", "ABI", "\"x86_64\"")
         }
     }
 
@@ -79,6 +93,8 @@ android {
 }
 
 dependencies {
+    // Checks for notifications every 15 minutes, also after a reboot.
+    implementation("androidx.work:work-runtime:2.12.0")
     "armv7Implementation"("org.mozilla.geckoview:geckoview-armeabi-v7a:$geckoviewVersion")
     "arm64Implementation"("org.mozilla.geckoview:geckoview-arm64-v8a:$geckoviewVersion")
     "x86_64Implementation"("org.mozilla.geckoview:geckoview-x86_64:$geckoviewVersion")

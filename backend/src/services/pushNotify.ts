@@ -17,7 +17,7 @@
 import webpush from 'web-push';
 import { and, eq, inArray, isNull, lt, sql } from 'drizzle-orm';
 import { db } from '../db/client.js';
-import { alerts, pushSubscriptions, routeStops, routes } from '../db/schema.js';
+import { alerts, pushInbox, pushSubscriptions, routeStops, routes } from '../db/schema.js';
 import { config } from '../config.js';
 import { getChildPlatformStopIds, getStop } from './gtfs.js';
 import { alertAliasesByRouteId } from './routeOverrides.js';
@@ -184,6 +184,12 @@ export async function notifyNewAlerts(): Promise<void> {
   }
 }
 
+// The Android app (android/) has no browser push service: its endpoint is
+// "opentb-app:<uuid>" and its notifications wait in push_inbox until it
+// collects them (GET /push/inbox, every 15 minutes and when it opens).
+export const APP_ENDPOINT = /^opentb-app:[0-9a-f-]{36}$/;
+const INBOX_MAX_AGE_MS = 2 * 86_400_000;
+
 async function send(
   endpoint: string,
   p256dh: string,
@@ -191,6 +197,11 @@ async function send(
   payload: string,
   urgency: 'high' | 'normal' = 'normal',
 ): Promise<void> {
+  if (APP_ENDPOINT.test(endpoint)) {
+    await db.insert(pushInbox).values({ endpoint, payload: { ...JSON.parse(payload), urgency } });
+    log.info('push queued for the app', { urgency });
+    return;
+  }
   try {
     const res = await webpush.sendNotification({ endpoint, keys: { p256dh, auth } }, payload, { TTL: 3600, urgency });
     log.info('push sent', { service: new URL(endpoint).hostname, status: res.statusCode, urgency });
@@ -210,6 +221,21 @@ async function send(
 // every visit to Settings or change of favourites) are dropped.
 export async function pruneStaleSubscriptions(maxAgeDays = 180): Promise<void> {
   await db.delete(pushSubscriptions).where(lt(pushSubscriptions.updatedAt, new Date(Date.now() - maxAgeDays * 86_400_000)));
+  // App notifications nobody collected in two days are stale news.
+  await db.delete(pushInbox).where(lt(pushInbox.createdAt, new Date(Date.now() - INBOX_MAX_AGE_MS)));
+}
+
+// The app collects its waiting notifications (oldest first); they are
+// removed as they are handed over. null when the app isn't subscribed (it
+// then stops asking). Collecting also counts as the app being in use.
+export async function takeInbox(endpoint: string): Promise<Array<Record<string, unknown>> | null> {
+  const [sub] = await db.select({ endpoint: pushSubscriptions.endpoint }).from(pushSubscriptions)
+    .where(eq(pushSubscriptions.endpoint, endpoint));
+  if (!sub) return null;
+  await db.update(pushSubscriptions).set({ updatedAt: new Date() }).where(eq(pushSubscriptions.endpoint, endpoint));
+  const rows = await db.delete(pushInbox).where(eq(pushInbox.endpoint, endpoint))
+    .returning({ id: pushInbox.id, payload: pushInbox.payload });
+  return rows.sort((a, b) => a.id - b.id).map((r) => r.payload as Record<string, unknown>);
 }
 
 // For tests and the API: announce one test notification to a browser.

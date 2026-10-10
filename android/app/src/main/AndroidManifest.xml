@@ -6,6 +6,10 @@
     <!-- "Find my location" and the AC tab's vehicle guess. -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <!-- Disruption notifications (collected from the server, see PushCheck). -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Updates itself from GitHub releases (Settings > App updates). -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <!-- Open SMS ticket links, the weather app and other links outside. -->
     <queries>
@@ -33,12 +37,66 @@
             android:exported="true"
             android:launchMode="singleTask"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode|density"
-            android:windowSoftInputMode="adjustResize">
+            android:windowSoftInputMode="adjustResize" />
+
+        <!-- One home-screen entry per logo (Settings > App logo); only the
+             chosen one is enabled (AppIcon). B is the default. -->
+        <activity-alias
+            android:name=".IconA"
+            android:targetActivity=".MainActivity"
+            android:exported="true"
+            android:enabled="false"
+            android:icon="@mipmap/ic_launcher_a"
+            android:roundIcon="@mipmap/ic_launcher_a">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-        </activity>
+        </activity-alias>
+        <activity-alias
+            android:name=".IconB"
+            android:targetActivity=".MainActivity"
+            android:exported="true"
+            android:enabled="true"
+            android:icon="@mipmap/ic_launcher_b"
+            android:roundIcon="@mipmap/ic_launcher_b">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".IconC"
+            android:targetActivity=".MainActivity"
+            android:exported="true"
+            android:enabled="false"
+            android:icon="@mipmap/ic_launcher_c"
+            android:roundIcon="@mipmap/ic_launcher_c">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".IconD"
+            android:targetActivity=".MainActivity"
+            android:exported="true"
+            android:enabled="false"
+            android:icon="@mipmap/ic_launcher_d"
+            android:roundIcon="@mipmap/ic_launcher_d">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <!-- The installer's answers while updating, and the reopen after it (Updater). -->
+        <receiver android:name=".Updater$InstallResult" android:exported="false" />
+        <receiver android:name=".Updater$Updated" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
 
         <!-- Restarts the app after a new home address (see RestartActivity). -->
         <activity

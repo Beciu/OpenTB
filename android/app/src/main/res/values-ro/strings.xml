@@ -27,5 +27,16 @@
 
     <string name="prompt_ok">OK</string>
     <string name="prompt_cancel">Anulează</string>
+    <string name="channel_problems">Perturbări</string>
+    <string name="channel_other">Revenire la normal și schimbări de traseu</string>
+    <string name="channel_updates">Actualizări</string>
+    <string name="update_title">Actualizează OpenTB</string>
+    <string name="update_allow">Ca să se actualizeze singură, OpenTB are nevoie de permisiunea Android de a instala aplicații. Activează „Permite din această sursă” pentru OpenTB, apoi apasă din nou Actualizează.</string>
+    <string name="update_allow_open">Deschide setările</string>
+    <string name="update_downloading">Se descarcă OpenTB %1$s…</string>
+    <string name="update_corrupt">descărcarea e deteriorată, încearcă din nou</string>
+    <string name="update_failed">Actualizarea a eșuat: %1$s</string>
+    <string name="update_done">OpenTB a fost actualizată la %1$s</string>
+    <string name="update_done_open">Atinge ca s-o deschizi.</string>
     <string name="no_app">Nicio aplicație de pe telefon nu poate deschide acest link.</string>
 </resources>

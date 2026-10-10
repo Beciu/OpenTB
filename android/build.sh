@@ -13,12 +13,13 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 KEYS="${1:-}"
-VERSION="$(sed -n 's/^val shellVersion = "\(.*\)"/\1/p' app/build.gradle.kts)"
+# The same version as the web app and the Docker images.
+VERSION="$(sed -n 's/^ *"version": *"\([^"]*\)".*/\1/p' ../frontend/package.json | head -n1)"
 
 docker build -q -f Dockerfile.build -t opentb-android-build . >/dev/null
 
 here="$(pwd)"; command -v cygpath >/dev/null && here="$(cygpath -w "$here")"
-args=(--rm -v "$here:/src" -v opentb-gradle-cache:/root/.gradle)
+args=(--rm -v "$here:/src" -v opentb-gradle-cache:/root/.gradle -e OPENTB_VERSION="$VERSION")
 if [ -n "$KEYS" ]; then
   k="$(cd "$KEYS" && pwd)"; command -v cygpath >/dev/null && k="$(cygpath -w "$k")"
   args+=(-v "$k:/keys:ro" -e OPENTB_KEYSTORE=/keys/opentb-release.jks

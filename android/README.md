@@ -15,7 +15,18 @@ shell changes (name, icon, permissions, engine version).
   when the network changes.
 - **Links** to other sites, SMS tickets and the weather open in the phone's
   own apps. Location works (Android permission asked on first use).
-- **Not yet:** notifications (GeckoView needs its own push service).
+- **Notifications** without Google services: the web app subscribes with an
+  "opentb-app:<uuid>" endpoint; the server keeps matching notifications in
+  `push_inbox`, which `PushCheck` collects every 15 minutes (WorkManager)
+  and when the app opens, and shows as Android notifications.
+- **Updates** (*Settings → App updates*): the web app finds a newer GitHub
+  release (tag `v<version>`); `Updater` downloads the APK for this
+  processor type, checks its SHA-256 and hands it to Android's installer.
+- **Home-screen icon** follows *Settings → App logo* (activity-alias
+  IconA…IconD, switched by `AppIcon` when the user leaves the app).
+- **Device name** for AC reports: the phone's own name, passed to the page
+  in the URL #fragment (never sent to the server).
+- **Version:** the same as the web app (`frontend/package.json`).
 - Android 8.0 (API 26) or newer.
 
 ## APKs

@@ -57,8 +57,10 @@ How to check your phone:
 To install an APK, open the downloaded file on the phone and allow
 "Install unknown apps" for your browser or file manager when asked. The app
 runs on Mozilla's browser engine (GeckoView 157) built into it, so it looks
-the same on every phone. Notifications aren't available in the app yet: use
-OpenTB in Chrome or Firefox on the phone for those. Building it yourself:
+the same on every phone. Notifications work without Google services: the
+app collects them from your server every 15 minutes and whenever it opens.
+It updates itself from *Settings → App updates*, and its home-screen icon
+follows *Settings → App logo*. Building it yourself:
 [`android/README.md`](android/README.md).
 
 ---

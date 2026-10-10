@@ -43,12 +43,15 @@ import java.util.concurrent.Executors;
 public class MainActivity extends Activity {
     private static final int REQ_SETUP = 1;
     private static final int REQ_PERMS = 2;
+    private static final int REQ_NOTIFY = 3;
     static final String APP_SCHEME = "opentb-app:";
 
     private GeckoSession session;
     private View offline;
     private String base;          // the server address in use
     private String currentUrl;    // the page showing now
+    private String openPath;      // a page to open next (from a notification)
+    private boolean sentName;     // the phone's name went to the page
     private boolean canGoBack;
     private GeckoSession.PermissionDelegate.Callback pendingPerms;
     private ConnectivityManager.NetworkCallback netCallback;
@@ -79,8 +82,71 @@ public class MainActivity extends Activity {
         ConnectivityManager cm = getSystemService(ConnectivityManager.class);
         if (cm != null) cm.registerDefaultNetworkCallback(netCallback);
 
+        openPath = getIntent().getStringExtra(PushCheck.EXTRA_PATH);
         if (ServerPrefs.configured(this)) { startBrowser(); connect(true); }
         else openSetup();
+    }
+
+    /**
+     * The phone's own name, as set in Android's settings ("Beciu's phone"),
+     * or its model when none is set; the web app fills the AC tab's device
+     * name with it when that is empty.
+     */
+    private String deviceName() {
+        String n = null;
+        try { n = android.provider.Settings.Global.getString(getContentResolver(), android.provider.Settings.Global.DEVICE_NAME); }
+        catch (Exception ignored) { }
+        if (n == null || n.trim().isEmpty()) {
+            String maker = Build.MANUFACTURER == null ? "" : Build.MANUFACTURER;
+            String model = Build.MODEL == null ? "" : Build.MODEL;
+            n = model.toLowerCase().startsWith(maker.toLowerCase()) ? model : maker + " " + model;
+        }
+        return n.trim();
+    }
+
+    /** A notification tapped while the app is open. */
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        String path = intent.getStringExtra(PushCheck.EXTRA_PATH);
+        if (path != null && path.startsWith("/") && session != null && base != null) session.loadUri(base + path);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        // Notifications waiting on the server show as soon as the app opens.
+        if (PushCheck.on(this)) {
+            PushCheck.schedule(this);
+            io.execute(() -> PushCheck.run(this));
+        }
+    }
+
+    @Override
+    protected void onStop() {
+        super.onStop();
+        AppIcon.apply(this);   // the logo picked in Settings, once the user has left
+    }
+
+    /** opentb-app://… from the web app (lib/androidApp.ts). */
+    private void handleAppMessage(String uri) {
+        Uri u = Uri.parse(uri);
+        String what = (u.getHost() == null ? "" : u.getHost()) + (u.getPath() == null ? "" : u.getPath());
+        switch (what) {
+            case "settings": openSetup(); break;
+            case "notify/on":
+                PushCheck.enable(this, u.getQueryParameter("id"));
+                if (Build.VERSION.SDK_INT >= 33
+                        && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                    requestPermissions(new String[] { android.Manifest.permission.POST_NOTIFICATIONS }, REQ_NOTIFY);
+                }
+                break;
+            case "notify/off": PushCheck.disable(this); break;
+            case "update/install": Updater.install(this, u.getQueryParameter("tag")); break;
+            case "notify/check": main.postDelayed(() -> io.execute(() -> PushCheck.run(this)), 800); break;
+            default:
+                if (what.startsWith("icon/")) AppIcon.want(this, what.substring(5));
+        }
     }
 
     /** Starts the engine; only once an address exists (see OpenTBApp). */
@@ -132,10 +198,15 @@ public class MainActivity extends Activity {
             main.post(() -> {
                 boolean changed = !picked.equals(base);
                 if (!force && !changed && offline.getVisibility() != View.VISIBLE) return;
-                String path = pathOf(currentUrl, base);
+                String path = openPath != null && openPath.startsWith("/") ? openPath : pathOf(currentUrl, base);
+                openPath = null;
                 base = picked;
                 offline.setVisibility(View.GONE);
-                session.loadUri(base + path);
+                // The first page of this run carries the phone's name (see
+                // deviceName); the #fragment never reaches the server.
+                String hash = sentName ? "" : "#opentb-device=" + Uri.encode(deviceName());
+                sentName = true;
+                session.loadUri(base + path + (path.contains("#") ? "" : hash));
             });
         });
     }
@@ -217,7 +288,7 @@ public class MainActivity extends Activity {
         public GeckoResult<AllowOrDeny> onLoadRequest(GeckoSession s, LoadRequest req) {
             String uri = req.uri;
             if (uri.startsWith(APP_SCHEME)) {
-                main.post(MainActivity.this::openSetup);
+                main.post(() -> handleAppMessage(uri));
                 return GeckoResult.deny();
             }
             if (uri.startsWith("about:") || uri.startsWith("data:") || uri.startsWith("blob:")

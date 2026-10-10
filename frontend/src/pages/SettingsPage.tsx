@@ -1,4 +1,5 @@
-import { ANDROID_SERVER_SETTINGS, isAndroidApp } from '../lib/androidApp';
+import { useState } from 'react';
+import { ANDROID_SERVER_SETTINGS, appVersion, checkAppUpdate, installAppUpdate, isAndroidApp, type AppUpdate } from '../lib/androidApp';
 import { MAX_ALERT_HOURS, MAX_WEATHER_HOURS, useSettings, type Language, type Theme } from '../store';
 import { useWeatherFit } from '../lib/weatherFit';
 import type { StopArrivalsSource } from '../types';
@@ -145,7 +146,9 @@ export function SettingsPage() {
           </Row>
           <Row
             title={t('App logo')}
-            description={t('Changes the logo in the app and the browser tab right away. The home-screen icon uses the logo chosen when you install the app; reinstall to change it.')}
+            description={isAndroidApp()
+              ? t('Changes the logo in the app and on your home screen. The home-screen icon changes when you leave the app.')
+              : t('Changes the logo in the app and the browser tab right away. The home-screen icon uses the logo chosen when you install the app; reinstall to change it.')}
           >
             <select
               value={logoStyle}
@@ -216,6 +219,12 @@ export function SettingsPage() {
             <Toggle value={debugMode} onChange={setDebugMode} />
           </Row>
         </Group>
+
+        {isAndroidApp() && (
+          <Group label={t('App updates')}>
+            <AppUpdates />
+          </Group>
+        )}
 
         <Group label={t('About')}>
           {/* The tour of what OpenTB adds (GuidePage), first in About. */}
@@ -296,6 +305,51 @@ export function SettingsPage() {
 
       </div>
     </div>
+  );
+}
+
+// Settings > App updates, only in the Android app: a manual check against
+// the GitHub releases, then an Update button that has the app download
+// and install the new version (android/ Updater) without leaving it.
+function AppUpdates() {
+  const t = useT();
+  const [state, setState] = useState<{ kind: 'idle' | 'checking' | 'error' | 'installing' } | { kind: 'done'; info: AppUpdate }>({ kind: 'idle' });
+  const check = async () => {
+    setState({ kind: 'checking' });
+    try { setState({ kind: 'done', info: await checkAppUpdate() }); } catch { setState({ kind: 'error' }); }
+  };
+  const info = state.kind === 'done' ? state.info : null;
+  const note = state.kind === 'checking' ? t('Checking…')
+    : state.kind === 'error' ? t('Couldn’t reach GitHub. Check your connection and try again.')
+    : state.kind === 'installing' ? t('Downloading the update. Android will ask you to confirm it.')
+    : info ? (info.newer ? t('Version {v} is available.', { v: info.latest }) : t('You have the latest version.'))
+    : undefined;
+  return (
+    <Row
+      title={t('App version {v}', { v: appVersion() ?? '?' })}
+      description={t('Updates download and install inside the app.')}
+      note={note}
+    >
+      <div className="flex flex-col items-end gap-2">
+        {info?.newer && (
+          <button
+            type="button"
+            onClick={() => { installAppUpdate(info.tag); setState({ kind: 'installing' }); }}
+            className="btn-primary px-3 py-1.5 text-[13px] whitespace-nowrap"
+          >
+            {t('Update to {v}', { v: info.latest })}
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={check}
+          disabled={state.kind === 'checking'}
+          className="btn-secondary px-3 py-1.5 text-[13px] whitespace-nowrap"
+        >
+          {t('Check for updates')}
+        </button>
+      </div>
+    </Row>
   );
 }
 

@@ -8,6 +8,7 @@ import { applyBrand } from './lib/brand';
 import { resolveLang } from './lib/i18n';
 import { useSettings } from './store';
 import { startPushSync } from './lib/push';
+import { syncAppIcon, takeDeviceNameFromApp } from './lib/androidApp';
 import './styles.css';
 
 // Pull /image-scaling.json before mounting React so the first render
@@ -24,12 +25,15 @@ await loadImageScaling();
 const THEME_COLOR: Record<string, string> = { dark: '#1c2027', light: '#F4F6F9', amoled: '#000000' };
 const applySettings = (s: ReturnType<typeof useSettings.getState>) => {
   applyBrand(s.logoStyle);
+  // In the Android app, the home-screen icon follows the logo too.
+  syncAppIcon(s.logoStyle);
   document.documentElement.lang = resolveLang(s.language);
   document.documentElement.dataset.theme = s.theme;
   document.querySelector('meta[name="theme-color"]')
     ?.setAttribute('content', THEME_COLOR[s.theme] ?? THEME_COLOR.dark);
 };
 applySettings(useSettings.getState());
+takeDeviceNameFromApp(useSettings.getState().deviceName, (n) => useSettings.getState().setDeviceName(n));
 useSettings.subscribe(applySettings);
 window.addEventListener('languagechange', () => applySettings(useSettings.getState()));
 startPushSync();

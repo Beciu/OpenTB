@@ -739,8 +739,8 @@ export function MapPage() {
             flex items-center justify-center
             transition-colors
             ${raiseButtons
-              ? 'bottom-[calc(60dvh+0.75rem)] md:bottom-[calc(max(env(safe-area-inset-bottom),1rem)+3.25rem)]'
-              : 'bottom-[calc(max(env(safe-area-inset-bottom),1rem)+3.25rem)]'}
+              ? 'bottom-[calc(60dvh+0.75rem)] md:bottom-[calc(max(env(safe-area-inset-bottom),1rem)+3.25rem+var(--attr-lift,0px))]'
+              : 'bottom-[calc(max(env(safe-area-inset-bottom),1rem)+3.25rem+var(--attr-lift,0px))]'}
           `}
         >
           <TicketIcon size={22} color={PLACE_COLOR.ticket} />
@@ -772,8 +772,8 @@ export function MapPage() {
               flex items-center justify-center
               transition-colors
               ${raiseButtons
-                ? 'bottom-[calc(60dvh+0.75rem)] md:bottom-[calc(max(env(safe-area-inset-bottom),1rem)+3.25rem)]'
-                : 'bottom-[calc(max(env(safe-area-inset-bottom),1rem)+3.25rem)]'}
+                ? 'bottom-[calc(60dvh+0.75rem)] md:bottom-[calc(max(env(safe-area-inset-bottom),1rem)+3.25rem+var(--attr-lift,0px))]'
+                : 'bottom-[calc(max(env(safe-area-inset-bottom),1rem)+3.25rem+var(--attr-lift,0px))]'}
             `}
           >
             <CrosshairIcon spinning={locating} />
@@ -853,7 +853,8 @@ function VehicleFilterBar({
     <div
       className={`absolute z-10 pointer-events-none ${hideOnMobile ? 'hidden md:block' : ''}`}
       style={{
-        bottom: 'max(env(safe-area-inset-bottom), 1rem)',
+        // Lifted above the map credits on phones (--attr-lift, styles.css).
+        bottom: 'calc(max(env(safe-area-inset-bottom), 1rem) + var(--attr-lift, 0px))',
         left: '1rem',
       }}
     >

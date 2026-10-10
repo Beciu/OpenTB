@@ -9,13 +9,14 @@
 import { STOP_NOTIFY_DEFAULT, useSettings } from '../store';
 import { useFavourites } from './favourites';
 import { resolveLang } from './i18n';
-import { isAndroidApp } from './androidApp';
+import { isAndroidApp, tellApp } from './androidApp';
 
 export type PushState = 'unsupported' | 'denied' | 'ok' | 'failed';
 
 export function pushSupported(): boolean {
-  // The Android app's engine (GeckoView) has no push service of its own.
-  if (isAndroidApp()) return false;
+  // The Android app's engine has no push service: it collects its
+  // notifications from the server instead (see "Android app" below).
+  if (isAndroidApp()) return true;
   return 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
 }
 
@@ -70,9 +71,32 @@ async function freshWorker(reg: ServiceWorkerRegistration): Promise<void> {
   ]);
 }
 
+// ---- Android app -------------------------------------------------------
+// Its engine (GeckoView) can't receive browser pushes. It subscribes with
+// an endpoint of its own, "opentb-app:<uuid>"; the server keeps matching
+// notifications in an inbox the app checks every 15 minutes and whenever
+// it opens (android/ PushCheck), and shows them as phone notifications.
+const APP_ID = 'opentb-app-push-id';
+const APP_ON = 'opentb-app-push-on';
+function appEndpoint(): string {
+  let id = localStorage.getItem(APP_ID);
+  if (!id) { id = crypto.randomUUID(); localStorage.setItem(APP_ID, id); }
+  return `opentb-app:${id}`;
+}
+async function enableAppPush(): Promise<PushState> {
+  const endpoint = appEndpoint();
+  const ok = await saveJSON({ endpoint, keys: {} }).catch(() => false);
+  if (!ok) return 'failed';
+  localStorage.setItem(APP_ON, '1');
+  // The app asks Android for permission to notify and starts checking.
+  tellApp(`notify/on?id=${encodeURIComponent(endpoint.slice('opentb-app:'.length))}`);
+  return 'ok';
+}
+
 // Asks for permission (from a tap), subscribes and saves the preferences.
 export async function enablePush(): Promise<PushState> {
   if (!pushSupported()) return 'unsupported';
+  if (isAndroidApp()) return enableAppPush();
   const perm = await Notification.requestPermission();
   if (perm !== 'granted') return 'denied';
   try {
@@ -93,10 +117,14 @@ export async function enablePush(): Promise<PushState> {
 }
 
 async function save(sub: PushSubscription): Promise<boolean> {
+  return saveJSON(sub.toJSON());
+}
+
+async function saveJSON(subscription: unknown): Promise<boolean> {
   const res = await fetch('/api/v1/push/subscription', {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ subscription: sub.toJSON(), prefs: prefsPayload(), lang: resolveLang(useSettings.getState().language) }),
+    body: JSON.stringify({ subscription, prefs: prefsPayload(), lang: resolveLang(useSettings.getState().language) }),
   });
   return res.ok;
 }
@@ -117,6 +145,22 @@ export function syncPush(): Promise<void> {
 }
 
 async function syncOnce(): Promise<void> {
+  if (isAndroidApp()) {
+    if (!localStorage.getItem(APP_ON)) return;
+    const endpoint = appEndpoint();
+    if (offEverywhere()) {
+      await fetch('/api/v1/push/subscription', {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ endpoint }),
+      }).catch(() => undefined);
+      localStorage.removeItem(APP_ON);
+      tellApp('notify/off');
+      return;
+    }
+    await saveJSON({ endpoint, keys: {} }).catch(() => undefined);
+    return;
+  }
   if (!pushSupported() || Notification.permission !== 'granted') return;
   const reg = await registration();
   const sub = await reg?.pushManager.getSubscription();
@@ -154,6 +198,7 @@ export type TestResult =
 // stale address, or a browser stuck on an old worker that has no push
 // handler (seen in Firefox, which kept a broken worker through updates).
 export async function resetAndTestPush(): Promise<TestResult> {
+  if (isAndroidApp()) return sendTestPush();
   try {
     const regs = await navigator.serviceWorker.getRegistrations();
     for (const reg of regs) {
@@ -188,6 +233,17 @@ function activated(reg: ServiceWorkerRegistration): Promise<void> {
 export async function sendTestPush(): Promise<TestResult> {
   const ready = await enablePush();
   if (ready !== 'ok') return { kind: ready };
+  if (isAndroidApp()) {
+    // The server puts the test in the app's inbox; the app collects it now.
+    const res = await fetch('/api/v1/push/test', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ endpoint: appEndpoint() }),
+    }).catch(() => null);
+    if (!res?.ok) return { kind: 'failed' };
+    tellApp('notify/check');
+    return { kind: 'shown' };
+  }
   try {
     const reg = await registration();
     const sub = await reg?.pushManager.getSubscription();
@@ -225,7 +281,7 @@ export async function sendTestPush(): Promise<TestResult> {
 // the notification settings, the language or the favourites.
 export function startPushSync(): void {
   if (!pushSupported()) return;
-  registration().then((reg) => reg && freshWorker(reg)).catch(() => undefined);
+  if (!isAndroidApp()) registration().then((reg) => reg && freshWorker(reg)).catch(() => undefined);
   let timer: ReturnType<typeof setTimeout> | null = null;
   const later = () => {
     if (timer) clearTimeout(timer);
