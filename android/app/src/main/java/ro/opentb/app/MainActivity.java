@@ -15,6 +15,7 @@ import android.os.Looper;
 import android.text.InputType;
 import android.view.View;
 import android.widget.EditText;
+import android.widget.TextView;
 import android.widget.Toast;
 import android.window.OnBackInvokedCallback;
 import android.window.OnBackInvokedDispatcher;
@@ -54,8 +55,7 @@ public class MainActivity extends Activity {
     private final Runnable loadTimeout = () -> {
         if (loading.getVisibility() != View.VISIBLE) return;
         if (session != null) session.stop();
-        loading.setVisibility(View.GONE);
-        offline.setVisibility(View.VISIBLE);
+        showOffline();
     };
     private String base;          // the server address in use
     private String currentUrl;    // the page showing now
@@ -229,6 +229,39 @@ public class MainActivity extends Activity {
         main.postDelayed(loadTimeout, LOAD_TIMEOUT_MS);
     }
 
+    /**
+     * The "can't reach the server" screen, saying why and what to do: no
+     * connection at all, not on the home Wi-Fi (and no internet address, or
+     * one that doesn't answer: the server isn't open to the internet yet),
+     * or a page that failed although the server answers.
+     */
+    private void showOffline() {
+        hideLoading();
+        TextView text = findViewById(R.id.offline_text);
+        text.setText(R.string.offline_checking);
+        offline.setVisibility(View.VISIBLE);
+        String home = ServerPrefs.home(this), net = ServerPrefs.net(this);
+        io.execute(() -> {
+            boolean online = hasConnection();
+            boolean homeOk = online && ServerPrefs.reachable(home, 2000);
+            boolean netOk = online && !homeOk && ServerPrefs.reachable(net, 5000);
+            String msg;
+            if (!online) msg = getString(R.string.offline_no_network);
+            else if (homeOk || netOk) msg = getString(R.string.offline_page);
+            else if (!home.isEmpty() && net.isEmpty()) msg = getString(R.string.offline_home_only, home);
+            else if (!home.isEmpty()) msg = getString(R.string.offline_both, net);
+            else msg = getString(R.string.offline_net_only, net);
+            main.post(() -> text.setText(msg));
+        });
+    }
+
+    private boolean hasConnection() {
+        ConnectivityManager cm = getSystemService(ConnectivityManager.class);
+        if (cm == null) return true;
+        android.net.NetworkCapabilities caps = cm.getNetworkCapabilities(cm.getActiveNetwork());
+        return caps != null && caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET);
+    }
+
     private void hideLoading() {
         main.removeCallbacks(loadTimeout);
         loading.setVisibility(View.GONE);
@@ -352,7 +385,7 @@ public class MainActivity extends Activity {
         @Override
         public GeckoResult<String> onLoadError(GeckoSession s, String uri, WebRequestError error) {
             if (uri == null || ServerPrefs.isServer(MainActivity.this, uri)) {
-                main.post(() -> { hideLoading(); offline.setVisibility(View.VISIBLE); });
+                main.post(MainActivity.this::showOffline);
             }
             return null;
         }
