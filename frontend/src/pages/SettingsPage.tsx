@@ -1,9 +1,10 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { fetchServerVersion } from '../api';
 import { ANDROID_SERVER_SETTINGS, appVersion, checkAppUpdate, installAppUpdate, isAndroidApp, type AppUpdate } from '../lib/androidApp';
 import { MAX_ALERT_HOURS, MAX_WEATHER_HOURS, useSettings, type Language, type Theme } from '../store';
 import { useWeatherFit } from '../lib/weatherFit';
 import type { StopArrivalsSource } from '../types';
-import { Link } from 'react-router-dom';
+import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { PageHeader } from '../components/PageHeader';
 import { NotificationSettings } from '../components/NotificationSettings';
 import { LOGO_STYLES, homeIconUrl, logoUrl, type LogoStyle } from '../lib/brand';
@@ -11,7 +12,263 @@ import { LANGUAGE_OPTIONS, useLang, useT } from '../lib/i18n';
 
 type HorizonOpt = '1800' | '3600' | '7200' | '14400' | '28800';
 
+// Settings, laid out like OpenGym's: one screen with a search at the top
+// and a row per category; each category opens its own page
+// (/settings/<page>, SettingsSection). A search hit opens the page and
+// flashes the row it found.
+const PAGES = {
+  arrivals: { title: 'Arrivals', icon: 'clock', tint: 'var(--color-primary)' },
+  notifications: { title: 'Notifications', icon: 'bell', tint: 'var(--color-danger)' },
+  map: { title: 'Map', icon: 'map', tint: 'var(--color-info)' },
+  appearance: { title: 'Appearance', icon: 'palette', tint: 'var(--color-gold)' },
+  about: { title: 'About', icon: 'info', tint: 'var(--color-text-3)' },
+  debug: { title: 'Debug', icon: 'wrench', tint: 'var(--color-text-3)' },
+} as const;
+type PageId = keyof typeof PAGES;
+const isPage = (p: string | undefined): p is PageId => !!p && p in PAGES;
+
+// The root, top to bottom, in groups.
+const ROOT_GROUPS: PageId[][] = [['arrivals', 'notifications', 'map'], ['appearance'], ['about', 'debug']];
+
+// What the search finds: each row's title (as the page shows it, through
+// t()) and extra words people may type, in both languages.
+const SEARCH: Array<{ page: PageId; title: string; kw?: string }> = [
+  { page: 'arrivals', title: 'Data source', kw: 'live schedule both gps timetable sursa date program' },
+  { page: 'arrivals', title: 'Vehicles per line', kw: 'how many upcoming count cate vehicule' },
+  { page: 'arrivals', title: 'Vehicles and routes on the map', kw: 'approach follow trasee harta' },
+  { page: 'arrivals', title: 'Map vehicles per line', kw: 'overlay harta' },
+  { page: 'arrivals', title: 'Look-ahead window', kw: 'horizon hours future night ore noapte' },
+  { page: 'arrivals', title: 'Every vehicle detail', kw: 'card unknown ac plate detalii' },
+  { page: 'arrivals', title: 'Line warnings', kw: 'alerts stb problems avertizari' },
+  { page: 'notifications', title: 'Stops and lines', kw: 'push notify alert notificari' },
+  { page: 'notifications', title: 'Route changes', kw: 'diversion deviere' },
+  { page: 'notifications', title: 'Each stop', kw: 'favourite favorite statie' },
+  { page: 'notifications', title: 'Each line', kw: 'follow bell linie' },
+  { page: 'notifications', title: 'Send a test', kw: 'test try' },
+  { page: 'map', title: 'Smooth vehicle movement', kw: 'glide animation animatie' },
+  { page: 'map', title: 'Animate stop groups', kw: 'clusters circles zoom bule' },
+  { page: 'map', title: 'Weather hours', kw: 'weather forecast vremea meteo' },
+  { page: 'appearance', title: 'Theme', kw: 'dark light amoled black mode tema intunecat' },
+  { page: 'appearance', title: 'Language', kw: 'english romanian romana engleza limba' },
+  { page: 'appearance', title: 'Use the device language', kw: 'system phone sistem' },
+  { page: 'appearance', title: 'App logo', kw: 'icon home screen logo pictograma' },
+  { page: 'about', title: 'Server address', kw: 'home internet url adresa' },
+  { page: 'about', title: 'Beyond InfoTB', kw: 'tour guide ghid' },
+  { page: 'about', title: 'Map data', kw: 'openstreetmap osm credits' },
+  { page: 'about', title: 'Weather data', kw: 'open-meteo credits' },
+  { page: 'about', title: 'Independent project', kw: 'stb tpbi official oficial' },
+  { page: 'debug', title: 'Show data source overlay', kw: 'debug badge info.stb gtfs' },
+];
+
+// Folds case and Romanian diacritics, so "statie" finds "Stație".
+const fold = (x: string) => x.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+
+// The search typed on the root, kept while a hit's page is open so Back
+// returns to the same results.
+let lastQuery = '';
+
 export function SettingsPage() {
+  const { page } = useParams();
+  if (page === undefined) return <SettingsRoot />;
+  if (!isPage(page)) return <Navigate to="/settings" replace />;
+  return <SettingsSubpage key={page} page={page} />;
+}
+
+function SettingsRoot() {
+  const t = useT();
+  const navigate = useNavigate();
+  const [q, setQ] = useState(lastQuery);
+  const set = (v: string) => { lastQuery = v; setQ(v); };
+  const { arrivalsSource, theme, debugMode } = useSettings();
+  const shownLang = useLang();
+  const open = (page: PageId, find?: string) => navigate(`/settings/${page}`, { state: { fromRoot: true, find } });
+
+  const needle = fold(q.trim());
+  const hits = needle
+    ? SEARCH.filter((h) => isPage(h.page)).filter((h) => {
+      const hay = fold([h.title, t(h.title), PAGES[h.page].title, t(PAGES[h.page].title), h.kw ?? ''].join(' '));
+      return needle.split(/\s+/).every((w) => hay.includes(w));
+    })
+    : null;
+
+  // A word on the current value, on the right of a category's row.
+  const preview: Partial<Record<PageId, string>> = {
+    arrivals: t(arrivalsSource === 'both' ? 'Both' : arrivalsSource === 'live' ? 'Live' : 'Schedule'),
+    appearance: `${t(theme === 'dark' ? 'Dark' : theme === 'light' ? 'Light' : 'AMOLED')} · ${LANGUAGE_OPTIONS.find((o) => o.value === shownLang)?.label ?? shownLang}`,
+    debug: t(debugMode ? 'On' : 'Off'),
+  };
+
+  return (
+    <div className="opentb-scroll h-full overflow-y-auto pb-6">
+      <PageHeader title={t('Settings')} subtitle={t('Saved on this device')} />
+      <div className="max-w-2xl mx-auto px-4 pt-4 space-y-5">
+        <label className="
+          flex items-center gap-2 px-3 min-h-[44px]
+          rounded-[var(--radius-xl)] bg-[color:var(--color-surface)]
+          border border-[color:var(--color-line)]
+          focus-within:border-[color:var(--color-primary)]
+        ">
+          <PageIcon name="search" tint="var(--color-text-3)" bare />
+          <input
+            type="search"
+            value={q}
+            onChange={(e) => set(e.target.value)}
+            placeholder={t('Search settings')}
+            aria-label={t('Search settings')}
+            enterKeyHint="search"
+            autoComplete="off"
+            className="flex-1 min-w-0 bg-transparent text-[14px] text-[color:var(--color-text-1)] placeholder:text-[color:var(--color-text-3)] focus:outline-none [&::-webkit-search-cancel-button]:hidden"
+          />
+          {q && (
+            <button type="button" onClick={() => set('')} aria-label={t('Clear')}
+              className="shrink-0 text-[12px] font-semibold text-[color:var(--color-text-3)] hover:text-[color:var(--color-text-1)]">
+              {t('Clear')}
+            </button>
+          )}
+        </label>
+
+        {hits ? (
+          hits.length ? (
+            <Group label={t('{n} results', { n: hits.length })}>
+              {hits.map((h) => (
+                <NavRow key={h.page + h.title} page={h.page} title={t(h.title)} sub={t(PAGES[h.page].title)}
+                  onClick={() => open(h.page, h.title)} />
+              ))}
+            </Group>
+          ) : (
+            <p className="px-1 text-[13px] text-[color:var(--color-text-3)]">
+              {t('No setting matches “{q}”.', { q: q.trim() })}
+            </p>
+          )
+        ) : (
+          ROOT_GROUPS.map((g) => g.filter((id) => isPage(id))).filter((g) => g.length).map((g) => (
+            <Group key={g[0]}>
+              {g.map((id) => (
+                <NavRow key={id} page={id} title={t(PAGES[id].title)} value={preview[id]} onClick={() => open(id)} />
+              ))}
+            </Group>
+          ))
+        )}
+        {!hits && <Versions />}
+      </div>
+    </div>
+  );
+}
+
+// A row that opens a page: the category's icon, its name, a preview of
+// the current value and an arrow.
+function NavRow({ page, title, sub, value, onClick }: {
+  page: PageId; title: string; sub?: string; value?: string; onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="w-full flex items-center gap-3 px-4 py-3 desktop:py-2 text-left hover:bg-[color:var(--color-surface-2)] transition-colors"
+    >
+      <PageIcon name={PAGES[page].icon} tint={PAGES[page].tint} />
+      <span className="min-w-0 flex-1">
+        <span className="block text-[14px] desktop:text-[13px] text-[color:var(--color-text-1)]">{title}</span>
+        {sub && <span className="block mt-0.5 text-[12px] desktop:text-[11px] text-[color:var(--color-text-3)]">{sub}</span>}
+      </span>
+      {value && <span className="shrink-0 max-w-[45%] truncate text-[13px] text-[color:var(--color-text-2)]">{value}</span>}
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
+        strokeLinecap="round" strokeLinejoin="round" aria-hidden className="shrink-0 text-[color:var(--color-text-3)]">
+        <path d="M9 5l7 7-7 7" />
+      </svg>
+    </button>
+  );
+}
+
+function SettingsSubpage({ page }: { page: PageId }) {
+  const t = useT();
+  const navigate = useNavigate();
+  const location = useLocation();
+  const state = location.state as { fromRoot?: boolean; find?: string } | null;
+  // Back returns through the history when the page was opened from the
+  // root (so the phone's Back button agrees); otherwise to the root.
+  const back = () => (state?.fromRoot ? navigate(-1) : navigate('/settings', { replace: true }));
+
+  // A search hit: scroll its row into view and flash it once. Rows that
+  // appear a moment later (after data loads) are waited for briefly.
+  const find = state?.find ? t(state.find) : null;
+  useEffect(() => {
+    if (!find) return;
+    let tm: ReturnType<typeof setTimeout> | undefined;
+    const sel = `[data-setting="${CSS.escape(find)}"]`;
+    const flash = (row: Element) => {
+      row.scrollIntoView({ block: 'center' });
+      row.classList.add('opentb-flash');
+      tm = setTimeout(() => row.classList.remove('opentb-flash'), 1900);
+    };
+    const row = document.querySelector(sel);
+    if (row) { flash(row); return () => clearTimeout(tm); }
+    const mo = new MutationObserver(() => {
+      const r = document.querySelector(sel);
+      if (r) { mo.disconnect(); flash(r); }
+    });
+    mo.observe(document.body, { childList: true, subtree: true });
+    const stop = setTimeout(() => mo.disconnect(), 3000);
+    return () => { mo.disconnect(); clearTimeout(stop); clearTimeout(tm); };
+  }, [find]);
+
+  return (
+    <div className="opentb-scroll h-full overflow-y-auto pb-6">
+      <PageHeader
+        title={t(PAGES[page].title)}
+        leading={
+          <button
+            type="button"
+            onClick={back}
+            className="-ml-1 mb-1 inline-flex items-center gap-0.5 text-[13px] font-semibold text-[color:var(--color-primary)] hover:underline"
+          >
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2"
+              strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+              <path d="M15 5l-7 7 7 7" />
+            </svg>
+            {t('Settings')}
+          </button>
+        }
+      />
+      <div className="max-w-2xl mx-auto px-4 pt-4 space-y-5">
+        <SettingsSection page={page} />
+      </div>
+    </div>
+  );
+}
+
+// The categories' icons, in the stroke style of the app's other icons, on
+// a tinted tile (bare: just the glyph).
+const ICON_PATHS: Record<string, string> = {
+  clock: 'M12 7v5l3 2M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z',
+  bell: 'M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.94 1.94 0 0 0 3.4 0',
+  map: 'M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2ZM9 4v14M15 6v14',
+  palette: 'M12 3a9 9 0 0 0 0 18c1 0 1.6-.7 1.6-1.5 0-.4-.2-.8-.4-1.1-.3-.3-.4-.6-.4-1 0-.8.7-1.5 1.5-1.5H16a5 5 0 0 0 5-5c0-4.4-4-7.9-9-7.9ZM7.5 12.5h.01M9.5 8h.01M14.5 8h.01M17 11.5h.01',
+  info: 'M12 16v-4M12 8h.01M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z',
+  wrench: 'M14.7 6.3a4 4 0 0 0 5 5L21 13l-8 8-3-3 8-8M14.7 6.3 13 4.6a4 4 0 0 0-5.6 5.6L3 14.6 6.4 18l4.4-4.4',
+  search: 'M21 21l-4.3-4.3M17 11a6 6 0 1 1-12 0 6 6 0 0 1 12 0Z',
+};
+
+function PageIcon({ name, tint, bare = false }: { name: string; tint: string; bare?: boolean }) {
+  const glyph = (
+    <svg width={bare ? 18 : 17} height={bare ? 18 : 17} viewBox="0 0 24 24" fill="none" stroke={bare ? tint : 'currentColor'}
+      strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <path d={ICON_PATHS[name]} />
+    </svg>
+  );
+  if (bare) return <span className="shrink-0 flex">{glyph}</span>;
+  return (
+    <span
+      className="shrink-0 w-8 h-8 rounded-[9px] flex items-center justify-center text-white"
+      style={{ backgroundColor: tint }}
+    >
+      {glyph}
+    </span>
+  );
+}
+
+// One settings page (/settings/<page>): the rows of one category.
+function SettingsSection({ page }: { page: PageId }) {
   const t = useT();
   const {
     arrivalsSource, setArrivalsSource,
@@ -34,11 +291,9 @@ export function SettingsPage() {
   const shownLang = useLang();
 
   return (
-    <div className="opentb-scroll h-full overflow-y-auto pb-6">
-      <PageHeader title={t('Settings')} subtitle={t('Saved on this device')} />
-
-      <div className="max-w-2xl mx-auto px-4 pt-4 space-y-5">
-        <Group label={t('Arrivals')}>
+    <>
+      {page === 'arrivals' && (
+        <Group>
           <Row
             title={t('Data source')}
             description={t('Live = real GPS only. Schedule = timetable only. Both = the richest view.')}
@@ -112,12 +367,14 @@ export function SettingsPage() {
             />
           </Row>
         </Group>
-
-        <Group label={t('Notifications')}>
+      )}
+      {page === 'notifications' && (
+        <Group>
           <NotificationSettings Row={Row} Toggle={Toggle} />
         </Group>
-
-        <Group label={t('Appearance')}>
+      )}
+      {page === 'appearance' && (
+        <Group>
           <Row
             title={t('Theme')}
             description={t('Dark is the default. Light swaps the palette and lightens the map. AMOLED drops the same dark palette onto true black, which saves power on OLED phone screens.')}
@@ -177,8 +434,9 @@ export function SettingsPage() {
             </figure>
           </div>
         </Group>
-
-        <Group label={t('Map')}>
+      )}
+      {page === 'map' && (
+        <Group>
           <Row
             title={t('Smooth vehicle movement')}
             description={t('Live vehicles glide to each new position instead of jumping when the data refreshes.')}
@@ -210,23 +468,9 @@ export function SettingsPage() {
             />
           </Row>
         </Group>
-
-        <Group label={t('Debug')}>
-          <Row
-            title={t('Show data source overlay')}
-            description={t('Floating badge in the corner of the map showing whether the polyline, stops, and vehicles came from info.stb or from a GTFS fallback.')}
-          >
-            <Toggle value={debugMode} onChange={setDebugMode} />
-          </Row>
-        </Group>
-
-        {isAndroidApp() && (
-          <Group label={t('App updates')}>
-            <AppUpdates />
-          </Group>
-        )}
-
-        <Group label={t('About')}>
+      )}
+      {page === 'about' && (
+        <Group>
           {/* The tour of what OpenTB adds (GuidePage), first in About. */}
           <Link
             to="/guide"
@@ -244,9 +488,6 @@ export function SettingsPage() {
               <path d="M9 5l7 7-7 7" />
             </svg>
           </Link>
-          <Row title={t('Version')}>
-            <span className="text-[13px] text-[color:var(--color-text-2)]">{__APP_VERSION__}</span>
-          </Row>
           {/* Only in the Android app: change the server it connects to. */}
           {isAndroidApp() && (
             <Row
@@ -302,15 +543,52 @@ export function SettingsPage() {
             </p>
           </div>
         </Group>
+      )}
+      {page === 'debug' && (
+        <Group>
+          <Row
+            title={t('Show data source overlay')}
+            description={t('Floating badge in the corner of the map showing whether the polyline, stops, and vehicles came from info.stb or from a GTFS fallback.')}
+          >
+            <Toggle value={debugMode} onChange={setDebugMode} />
+          </Row>
+        </Group>
+      )}
+    </>
+  );
+}
 
-      </div>
+// The bottom of Settings: a short plain list, no card. The server's version
+// and the app's (the Android app's own, the web app's in a browser), and in
+// the Android app the update check, which runs by itself when Settings
+// opens, with an Update button when GitHub has a newer version
+// (android/ Updater installs it without leaving the app).
+function Versions() {
+  const t = useT();
+  const [server, setServer] = useState<string | null | undefined>(undefined);
+  useEffect(() => {
+    let live = true;
+    fetchServerVersion().then((v) => live && setServer(v), () => live && setServer(null));
+    return () => { live = false; };
+  }, []);
+  return (
+    <div className="px-1 pt-1 space-y-1.5 text-[12px] text-[color:var(--color-text-3)]">
+      <Line label={t('Server version')} value={server === undefined ? '…' : server ?? t('unknown')} />
+      <Line label={t('App version')} value={appVersion() ?? __APP_VERSION__} />
+      {isAndroidApp() && <AppUpdates />}
     </div>
   );
 }
 
-// Settings > App updates, only in the Android app: a manual check against
-// the GitHub releases, then an Update button that has the app download
-// and install the new version (android/ Updater) without leaving it.
+function Line({ label, value }: { label: string; value: string }) {
+  return (
+    <p data-setting={label} className="flex justify-between gap-3">
+      <span>{label}</span>
+      <span className="tabular-nums text-[color:var(--color-text-2)]">{value}</span>
+    </p>
+  );
+}
+
 function AppUpdates() {
   const t = useT();
   const [status, setStatus] = useState<'idle' | 'checking' | 'error' | 'checked' | 'started'>('idle');
@@ -319,25 +597,23 @@ function AppUpdates() {
     setStatus('checking');
     try { setInfo(await checkAppUpdate()); setStatus('checked'); } catch { setStatus('error'); }
   };
+  useEffect(() => { check(); }, []);
   const note = status === 'checking' ? t('Checking…')
     : status === 'error' ? t('Couldn’t reach GitHub. Check your connection and try again.')
     : status === 'started' ? t('Starting the update. Android will ask you to confirm it.')
     : info ? (info.newer ? t('Version {v} is available.', { v: info.latest }) : t('You have the latest version.'))
-    : undefined;
+    : '';
   return (
-    <Row
-      title={t('App version {v}', { v: appVersion() ?? '?' })}
-      description={t('Updates download and install inside the app.')}
-      note={note}
-    >
-      <div className="flex flex-col items-end gap-2">
+    <div data-setting={t('App updates')} className="flex items-center justify-between gap-3 pt-0.5">
+      <span role="status" className={info?.newer && status !== 'started' ? 'font-medium text-[color:var(--color-gold)]' : ''}>{note}</span>
+      <span className="shrink-0 flex items-center gap-2">
         {/* Stays after a tap: the first time, Android asks for permission
             to install before anything downloads, then it's tapped again. */}
         {info?.newer && (
           <button
             type="button"
             onClick={() => { installAppUpdate(info.tag); setStatus('started'); }}
-            className="btn-primary px-3 py-1.5 text-[13px] whitespace-nowrap"
+            className="btn-primary px-3 py-1 text-[12px] whitespace-nowrap"
           >
             {t('Update to {v}', { v: info.latest })}
           </button>
@@ -346,21 +622,23 @@ function AppUpdates() {
           type="button"
           onClick={check}
           disabled={status === 'checking'}
-          className="btn-secondary px-3 py-1.5 text-[13px] whitespace-nowrap"
+          className="btn-secondary px-3 py-1 text-[12px] whitespace-nowrap"
         >
           {t('Check for updates')}
         </button>
-      </div>
-    </Row>
+      </span>
+    </div>
   );
 }
 
-function Group({ label, children }: { label: string; children: React.ReactNode }) {
+function Group({ label, children }: { label?: string; children: React.ReactNode }) {
   return (
     <section>
-      <h2 className="px-1 mb-2 text-[12px] font-semibold text-[color:var(--color-text-3)]">
-        {label}
-      </h2>
+      {label && (
+        <h2 className="px-1 mb-2 text-[12px] font-semibold text-[color:var(--color-text-3)]">
+          {label}
+        </h2>
+      )}
       <div className="card divide-y divide-[color:var(--color-line-soft)]">
         {children}
       </div>
@@ -377,7 +655,7 @@ function Row({
   children: React.ReactNode;
 }) {
   return (
-    <div className="flex items-center justify-between gap-4 px-4 py-3 desktop:py-2">
+    <div data-setting={title} className="flex items-center justify-between gap-4 px-4 py-3 desktop:py-2">
       <div className="min-w-0">
         <p className="text-[14px] desktop:text-[13px] text-[color:var(--color-text-1)]">{title}</p>
         {description && (

@@ -302,14 +302,39 @@ public class MainActivity extends Activity {
     }
 
     private void openExternal(String uri) {
+        Intent i;
         try {
-            Intent i = uri.startsWith("intent:")
+            i = uri.startsWith("intent:")
                     ? Intent.parseUri(uri, Intent.URI_INTENT_SCHEME)
                     : new Intent(Intent.ACTION_VIEW, Uri.parse(uri));
+        } catch (java.net.URISyntaxException e) {
+            Toast.makeText(this, R.string.no_app, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        // "The phone's weather app" and the like: an app category, which
+        // Android finds through a selector (the app's own launcher entry).
+        java.util.Set<String> cats = i.getCategories();
+        if (Intent.ACTION_MAIN.equals(i.getAction()) && cats != null && cats.size() == 1
+                && cats.iterator().next().startsWith("android.intent.category.APP_")) {
+            Intent sel = Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, cats.iterator().next());
+            sel.putExtras(i);
+            i = sel;
+        }
+        if (tryStart(i)) return;
+        // Nothing on the phone answers (most phones mark no weather app):
+        // the page's own fallback, in the browser, like Chrome does.
+        String fallback = i.getStringExtra("browser_fallback_url");
+        if (fallback != null && tryStart(new Intent(Intent.ACTION_VIEW, Uri.parse(fallback)))) return;
+        Toast.makeText(this, R.string.no_app, Toast.LENGTH_SHORT).show();
+    }
+
+    private boolean tryStart(Intent i) {
+        try {
             i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             startActivity(i);
-        } catch (ActivityNotFoundException | java.net.URISyntaxException e) {
-            Toast.makeText(this, R.string.no_app, Toast.LENGTH_SHORT).show();
+            return true;
+        } catch (ActivityNotFoundException | SecurityException e) {
+            return false;
         }
     }
 

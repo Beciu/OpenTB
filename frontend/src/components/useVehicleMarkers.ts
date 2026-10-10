@@ -5,6 +5,7 @@
 // Rebuilding every marker on each poll made vehicles jump 100–300 m at
 // once, which reads as teleporting rather than moving.
 
+import { tapThenAct } from '../lib/mapTap';
 import { useEffect, useRef } from 'react';
 import L from 'leaflet';
 import { useMap } from 'react-leaflet';
@@ -145,10 +146,10 @@ export function useVehicleMarkers<V extends MarkerVehicle>(
         opacity: 0.95,
         className: 'opentb-stop-tooltip',
       });
-      marker.on('click', () => {
+      marker.on('click', (e) => tapThenAct(map, e, () => {
         const current = latest.current.get(key);
         if (current) onSelectRef.current(current);
-      });
+      }));
       marker.addTo(map);
       markers.current.set(key, { marker, look, mirrored });
     }

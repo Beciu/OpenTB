@@ -2,9 +2,11 @@ type Props = {
   title: string;
   subtitle?: string;
   trailing?: React.ReactNode;
+  // Above the title: a settings page's way back.
+  leading?: React.ReactNode;
 };
 
-export function PageHeader({ title, subtitle, trailing }: Props) {
+export function PageHeader({ title, subtitle, trailing, leading }: Props) {
   return (
     <header
       className="
@@ -16,6 +18,7 @@ export function PageHeader({ title, subtitle, trailing }: Props) {
     >
       <div className="px-4 py-3 desktop:py-2 flex items-end justify-between gap-3">
         <div className="min-w-0">
+          {leading && <div>{leading}</div>}
           <h1 className="text-[22px] desktop:text-[17px] font-bold tracking-tight leading-tight text-[color:var(--color-text-1)]">
             {title}
           </h1>

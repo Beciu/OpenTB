@@ -93,6 +93,7 @@ createRoot(document.getElementById('root')!).render(
             {/* The AC tab's old address: bookmarks and installed apps still land on it. */}
             <Route path="/faulty" element={<Navigate to="/ac-report" replace />} />
             <Route path="/settings" element={<SettingsPage />} />
+            <Route path="/settings/:page" element={<SettingsPage />} />
             <Route path="/guide" element={<GuidePage />} />
             <Route path="*" element={<NotFoundPage />} />
           </Route>

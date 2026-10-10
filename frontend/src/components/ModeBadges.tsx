@@ -4,6 +4,7 @@ import { useMap } from 'react-leaflet';
 import type { Stop } from '../types';
 import { isMetroLine, type StopMode } from './mapConfig';
 import { modeIconSvg } from './modeIcons';
+import { tapThenAct } from '../lib/mapTap';
 import {
   METRO_RADIUS, METRO_SELECTED_RADIUS, SELECTED_RADIUS, STOP_RADIUS,
   badgeModes, isMapPlace, modeColor, segments,
@@ -122,7 +123,7 @@ export function ModeBadges({ stops, selectedId, selectedMode, onPickMode, drawn 
         const marker = L.marker([stop.stop_lat, stop.stop_lon], {
           icon, pane: PANE, keyboard: false, bubblingMouseEvents: false,
         });
-        marker.on('click', () => live.current.onPickMode(stop, mode));
+        marker.on('click', (e) => tapThenAct(map, e, () => live.current.onPickMode(stop, mode)));
         return marker.addTo(map);
       });
       // Two frames so the start position is painted before the glide;

@@ -849,6 +849,57 @@ function VehicleFilterBar({
   // and would otherwise stack on top of this pill.
   hideOnMobile?: boolean;
 }) {
+  // Compact chips, so they all fit on most phones. Where they still don't
+  // (Romanian on a narrow phone), they scroll sideways and a slider like
+  // the weather's shows there's more and moves through them.
+  const scrollerRef = useRef<HTMLDivElement>(null);
+  const [fit, setFit] = useState({ share: 1, at: 0 });
+  const measure = useCallback(() => {
+    const el = scrollerRef.current;
+    if (!el) return;
+    const max = el.scrollWidth - el.clientWidth;
+    setFit({ share: max > 1 ? el.clientWidth / el.scrollWidth : 1, at: max > 1 ? el.scrollLeft / max : 0 });
+  }, []);
+  useEffect(() => {
+    const el = scrollerRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    for (const c of el.children) ro.observe(c);
+    return () => ro.disconnect();
+  }, [measure]);
+  // The picked chip is always in view.
+  useEffect(() => {
+    const el = scrollerRef.current?.querySelector<HTMLElement>('[aria-pressed="true"]');
+    el?.scrollIntoView({ inline: 'nearest', block: 'nearest', behavior: 'smooth' });
+  }, [value]);
+  const scrolls = fit.share < 1;
+
+  // Dragging (or tapping) the slider moves through the chips.
+  const onSlider = (e: React.PointerEvent<HTMLDivElement>) => {
+    const el = scrollerRef.current;
+    const track = e.currentTarget;
+    if (!el) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const go = (clientX: number) => {
+      const r = track.getBoundingClientRect();
+      const k = Math.min(1, Math.max(0, ((clientX - r.left) / r.width - fit.share / 2) / (1 - fit.share)));
+      el.scrollLeft = k * (el.scrollWidth - el.clientWidth);
+    };
+    track.setPointerCapture(e.pointerId);
+    go(e.clientX);
+    const move = (ev: PointerEvent) => go(ev.clientX);
+    const up = () => {
+      track.removeEventListener('pointermove', move);
+      track.removeEventListener('pointerup', up);
+      track.removeEventListener('pointercancel', up);
+    };
+    track.addEventListener('pointermove', move);
+    track.addEventListener('pointerup', up);
+    track.addEventListener('pointercancel', up);
+  };
+
   return (
     <div
       className={`absolute z-10 pointer-events-none ${hideOnMobile ? 'hidden md:block' : ''}`}
@@ -858,38 +909,66 @@ function VehicleFilterBar({
         left: '1rem',
       }}
     >
-      {/* Scrolls sideways when the labels outgrow a phone (Romanian:
-          "Toate … Bilete" is wider than 390 px). */}
-      <div className="
+      <div className={`
         pointer-events-auto
-        inline-flex items-center
-        max-w-[calc(100vw-2rem)] overflow-x-auto
-        [scrollbar-width:none] [&::-webkit-scrollbar]:hidden
+        inline-flex flex-col
+        max-w-[calc(100vw-2rem)]
         bg-[color:var(--color-surface)]
         border border-[color:var(--color-line)]
-        rounded-full p-1
+        ${scrolls ? 'rounded-[20px] pb-1' : 'rounded-full'} p-1
         shadow-[var(--shadow-pop)]
-      ">
-        {FILTER_OPTIONS.map((opt) => {
-          const active = opt.value === value;
-          return (
-            <button
-              key={opt.value}
-              onClick={() => onChange(opt.value)}
-              className={`
-                shrink-0 whitespace-nowrap
-                min-h-[32px] px-3 py-1 rounded-full
-                text-[12px] font-semibold
-                transition-colors
-                ${active
-                  ? 'bg-[color:var(--color-primary)] text-[color:var(--color-primary-ink)]'
-                  : 'text-[color:var(--color-text-2)] hover:text-[color:var(--color-text-1)]'}
-              `}
-            >
-              {t(opt.label)}
-            </button>
-          );
-        })}
+      `}>
+        <div
+          ref={scrollerRef}
+          onScroll={scrolls ? measure : undefined}
+          className="
+            flex items-center
+            overflow-x-auto overscroll-x-contain
+            [scrollbar-width:none] [&::-webkit-scrollbar]:hidden
+          "
+        >
+          {FILTER_OPTIONS.map((opt) => {
+            const active = opt.value === value;
+            return (
+              <button
+                key={opt.value}
+                aria-pressed={active}
+                onClick={() => onChange(opt.value)}
+                className={`
+                  shrink-0 whitespace-nowrap
+                  min-h-[32px] px-2.5 py-1 rounded-full
+                  text-[12px] font-semibold
+                  transition-colors
+                  ${active
+                    ? 'bg-[color:var(--color-primary)] text-[color:var(--color-primary-ink)]'
+                    : 'text-[color:var(--color-text-2)] hover:text-[color:var(--color-text-1)]'}
+                `}
+              >
+                {t(opt.label)}
+              </button>
+            );
+          })}
+        </div>
+        {scrolls && (
+          <div
+            role="scrollbar"
+            aria-orientation="horizontal"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={Math.round(fit.at * 100)}
+            aria-label={t('Scroll through the filters')}
+            onPointerDown={onSlider}
+            // Tall enough to catch a finger; the visible track is thin.
+            className="mt-0.5 mx-3 h-3 flex items-center cursor-pointer touch-none"
+          >
+            <div className="relative w-full h-1 rounded-full bg-[color:var(--color-line)]">
+              <div
+                className="absolute top-0 h-1 rounded-full bg-[color:var(--color-text-2)]"
+                style={{ width: `${fit.share * 100}%`, left: `${fit.at * (1 - fit.share) * 100}%` }}
+              />
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

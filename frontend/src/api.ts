@@ -203,3 +203,9 @@ export function fetchFleetInfo(fleet: string, signal?: AbortSignal): Promise<Fle
 export function fetchAcCounts(deviceName: string, signal?: AbortSignal): Promise<{ device: number | null; server: number }> {
   return getJSON<{ device: number | null; server: number }>(`/api/v1/ac-reports/counts?device=${encodeURIComponent(deviceName.trim())}`, { signal });
 }
+
+// The server's version, for Settings → About.
+export async function fetchServerVersion(): Promise<string | null> {
+  const r = await getJSON<{ version?: string }>('/api/v1/_status');
+  return r.version ?? null;
+}

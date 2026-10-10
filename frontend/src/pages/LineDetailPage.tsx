@@ -1,3 +1,4 @@
+import { tapThenAct } from '../lib/mapTap';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import L from 'leaflet';
@@ -34,6 +35,8 @@ import { LineTag } from '../components/LineTag';
 import { DeviationTag } from '../components/DeviationTag';
 import { VehicleInfoPanel } from '../components/VehicleInfoPanel';
 import { BUCHAREST_CENTER, BUCHAREST_MAX_BOUNDS, MAP_TILE, PLACE_COLOR, lineModeColor } from '../components/mapConfig';
+import { FastZoom } from '../components/FastZoom';
+import { OneFingerZoom } from '../components/OneFingerZoom';
 import { MapAutoInvalidate } from '../components/MapAutoInvalidate';
 import { DebugIsland, type DebugFact } from '../components/DebugIsland';
 import { DataSourceAttribution, type TransitSource } from '../components/DataSourceAttribution';
@@ -439,6 +442,8 @@ export function LineDetailPage() {
           >
             <TileLayer {...MAP_TILE} />
             <MapAutoInvalidate />
+            <FastZoom />
+            <OneFingerZoom />
             <DataSourceAttribution sources={pageDataSources} />
             {/* Static gray polylines stay for each visible direction.
              * The animated trace on top depends on mode:
@@ -902,7 +907,7 @@ function RouteStops({
         opacity: 0.95,
         className: 'opentb-stop-tooltip',
       });
-      m.on('click', () => onSelect(s));
+      m.on('click', (e) => tapThenAct(map, e, () => onSelect(s)));
       group.addLayer(m);
       markersById.current.set(String(s.stop_id), m);
     }

@@ -7,6 +7,9 @@ import { isMapPlace, officeLook, placeMarker, placeOptions, stopLook, type Place
 import { ClusterCanvasLayer } from './clusterCanvas';
 import { useSettings } from '../store';
 import { ModeBadges } from './ModeBadges';
+import { FastZoom } from './FastZoom';
+import { cancelTapOf, delayTap, tapThenAct } from '../lib/mapTap';
+import { OneFingerZoom } from './OneFingerZoom';
 import { MapAutoInvalidate } from './MapAutoInvalidate';
 import { DataSourceAttribution, WeatherAttribution, type TransitSource } from './DataSourceAttribution';
 import type { RouteShapeResponse } from '../types';
@@ -231,7 +234,7 @@ function PlaceCluster({
           // map, where a click on empty space means "deselect".
           bubblingMouseEvents: false,
         });
-        marker.on('click', p.onClick);
+        marker.on('click', (e) => tapThenAct(map, e, p.onClick));
         markerPool.current.set(key, marker);
         lookByKey.current.set(key, p.look);
       }
@@ -382,8 +385,19 @@ function FollowApproach({ stop, vehicles, getShape, shapesVersion, followKey, sh
 }
 
 // Clicks on the map background (markers don't bubble theirs here).
+// A tap on the empty map closes the open panel (arrivals and the like), but
+// only once no second tap followed: a double tap zooms in and keeps it open
+// (lib/mapTap, shared with the taps on stops and vehicles).
 function MapClick({ onClick }: { onClick?: () => void }) {
-  useMapEvents({ click: () => onClick?.() });
+  const act = useRef(() => onClick?.());
+  act.current = () => onClick?.();
+  const run = useRef(() => act.current()).current;
+  useMapEvents({
+    click: () => delayTap(run),
+    dblclick: () => cancelTapOf(run),
+    zoomstart: () => cancelTapOf(run),
+  });
+  useEffect(() => () => cancelTapOf(run), [run]);
   return null;
 }
 
@@ -559,6 +573,8 @@ export const MapView = memo(function MapView({
     >
       <TileLayer {...MAP_TILE} />
       <MapAutoInvalidate />
+      <FastZoom />
+      <OneFingerZoom />
       <MapClick onClick={onMapClick} />
       <PlaceCluster
         stops={stops}

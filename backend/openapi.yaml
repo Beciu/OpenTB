@@ -957,6 +957,9 @@ components:
         ok:
           type: boolean
           description: True ⇔ every tracked upstream is healthy.
+        version:
+          type: string
+          description: The server's version (backend package.json), e.g. `0.2.7`.
         upstreams:
           type: object
           description: |

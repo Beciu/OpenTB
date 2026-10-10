@@ -113,6 +113,17 @@ app.route('/api/v1', ticketOfficesRouter);
 app.route('/api/v1', weatherRouter);
 app.route('/api/v1', pushRouter);
 
+// The server's version (backend/package.json), shown in Settings → About.
+// package.json sits next to dist/ in the image and next to src/ in dev.
+const SERVER_VERSION: string = (() => {
+  try {
+    const here = dirname(fileURLToPath(import.meta.url));
+    return JSON.parse(readFileSync(join(here, '..', 'package.json'), 'utf8')).version ?? 'unknown';
+  } catch {
+    return 'unknown';
+  }
+})();
+
 // Per-upstream health snapshot. Useful for ops + the frontend debug
 // overlay. Lightweight: in-memory state, no upstream calls.
 app.get('/api/v1/_status', (c) => {
@@ -120,6 +131,7 @@ app.get('/api/v1/_status', (c) => {
   const allHealthy = Object.values(ups).every((u) => u.healthy);
   return c.json({
     ok: allHealthy,
+    version: SERVER_VERSION,
     upstreams: ups,
   });
 });
