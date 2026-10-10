@@ -313,15 +313,15 @@ export function SettingsPage() {
 // and install the new version (android/ Updater) without leaving it.
 function AppUpdates() {
   const t = useT();
-  const [state, setState] = useState<{ kind: 'idle' | 'checking' | 'error' | 'installing' } | { kind: 'done'; info: AppUpdate }>({ kind: 'idle' });
+  const [status, setStatus] = useState<'idle' | 'checking' | 'error' | 'checked' | 'started'>('idle');
+  const [info, setInfo] = useState<AppUpdate | null>(null);
   const check = async () => {
-    setState({ kind: 'checking' });
-    try { setState({ kind: 'done', info: await checkAppUpdate() }); } catch { setState({ kind: 'error' }); }
+    setStatus('checking');
+    try { setInfo(await checkAppUpdate()); setStatus('checked'); } catch { setStatus('error'); }
   };
-  const info = state.kind === 'done' ? state.info : null;
-  const note = state.kind === 'checking' ? t('Checking…')
-    : state.kind === 'error' ? t('Couldn’t reach GitHub. Check your connection and try again.')
-    : state.kind === 'installing' ? t('Downloading the update. Android will ask you to confirm it.')
+  const note = status === 'checking' ? t('Checking…')
+    : status === 'error' ? t('Couldn’t reach GitHub. Check your connection and try again.')
+    : status === 'started' ? t('Starting the update. Android will ask you to confirm it.')
     : info ? (info.newer ? t('Version {v} is available.', { v: info.latest }) : t('You have the latest version.'))
     : undefined;
   return (
@@ -331,10 +331,12 @@ function AppUpdates() {
       note={note}
     >
       <div className="flex flex-col items-end gap-2">
+        {/* Stays after a tap: the first time, Android asks for permission
+            to install before anything downloads, then it's tapped again. */}
         {info?.newer && (
           <button
             type="button"
-            onClick={() => { installAppUpdate(info.tag); setState({ kind: 'installing' }); }}
+            onClick={() => { installAppUpdate(info.tag); setStatus('started'); }}
             className="btn-primary px-3 py-1.5 text-[13px] whitespace-nowrap"
           >
             {t('Update to {v}', { v: info.latest })}
@@ -343,7 +345,7 @@ function AppUpdates() {
         <button
           type="button"
           onClick={check}
-          disabled={state.kind === 'checking'}
+          disabled={status === 'checking'}
           className="btn-secondary px-3 py-1.5 text-[13px] whitespace-nowrap"
         >
           {t('Check for updates')}

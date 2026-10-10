@@ -263,6 +263,7 @@ public class MainActivity extends Activity {
     @Override
     public void onRequestPermissionsResult(int request, String[] perms, int[] results) {
         super.onRequestPermissionsResult(request, perms, results);
+        if (request == Updater.REQ_NOTIFY) { Updater.resume(this); return; }
         if (request != REQ_PERMS || pendingPerms == null) return;
         boolean all = results.length > 0;
         for (int r : results) all &= r == PackageManager.PERMISSION_GRANTED;

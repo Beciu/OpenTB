@@ -196,7 +196,7 @@ const RO: Record<string, string> = {
   'Update to {v}': 'Actualizează la {v}',
   'Checking…': 'Se verifică…',
   'Couldn’t reach GitHub. Check your connection and try again.': 'GitHub nu răspunde. Verifică conexiunea și încearcă din nou.',
-  'Downloading the update. Android will ask you to confirm it.': 'Se descarcă actualizarea. Android îți va cere să o confirmi.',
+  'Starting the update. Android will ask you to confirm it.': 'Pornește actualizarea. Android îți va cere să o confirmi.',
   'Version {v} is available.': 'Versiunea {v} este disponibilă.',
   'You have the latest version.': 'Ai cea mai nouă versiune.',
   'The home network and internet addresses this app connects to.': 'Adresele de acasă și de internet la care se conectează aplicația.',

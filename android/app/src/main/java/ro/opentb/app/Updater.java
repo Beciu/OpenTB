@@ -47,6 +47,15 @@ final class Updater {
     private static final String TAG = "OpenTB";
     private static final Handler main = new Handler(Looper.getMainLooper());
     private static boolean busy;
+    static final int REQ_NOTIFY = 4;
+    private static String pendingTag;
+
+    /** After the notification question was answered (either way). */
+    static void resume(Activity a) {
+        String tag = pendingTag;
+        pendingTag = null;
+        if (tag != null) install(a, tag);
+    }
 
     private Updater() {}
 
@@ -62,6 +71,17 @@ final class Updater {
                             new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + a.getPackageName()))))
                     .setNegativeButton(R.string.prompt_cancel, null)
                     .show();
+            return;
+        }
+        // Android 10+ doesn't let an app reopen itself after updating, so a
+        // notification ("OpenTB updated, tap to open") brings the user back:
+        // ask once for notifications first, then carry on (resume()).
+        if (Build.VERSION.SDK_INT >= 33
+                && a.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
+                && !a.getSharedPreferences("update", Context.MODE_PRIVATE).getBoolean("askedNotify", false)) {
+            a.getSharedPreferences("update", Context.MODE_PRIVATE).edit().putBoolean("askedNotify", true).apply();
+            pendingTag = tag;
+            a.requestPermissions(new String[] { android.Manifest.permission.POST_NOTIFICATIONS }, REQ_NOTIFY);
             return;
         }
         busy = true;
