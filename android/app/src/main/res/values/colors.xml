@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The web app's dark palette (frontend/src/styles.css). -->
+    <color name="canvas">#1C2027</color>
+    <color name="surface">#262B35</color>
+    <color name="line">#3A4250</color>
+    <color name="text1">#ECEEF2</color>
+    <color name="text2">#A2A8B5</color>
+    <color name="brand_green">#33AA44</color>
+    <color name="ok">#4ADE80</color>
+    <color name="bad">#FF6B6B</color>
+</resources>

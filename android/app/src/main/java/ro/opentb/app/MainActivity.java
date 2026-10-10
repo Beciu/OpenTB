@@ -1,0 +1,358 @@
+package ro.opentb.app;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.ActivityNotFoundException;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.text.InputType;
+import android.view.View;
+import android.widget.EditText;
+import android.widget.Toast;
+import android.window.OnBackInvokedCallback;
+import android.window.OnBackInvokedDispatcher;
+
+import org.mozilla.geckoview.AllowOrDeny;
+import org.mozilla.geckoview.GeckoResult;
+import org.mozilla.geckoview.GeckoSession;
+import org.mozilla.geckoview.GeckoSession.PermissionDelegate.ContentPermission;
+import org.mozilla.geckoview.GeckoSession.PromptDelegate;
+import org.mozilla.geckoview.GeckoSessionSettings;
+import org.mozilla.geckoview.GeckoView;
+import org.mozilla.geckoview.WebRequestError;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+/**
+ * Shows the OpenTB server's web app in GeckoView. Picks the home or the
+ * internet address (ServerPrefs), switches when the network changes, opens
+ * links to other sites in the phone's own apps, and asks for the server
+ * addresses on first start or from the web app's Settings
+ * ("opentb-app://settings").
+ */
+public class MainActivity extends Activity {
+    private static final int REQ_SETUP = 1;
+    private static final int REQ_PERMS = 2;
+    static final String APP_SCHEME = "opentb-app:";
+
+    private GeckoSession session;
+    private View offline;
+    private String base;          // the server address in use
+    private String currentUrl;    // the page showing now
+    private boolean canGoBack;
+    private GeckoSession.PermissionDelegate.Callback pendingPerms;
+    private ConnectivityManager.NetworkCallback netCallback;
+    private OnBackInvokedCallback backCallback;
+
+    private final ExecutorService io = Executors.newSingleThreadExecutor();
+    private final Handler main = new Handler(Looper.getMainLooper());
+
+    @Override
+    protected void onCreate(Bundle state) {
+        super.onCreate(state);
+        setContentView(R.layout.activity_main);
+        Insets.fitSystemBars(this);
+        offline = findViewById(R.id.offline);
+        findViewById(R.id.offline_retry).setOnClickListener(v -> connect(true));
+        findViewById(R.id.offline_change).setOnClickListener(v -> openSetup());
+
+        if (Build.VERSION.SDK_INT >= 33) {
+            backCallback = this::goBack;
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                    OnBackInvokedDispatcher.PRIORITY_DEFAULT, backCallback);
+        }
+
+        netCallback = new ConnectivityManager.NetworkCallback() {
+            @Override public void onAvailable(Network n) { main.postDelayed(() -> connect(false), 1500); }
+            @Override public void onLost(Network n) { main.postDelayed(() -> connect(false), 1500); }
+        };
+        ConnectivityManager cm = getSystemService(ConnectivityManager.class);
+        if (cm != null) cm.registerDefaultNetworkCallback(netCallback);
+
+        if (ServerPrefs.configured(this)) { startBrowser(); connect(true); }
+        else openSetup();
+    }
+
+    /** Starts the engine; only once an address exists (see OpenTBApp). */
+    private void startBrowser() {
+        if (session != null) return;
+        session = new GeckoSession(new GeckoSessionSettings.Builder()
+                // Lets the web app know it runs inside the Android app.
+                .userAgentOverride(GeckoSession.getDefaultUserAgent() + " OpenTBAndroid/" + versionName())
+                .build());
+        session.setNavigationDelegate(new Navigation());
+        session.setProgressDelegate(new Progress());
+        session.setPermissionDelegate(new Permissions());
+        session.setPromptDelegate(new Prompts());
+        session.open(OpenTBApp.runtime(this));
+        ((GeckoView) findViewById(R.id.gecko)).setSession(session);
+    }
+
+    /**
+     * The engine reads which home host counts as secure when it starts, so a
+     * new home address needs a fresh start of the app: restart it.
+     */
+    private boolean restartIfHomeChanged() {
+        if (session == null) return false;
+        String host = Uri.parse(ServerPrefs.home(this)).getHost();
+        if ((host == null ? "" : host).equals(OpenTBApp.secureHost)) return false;
+        startActivity(new Intent(this, RestartActivity.class)
+                .putExtra(RestartActivity.EXTRA_PID, android.os.Process.myPid())
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        return true;
+    }
+
+    private String versionName() {
+        try {
+            return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+        } catch (PackageManager.NameNotFoundException e) {
+            return "1";
+        }
+    }
+
+    /**
+     * Picks the address to use and loads it. With force, always (re)loads;
+     * otherwise only when the address changed (a network switch), keeping
+     * the page the user was on.
+     */
+    private void connect(boolean force) {
+        if (!ServerPrefs.configured(this) || session == null) return;
+        io.execute(() -> {
+            String picked = ServerPrefs.pick(this);
+            main.post(() -> {
+                boolean changed = !picked.equals(base);
+                if (!force && !changed && offline.getVisibility() != View.VISIBLE) return;
+                String path = pathOf(currentUrl, base);
+                base = picked;
+                offline.setVisibility(View.GONE);
+                session.loadUri(base + path);
+            });
+        });
+    }
+
+    /** The path of a page on the old server, to reopen it on the new one. */
+    private static String pathOf(String url, String oldBase) {
+        if (url == null || oldBase == null || !url.startsWith(oldBase)) return "/";
+        String p = url.substring(oldBase.length());
+        return p.startsWith("/") ? p : "/";
+    }
+
+    private void openSetup() {
+        startActivityForResult(new Intent(this, SetupActivity.class), REQ_SETUP);
+    }
+
+    @Override
+    protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        if (request != REQ_SETUP) return;
+        if (result == RESULT_OK) {
+            if (restartIfHomeChanged()) return;
+            startBrowser();
+            base = null;
+            currentUrl = null;
+            connect(true);
+        } else if (!ServerPrefs.configured(this)) {
+            finish();   // first start, closed without an address
+        }
+    }
+
+    private void openExternal(String uri) {
+        try {
+            Intent i = uri.startsWith("intent:")
+                    ? Intent.parseUri(uri, Intent.URI_INTENT_SCHEME)
+                    : new Intent(Intent.ACTION_VIEW, Uri.parse(uri));
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(i);
+        } catch (ActivityNotFoundException | java.net.URISyntaxException e) {
+            Toast.makeText(this, R.string.no_app, Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void goBack() {
+        if (session == null || offline.getVisibility() == View.VISIBLE || !canGoBack) finish();
+        else session.goBack();
+    }
+
+    @Override
+    @SuppressWarnings("deprecation")
+    public void onBackPressed() {   // Android 12 and older
+        goBack();
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int request, String[] perms, int[] results) {
+        super.onRequestPermissionsResult(request, perms, results);
+        if (request != REQ_PERMS || pendingPerms == null) return;
+        boolean all = results.length > 0;
+        for (int r : results) all &= r == PackageManager.PERMISSION_GRANTED;
+        if (all) pendingPerms.grant(); else pendingPerms.reject();
+        pendingPerms = null;
+    }
+
+    @Override
+    protected void onDestroy() {
+        ConnectivityManager cm = getSystemService(ConnectivityManager.class);
+        if (cm != null && netCallback != null) cm.unregisterNetworkCallback(netCallback);
+        if (Build.VERSION.SDK_INT >= 33 && backCallback != null)
+            getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(backCallback);
+        if (session != null) session.close();
+        io.shutdownNow();
+        super.onDestroy();
+    }
+
+    // ---- browser engine callbacks -------------------------------------------
+
+    private class Navigation implements GeckoSession.NavigationDelegate {
+        @Override
+        public GeckoResult<AllowOrDeny> onLoadRequest(GeckoSession s, LoadRequest req) {
+            String uri = req.uri;
+            if (uri.startsWith(APP_SCHEME)) {
+                main.post(MainActivity.this::openSetup);
+                return GeckoResult.deny();
+            }
+            if (uri.startsWith("about:") || uri.startsWith("data:") || uri.startsWith("blob:")
+                    || ServerPrefs.isServer(MainActivity.this, uri)) {
+                return GeckoResult.allow();
+            }
+            // Another site, an SMS ticket, the weather…: the phone's own apps.
+            main.post(() -> openExternal(uri));
+            return GeckoResult.deny();
+        }
+
+        @Override
+        public GeckoResult<GeckoSession> onNewSession(GeckoSession s, String uri) {
+            if (ServerPrefs.isServer(MainActivity.this, uri)) main.post(() -> session.loadUri(uri));
+            else main.post(() -> openExternal(uri));
+            return null;
+        }
+
+        @Override
+        public void onCanGoBack(GeckoSession s, boolean can) { canGoBack = can; }
+
+        @Override
+        public void onLocationChange(GeckoSession s, String url,
+                                     List<GeckoSession.PermissionDelegate.ContentPermission> perms,
+                                     Boolean hasUserGesture) {
+            currentUrl = url;
+        }
+
+        @Override
+        public GeckoResult<String> onLoadError(GeckoSession s, String uri, WebRequestError error) {
+            if (uri == null || ServerPrefs.isServer(MainActivity.this, uri)) {
+                main.post(() -> offline.setVisibility(View.VISIBLE));
+            }
+            return null;
+        }
+    }
+
+    private class Progress implements GeckoSession.ProgressDelegate {
+        @Override
+        public void onPageStop(GeckoSession s, boolean success) {
+            if (success) offline.setVisibility(View.GONE);
+        }
+    }
+
+    private class Permissions implements GeckoSession.PermissionDelegate {
+        @Override
+        public void onAndroidPermissionsRequest(GeckoSession s, String[] permissions, Callback cb) {
+            List<String> missing = new ArrayList<>();
+            if (permissions != null) {
+                for (String p : permissions) {
+                    if (checkSelfPermission(p) != PackageManager.PERMISSION_GRANTED) missing.add(p);
+                }
+            }
+            if (missing.isEmpty()) { cb.grant(); return; }
+            pendingPerms = cb;
+            requestPermissions(missing.toArray(new String[0]), REQ_PERMS);
+        }
+
+        @Override
+        public GeckoResult<Integer> onContentPermissionRequest(GeckoSession s, ContentPermission perm) {
+            // Only our own server's page asks; location is what it needs.
+            boolean ok = perm.permission == PERMISSION_GEOLOCATION
+                    || perm.permission == PERMISSION_PERSISTENT_STORAGE;
+            return GeckoResult.fromValue(ok ? ContentPermission.VALUE_ALLOW : ContentPermission.VALUE_DENY);
+        }
+    }
+
+    /** alert(), confirm(), prompt() and <select> lists. */
+    private class Prompts implements PromptDelegate {
+        @Override
+        public GeckoResult<PromptResponse> onAlertPrompt(GeckoSession s, AlertPrompt p) {
+            GeckoResult<PromptResponse> res = new GeckoResult<>();
+            new AlertDialog.Builder(MainActivity.this)
+                    .setTitle(p.title).setMessage(p.message)
+                    .setPositiveButton(R.string.prompt_ok, null)
+                    .setOnDismissListener(d -> res.complete(p.dismiss()))
+                    .show();
+            return res;
+        }
+
+        @Override
+        public GeckoResult<PromptResponse> onButtonPrompt(GeckoSession s, ButtonPrompt p) {
+            GeckoResult<PromptResponse> res = new GeckoResult<>();
+            new AlertDialog.Builder(MainActivity.this)
+                    .setTitle(p.title).setMessage(p.message)
+                    .setPositiveButton(R.string.prompt_ok, (d, w) -> res.complete(p.confirm(ButtonPrompt.Type.POSITIVE)))
+                    .setNegativeButton(R.string.prompt_cancel, (d, w) -> res.complete(p.confirm(ButtonPrompt.Type.NEGATIVE)))
+                    .setOnCancelListener(d -> res.complete(p.dismiss()))
+                    .show();
+            return res;
+        }
+
+        @Override
+        public GeckoResult<PromptResponse> onTextPrompt(GeckoSession s, TextPrompt p) {
+            GeckoResult<PromptResponse> res = new GeckoResult<>();
+            EditText input = new EditText(MainActivity.this);
+            input.setInputType(InputType.TYPE_CLASS_TEXT);
+            if (p.defaultValue != null) input.setText(p.defaultValue);
+            new AlertDialog.Builder(MainActivity.this)
+                    .setTitle(p.title).setMessage(p.message).setView(input)
+                    .setPositiveButton(R.string.prompt_ok, (d, w) -> res.complete(p.confirm(input.getText().toString())))
+                    .setNegativeButton(R.string.prompt_cancel, (d, w) -> res.complete(p.dismiss()))
+                    .setOnCancelListener(d -> res.complete(p.dismiss()))
+                    .show();
+            return res;
+        }
+
+        @Override
+        public GeckoResult<PromptResponse> onChoicePrompt(GeckoSession s, ChoicePrompt p) {
+            GeckoResult<PromptResponse> res = new GeckoResult<>();
+            List<ChoicePrompt.Choice> flat = new ArrayList<>();
+            flatten(p.choices, flat);
+            String[] labels = new String[flat.size()];
+            int checked = -1;
+            for (int i = 0; i < flat.size(); i++) {
+                labels[i] = flat.get(i).label;
+                if (flat.get(i).selected) checked = i;
+            }
+            new AlertDialog.Builder(MainActivity.this)
+                    .setTitle(p.title)
+                    .setSingleChoiceItems(labels, checked, (d, which) -> {
+                        res.complete(p.confirm(flat.get(which)));
+                        d.dismiss();
+                    })
+                    .setOnCancelListener(d -> res.complete(p.dismiss()))
+                    .show();
+            return res;
+        }
+
+        private void flatten(ChoicePrompt.Choice[] choices, List<ChoicePrompt.Choice> out) {
+            if (choices == null) return;
+            for (ChoicePrompt.Choice c : choices) {
+                if (c.items != null) flatten(c.items, out);
+                else if (!c.disabled && !c.separator) out.add(c);
+            }
+        }
+    }
+}

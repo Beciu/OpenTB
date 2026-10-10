@@ -4,6 +4,7 @@ import { fetchRoutes, fetchStops } from '../api';
 import { STOP_NOTIFY_DEFAULT, useSettings, type NotifyMode, type StopNotify } from '../store';
 import { useFavourites } from '../lib/favourites';
 import { enablePush, pushSupported, resetAndTestPush, sendTestPush, type TestResult } from '../lib/push';
+import { isAndroidApp } from '../lib/androidApp';
 import { useLang, useT, vehicleClassLabel, type Translate } from '../lib/i18n';
 
 // Settings → Notifications (lib/push). A general setting (everything /
@@ -142,6 +143,9 @@ export function NotificationSettings({ Row, Toggle }: {
   }, [wantLines, lineNames.size]);
 
   const supported = pushSupported();
+  const unsupportedNote = isAndroidApp()
+    ? t('The Android app can’t show notifications yet. To get them, open OpenTB in Chrome or Firefox on this phone and turn them on there.')
+    : t('This browser cannot show notifications.');
   const blocked = supported && Notification.permission === 'denied';
 
   // Turning anything on needs the browser's permission and a subscription.
@@ -149,7 +153,7 @@ export function NotificationSettings({ Row, Toggle }: {
     const res = await enablePush();
     if (res === 'ok') { apply(); setNote(null); return; }
     setNote(res === 'denied' ? t('Notifications are blocked for OpenTB. Allow them in your browser or phone settings.')
-      : res === 'unsupported' ? t('This browser cannot show notifications.')
+      : res === 'unsupported' ? unsupportedNote
       : t('Could not turn notifications on. Try again in a moment.'));
   };
   const pickGeneral = (m: NotifyMode) => (m === 'off' ? setNotifyMode('off') : turnOn(() => setNotifyMode(m)));
@@ -180,7 +184,7 @@ export function NotificationSettings({ Row, Toggle }: {
       <Row
         title={t('Stops and lines')}
         description={t('A notification when one of your lines, or a line serving one of your favourite stops, is blocked or diverted, and when it runs normally again. Problems only leaves out the all-clear.')}
-        note={note ?? (!supported ? t('This browser cannot show notifications.') : blocked ? t('Notifications are blocked for OpenTB. Allow them in your browser or phone settings.') : undefined)}
+        note={note ?? (!supported ? unsupportedNote : blocked ? t('Notifications are blocked for OpenTB. Allow them in your browser or phone settings.') : undefined)}
       >
         <Select<NotifyMode> value={mode} onChange={pickGeneral} options={modeOptions(t)} label={t('Stops and lines')} />
       </Row>

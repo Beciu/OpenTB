@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">OpenTB</string>
+
+    <string name="setup_title">Connect to an OpenTB server</string>
+    <string name="setup_intro">OpenTB runs on a server: yours, or one a friend shares. Fill in one address or both. At home the app uses the home address when it answers; anywhere else it uses the internet one.</string>
+    <string name="setup_home_label">Home network address</string>
+    <string name="setup_home_hint">e.g. http://192.168.0.123:8080</string>
+    <string name="setup_home_help">Works only on the same Wi-Fi as the server.</string>
+    <string name="setup_net_label">Internet address</string>
+    <string name="setup_net_hint">e.g. https://yourdomain.ro:8080</string>
+    <string name="setup_net_help">Works from anywhere. Leave it empty until the server is reachable from the internet; you can add it later from the app\'s Settings.</string>
+    <string name="setup_tip">Tip: if the internet address also works at home, use just that one. Favourites and settings are kept per address, so one address keeps them the same everywhere.</string>
+    <string name="setup_test">Test</string>
+    <string name="setup_save">Save and open</string>
+    <string name="setup_need_one">Fill in at least one address.</string>
+    <string name="setup_bad_url">Addresses start with http:// or https://</string>
+    <string name="setup_testing">Testing…</string>
+    <string name="setup_ok">answers ✓</string>
+    <string name="setup_fail">doesn\'t answer from here</string>
+    <string name="setup_empty">not set</string>
+    <string name="setup_home_short">Home</string>
+    <string name="setup_net_short">Internet</string>
+
+    <string name="offline_title">Can\'t reach the OpenTB server</string>
+    <string name="offline_text">Check your connection. At home, the home address needs the same Wi-Fi as the server; elsewhere, the internet address must be set.</string>
+    <string name="offline_retry">Try again</string>
+    <string name="offline_change">Change server</string>
+
+    <string name="prompt_ok">OK</string>
+    <string name="prompt_cancel">Cancel</string>
+    <string name="no_app">No app on this phone can open this link.</string>
+</resources>

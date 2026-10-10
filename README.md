@@ -27,6 +27,40 @@ git clone https://github.com/Beciu/OpenTB.git && cd OpenTB
 then builds, starts and prints the address. More in
 [Quick start](#quick-start-one-command) and [Manual setup](#manual-setup).
 
+
+## Android app
+
+**[⬇ Download the latest APK from Releases](https://github.com/Beciu/OpenTB/releases/latest)**:
+Android 8.0 or newer. On first start it asks for your OpenTB server's
+address: the home-network one, the internet one, or both. It uses the home
+one when it answers and the internet one everywhere else; change them any
+time in **Settings → About → Server address**. The app shows the server's
+own OpenTB, so server updates reach it without a new APK.
+
+### Which APK do I need?
+
+There are two, one per processor type. Most phones need **arm64-v8a**.
+
+| File | For |
+| --- | --- |
+| `OpenTB-…-arm64-v8a.apk` | 64-bit phones: nearly every phone sold since 2017 |
+| `OpenTB-…-armeabi-v7a.apk` | 32-bit phones: older or very cheap models, Android Go phones |
+
+How to check your phone:
+
+1. **Just try arm64-v8a first.** If the phone says *"App not installed"* or
+   *"not compatible"*, install **armeabi-v7a** instead. Nothing breaks.
+2. **Or look it up:** install a free system-info app such as *CPU-Z* or
+   *Droid Hardware Info* and open its CPU/System tab. *arm64* or *aarch64*
+   → **arm64-v8a**; *armv7* or *armeabi-v7a* → **armeabi-v7a**.
+
+To install an APK, open the downloaded file on the phone and allow
+"Install unknown apps" for your browser or file manager when asked. The app
+runs on Mozilla's browser engine (GeckoView 157) built into it, so it looks
+the same on every phone. Notifications aren't available in the app yet: use
+OpenTB in Chrome or Firefox on the phone for those. Building it yourself:
+[`android/README.md`](android/README.md).
+
 ---
 
 ## Features

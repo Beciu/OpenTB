@@ -1,0 +1,15 @@
+# Headless Android emulators for testing the OpenTB app (needs KVM, so run
+# the container with --privileged). Two system images:
+#   android-26 (Android 8.0) x86_64: runs the x86_64 build
+#   android-30 (Android 11)  x86_64: also runs ARM apps (32- and 64-bit)
+#                                    through Google's ARM translation
+FROM opentb-android-build
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      libpulse0 libnss3 libxcomposite1 libxcursor1 libxi6 libxtst6 libasound2t64 libgl1 libxkbfile1 libxdamage1 libxrandr2 libgbm1 libdrm2 \
+ && rm -rf /var/lib/apt/lists/* \
+ && sdkmanager "emulator" "system-images;android-26;google_apis;x86_64" "system-images;android-30;google_apis;x86_64" >/dev/null \
+ && echo no | avdmanager create avd -n a8 -k "system-images;android-26;google_apis;x86_64" -d pixel_2 \
+ && echo no | avdmanager create avd -n a11 -k "system-images;android-30;google_apis;x86_64" -d pixel_2
+
+ENV PATH=$PATH:/opt/android-sdk/emulator

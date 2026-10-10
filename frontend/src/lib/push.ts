@@ -9,10 +9,13 @@
 import { STOP_NOTIFY_DEFAULT, useSettings } from '../store';
 import { useFavourites } from './favourites';
 import { resolveLang } from './i18n';
+import { isAndroidApp } from './androidApp';
 
 export type PushState = 'unsupported' | 'denied' | 'ok' | 'failed';
 
 export function pushSupported(): boolean {
+  // The Android app's engine (GeckoView) has no push service of its own.
+  if (isAndroidApp()) return false;
   return 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
 }
 

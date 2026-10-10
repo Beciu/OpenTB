@@ -1,3 +1,4 @@
+import { ANDROID_SERVER_SETTINGS, isAndroidApp } from '../lib/androidApp';
 import { MAX_ALERT_HOURS, MAX_WEATHER_HOURS, useSettings, type Language, type Theme } from '../store';
 import { useWeatherFit } from '../lib/weatherFit';
 import type { StopArrivalsSource } from '../types';
@@ -237,6 +238,17 @@ export function SettingsPage() {
           <Row title={t('Version')}>
             <span className="text-[13px] text-[color:var(--color-text-2)]">{__APP_VERSION__}</span>
           </Row>
+          {/* Only in the Android app: change the server it connects to. */}
+          {isAndroidApp() && (
+            <Row
+              title={t('Server address')}
+              description={t('The home network and internet addresses this app connects to.')}
+            >
+              <a href={ANDROID_SERVER_SETTINGS} className="btn-secondary px-3 py-1.5 text-[13px]">
+                {t('Change')}
+              </a>
+            </Row>
+          )}
           <Row title={t('Map data')}>
             <a
               href="https://www.openstreetmap.org/copyright"
