@@ -40,5 +40,6 @@
     <string name="update_failed">Update failed: %1$s</string>
     <string name="update_done">OpenTB updated to %1$s</string>
     <string name="update_done_open">Tap to open it.</string>
+    <string name="loading">Connecting to OpenTB…</string>
     <string name="no_app">No app on this phone can open this link.</string>
 </resources>

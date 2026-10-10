@@ -48,7 +48,10 @@ public class OpenTBApp extends Application {
                 + "  security.mixed_content.upgrade_display_content: false\n"
                 + "  security.mixed_content.upgrade_display_content.image: false\n"
                 + "  security.mixed_content.upgrade_display_content.audio: false\n"
-                + "  security.mixed_content.upgrade_display_content.video: false\n";
+                + "  security.mixed_content.upgrade_display_content.video: false\n"
+                // A server that doesn't answer (a closed port drops the
+                // connection silently) gives up after 15 s, not 90.
+                + "  network.http.connection-timeout: 15\n";
         try (FileOutputStream out = new FileOutputStream(f)) {
             out.write(yaml.getBytes(StandardCharsets.UTF_8));
         } catch (Exception e) {

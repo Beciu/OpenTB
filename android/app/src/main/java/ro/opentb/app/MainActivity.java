@@ -48,6 +48,15 @@ public class MainActivity extends Activity {
 
     private GeckoSession session;
     private View offline;
+    private View loading;
+    private static final long LOAD_TIMEOUT_MS = 45_000;
+    /** No page after 45 s (the engine itself gives up on a dead server after 15 s): show "can't reach the server" instead of waiting. */
+    private final Runnable loadTimeout = () -> {
+        if (loading.getVisibility() != View.VISIBLE) return;
+        if (session != null) session.stop();
+        loading.setVisibility(View.GONE);
+        offline.setVisibility(View.VISIBLE);
+    };
     private String base;          // the server address in use
     private String currentUrl;    // the page showing now
     private String openPath;      // a page to open next (from a notification)
@@ -66,6 +75,7 @@ public class MainActivity extends Activity {
         setContentView(R.layout.activity_main);
         Insets.fitSystemBars(this);
         offline = findViewById(R.id.offline);
+        loading = findViewById(R.id.loading);
         findViewById(R.id.offline_retry).setOnClickListener(v -> connect(true));
         findViewById(R.id.offline_change).setOnClickListener(v -> openSetup());
 
@@ -160,6 +170,7 @@ public class MainActivity extends Activity {
         session.setProgressDelegate(new Progress());
         session.setPermissionDelegate(new Permissions());
         session.setPromptDelegate(new Prompts());
+        session.setContentDelegate(new Content());
         session.open(OpenTBApp.runtime(this));
         ((GeckoView) findViewById(R.id.gecko)).setSession(session);
     }
@@ -202,6 +213,7 @@ public class MainActivity extends Activity {
                 openPath = null;
                 base = picked;
                 offline.setVisibility(View.GONE);
+                showLoading();
                 // The first page of this run carries the phone's name (see
                 // deviceName); the #fragment never reaches the server.
                 String hash = sentName ? "" : "#opentb-device=" + Uri.encode(deviceName());
@@ -209,6 +221,25 @@ public class MainActivity extends Activity {
                 session.loadUri(base + path + (path.contains("#") ? "" : hash));
             });
         });
+    }
+
+    private void showLoading() {
+        loading.setVisibility(View.VISIBLE);
+        main.removeCallbacks(loadTimeout);
+        main.postDelayed(loadTimeout, LOAD_TIMEOUT_MS);
+    }
+
+    private void hideLoading() {
+        main.removeCallbacks(loadTimeout);
+        loading.setVisibility(View.GONE);
+    }
+
+    /** The page's process crashed or was killed: start a new one, reload. */
+    private void restartSession() {
+        if (session != null) session.close();
+        session = null;
+        startBrowser();
+        connect(true);
     }
 
     /** The path of a page on the old server, to reopen it on the new one. */
@@ -321,7 +352,7 @@ public class MainActivity extends Activity {
         @Override
         public GeckoResult<String> onLoadError(GeckoSession s, String uri, WebRequestError error) {
             if (uri == null || ServerPrefs.isServer(MainActivity.this, uri)) {
-                main.post(() -> offline.setVisibility(View.VISIBLE));
+                main.post(() -> { hideLoading(); offline.setVisibility(View.VISIBLE); });
             }
             return null;
         }
@@ -330,8 +361,19 @@ public class MainActivity extends Activity {
     private class Progress implements GeckoSession.ProgressDelegate {
         @Override
         public void onPageStop(GeckoSession s, boolean success) {
-            if (success) offline.setVisibility(View.GONE);
+            if (success) { offline.setVisibility(View.GONE); hideLoading(); }
         }
+    }
+
+    private class Content implements GeckoSession.ContentDelegate {
+        @Override
+        public void onFirstContentfulPaint(GeckoSession s) { main.post(MainActivity.this::hideLoading); }
+
+        @Override
+        public void onCrash(GeckoSession s) { main.post(MainActivity.this::restartSession); }
+
+        @Override
+        public void onKill(GeckoSession s) { main.post(MainActivity.this::restartSession); }
     }
 
     private class Permissions implements GeckoSession.PermissionDelegate {
