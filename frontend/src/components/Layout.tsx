@@ -43,7 +43,7 @@ export function Layout() {
                   py-2 desktop:py-1.5 desktop:px-3 rounded-[10px]
                   transition-colors
                   ${isActive
-                    ? 'bg-[color:var(--color-primary-soft)] text-[color:var(--color-primary)]'
+                    ? 'bg-[color:var(--color-primary-soft)] text-[color:var(--color-primary-text)]'
                     : 'text-[color:var(--color-text-2)] hover:text-[color:var(--color-text-1)] hover:bg-[color:var(--color-surface)]'}
                 `}
               >

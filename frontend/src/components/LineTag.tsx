@@ -3,6 +3,7 @@
 
 import { Link } from 'react-router-dom';
 import { useRoutesIndex } from '../store/routesIndex';
+import { inkOn } from '../lib/ink';
 
 type Size = 'sm' | 'md';
 
@@ -30,9 +31,12 @@ export function LineTag({ name, color, size = 'md', routeId, linked = true, clas
   const { byName } = useRoutesIndex();
   const target = routeId ?? byName(name)?.route_id ?? null;
   const bg = colorFallback(color);
+  // M1's yellow and M5's orange can't carry white text; every other STB
+  // line colour can (lib/ink, the rule ArrivalsPanel already used).
+  const ink = inkOn(bg);
   const baseClass = `
     inline-flex items-center justify-center
-    rounded-md font-bold tracking-tight text-white
+    rounded-md font-bold tracking-tight
     ${SIZE_CLASS[size]}
     ${className ?? ''}
   `;
@@ -42,7 +46,7 @@ export function LineTag({ name, color, size = 'md', routeId, linked = true, clas
       <Link
         to={`/lines/${encodeURIComponent(target)}`}
         className={`${baseClass} hover:brightness-110 transition`}
-        style={{ background: bg }}
+        style={{ background: bg, color: ink }}
         // Stop propagation so wrapping panels don't intercept this nav.
         onClick={(e) => e.stopPropagation()}
       >
@@ -51,7 +55,7 @@ export function LineTag({ name, color, size = 'md', routeId, linked = true, clas
     );
   }
   return (
-    <span className={baseClass} style={{ background: bg }}>
+    <span className={baseClass} style={{ background: bg, color: ink }}>
       {name}
     </span>
   );

@@ -4,7 +4,9 @@ import android.app.Activity;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.view.View;
 import android.widget.EditText;
+import android.widget.ScrollView;
 import android.widget.TextView;
 
 import java.util.concurrent.ExecutorService;
@@ -38,8 +40,8 @@ public class SetupActivity extends Activity {
     private String[] read() {
         String h = ServerPrefs.normalize(home.getText().toString());
         String n = ServerPrefs.normalize(net.getText().toString());
-        if (h == null || n == null) { status.setText(R.string.setup_bad_url); return null; }
-        if (h.isEmpty() && n.isEmpty()) { status.setText(R.string.setup_need_one); return null; }
+        if (h == null || n == null) { say(R.string.setup_bad_url, true); return null; }
+        if (h.isEmpty() && n.isEmpty()) { say(R.string.setup_need_one, true); return null; }
         home.setText(h);
         net.setText(n);
         return new String[] { h, n };
@@ -48,12 +50,32 @@ public class SetupActivity extends Activity {
     private void test() {
         String[] a = read();
         if (a == null) return;
-        status.setText(R.string.setup_testing);
+        say(R.string.setup_testing, false);
         io.execute(() -> {
             String h = line(R.string.setup_home_short, a[0]);
             String n = line(R.string.setup_net_short, a[1]);
-            main.post(() -> status.setText(h + "\n" + n));
+            main.post(() -> {
+                status.setTextColor(getColor(R.color.text1));
+                status.setText(h + "\n" + n);
+                showMessage();
+            });
         });
+    }
+
+    /** One message under the fields; something the user got wrong is red. */
+    private void say(int res, boolean error) {
+        status.setTextColor(getColor(error ? R.color.bad : R.color.text1));
+        status.setText(res);
+        showMessage();
+    }
+
+    /**
+     * The message grows the page, which pushed Test and Save off the bottom
+     * edge: scroll down so the message and the buttons are both in view.
+     */
+    private void showMessage() {
+        ScrollView scroll = findViewById(R.id.scroll);
+        if (scroll != null) scroll.post(() -> scroll.fullScroll(View.FOCUS_DOWN));
     }
 
     private String line(int label, String url) {

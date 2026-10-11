@@ -31,8 +31,9 @@ const SOURCE_URL: Record<TransitSource, string> = {
 // (same way the OSM credit works). Each source becomes an `<a>` with
 // `target="_blank"` and `rel="noopener noreferrer"` so the click opens
 // the upstream's site in a new tab without leaking the back-reference.
-// Green text matches --color-primary so the credit reads as branded
-// without being loud.
+// The link colour comes from `.leaflet-control-attribution a` in
+// styles.css (--color-primary-text), so it follows the theme instead of
+// carrying a hardcoded green that went unreadable on the light palette.
 function formatSources(sources: TransitSource[], t: Translate): string {
   const seen = new Set<TransitSource>();
   const ordered: TransitSource[] = [];
@@ -43,7 +44,7 @@ function formatSources(sources: TransitSource[], t: Translate): string {
   }
   if (ordered.length === 0) return '';
   const links = ordered.map((s) =>
-    `<a href="${SOURCE_URL[s]}" target="_blank" rel="noopener noreferrer" style="color:#33AA44">${s}</a>`,
+    `<a href="${SOURCE_URL[s]}" target="_blank" rel="noopener noreferrer">${s}</a>`,
   );
   return t('Transit data: {sources}', { sources: links.join(' | ') });
 }
@@ -54,7 +55,7 @@ export function WeatherAttribution() {
   const t = useT();
   const map = useMap();
   const text = t('Weather: {source}', {
-    source: '<a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer" style="color:#33AA44">Open-Meteo</a>',
+    source: '<a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer">Open-Meteo</a>',
   });
   useEffect(() => {
     const ctrl = map.attributionControl;

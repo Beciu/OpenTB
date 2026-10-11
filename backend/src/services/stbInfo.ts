@@ -288,11 +288,16 @@ function triggerCooldown(url: string, tokenWasInvalidated: boolean): void {
   // back off.
   cooldownIsSoft = tokenWasInvalidated && consecutive412s === 1;
   if (wasInactive || !cooldownLogged) {
-    log.warn(
+    // A soft rotation is the designed path — info.stb's per-token budget
+    // runs out every ~25-30 calls and we mint a new token without
+    // waiting. At warn level that was ~1,600 lines a day, which buried
+    // the warnings that do need looking at; only a real cooldown warns.
+    const line =
       `info.stb 412 throttle — ${cooldownIsSoft ? 'token rotated, no wait' : `pausing all workers for ${durationMs}ms`}` +
-      (consecutive412s > 1 ? ` (consecutive ${consecutive412s})` : ''),
-      { url, consecutive: consecutive412s, soft: cooldownIsSoft },
-    );
+      (consecutive412s > 1 ? ` (consecutive ${consecutive412s})` : '');
+    const fields = { url, consecutive: consecutive412s, soft: cooldownIsSoft };
+    if (cooldownIsSoft) log.info(line, fields);
+    else log.warn(line, fields);
     cooldownLogged = true;
     // Reset the log dedupe flag a bit after the cooldown clears so the
     // next genuinely-new throttle event gets logged again.

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { inkOn } from '../lib/ink';
 import { Link } from 'react-router-dom';
 import DOMPurify from 'dompurify';
 import type { Alert, AlertsResponse, ArrivalLine, StopArrivalsResponse, UpcomingEntry } from '../types';
@@ -791,18 +792,6 @@ function LiveDot({ t }: { t: Translate }) {
       <span className="relative w-3.5 h-3.5 rounded-full bg-[color:var(--color-ok)]" />
     </span>
   );
-}
-
-// Dark ink on light backgrounds, white on the rest (WCAG relative
-// luminance; 0.4 keeps white on the mode reds, greens and blues).
-function inkOn(hex: string): string {
-  const m = /^#?([0-9a-f]{6})$/i.exec(hex);
-  if (!m) return '#FFFFFF';
-  const [r, g, b] = [0, 2, 4].map((i) => {
-    const c = parseInt(m[1].slice(i, i + 2), 16) / 255;
-    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-  });
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.4 ? '#1C2027' : '#FFFFFF';
 }
 
 // "1.9 km" -> "1,9 km" in Romanian.

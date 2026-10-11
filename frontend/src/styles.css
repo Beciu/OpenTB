@@ -53,9 +53,10 @@
 
   --color-text-1:      #ECEEF2;     /* primary text */
   --color-text-2:      #A2A8B5;     /* muted text */
-  --color-text-3:      #6E7484;     /* faint text / hints */
+  --color-text-3:      #9096A6;     /* faint text / hints — 4.8:1 on surface (AA) */
 
   --color-primary:     #33AA44;     /* STB green — buttons, active tab, focus */
+  --color-primary-text:#33AA44;     /* green for small text (see light) */
   --color-primary-soft:#33AA4424;   /* translucent fill */
   --color-primary-ink: #1c2027;     /* text on top of green */
 
@@ -95,7 +96,8 @@
 
   --color-text-1:      #ECEEF2;
   --color-text-2:      #A8AFBC;
-  --color-text-3:      #737A88;
+  --color-text-3:      #7C8391;
+  --color-primary-text:#33AA44;
 
   --color-primary:     #33AA44;
   --color-primary-soft:#33AA4426;
@@ -128,10 +130,11 @@
 
   --color-text-1:      #1B1F27;
   --color-text-2:      #545C6B;
-  --color-text-3:      #858D9C;
+  --color-text-3:      #68707E;
 
-  --color-primary:     #2E9C3E;
-  --color-primary-soft:#2E9C3E1F;
+  --color-primary:     #277F33;
+  --color-primary-text:#1B6624;     /* 6:1 on the active-tab pill at 11px */
+  --color-primary-soft:#277F331F;
   --color-primary-ink: #FFFFFF;
 
   --color-gold:        #A8710F;
@@ -196,8 +199,16 @@ body,
   border-radius: var(--radius-md);
   transition: background 120ms ease, transform 120ms ease, filter 120ms ease;
 }
-@media (hover: hover) { .btn-primary:not(:disabled):hover { background: #f08363; } }
-.btn-primary:not(:disabled):active { background: #f08363; transform: translateY(1px); }
+/* A green button brightens on hover and dips when pressed; it used to
+   turn salmon (#f08363), a leftover from the danger button. */
+@media (hover: hover) {
+  .btn-primary:not(:disabled):hover { background: var(--color-primary); filter: brightness(1.12); }
+}
+.btn-primary:not(:disabled):active {
+  background: var(--color-primary);
+  filter: brightness(0.94);
+  transform: translateY(1px);
+}
 .btn-primary:disabled {
   background: var(--color-surface-2);
   color: var(--color-text-3);
@@ -315,11 +326,15 @@ body,
     border-top-left-radius: 0;
     line-height: 1.25rem;
     padding: 0 8px !important;
+    /* Fade the trailing edge so a credit line longer than the screen
+       reads as "swipe for more" instead of a word chopped in half. */
+    -webkit-mask-image: linear-gradient(to left, transparent 0, #000 24px);
+    mask-image: linear-gradient(to left, transparent 0, #000 24px);
   }
   .leaflet-bottom.leaflet-right .leaflet-control-attribution::-webkit-scrollbar { display: none; }
 }
 .leaflet-control-attribution a {
-  color: var(--color-primary) !important;
+  color: var(--color-primary-text) !important;
   text-decoration: none;
 }
 .leaflet-control-attribution a:active,

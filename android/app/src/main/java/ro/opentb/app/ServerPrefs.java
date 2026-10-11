@@ -52,10 +52,21 @@ final class ServerPrefs {
         return s;
     }
 
+    /**
+     * Whether a scheme-less address is a machine on the local network, which
+     * almost always serves plain http. A name with no dot in it ("pi2w",
+     * "beciunas") is a LAN hostname: guessing https for those sent people to
+     * a port that isn't listening and then told them the server was down.
+     */
     private static boolean looksLocal(String s) {
         String h = s.split("[:/]")[0].toLowerCase();
-        return h.equals("localhost") || h.endsWith(".local") || h.startsWith("192.168.")
-                || h.startsWith("10.") || h.matches("172\\.(1[6-9]|2\\d|3[01])\\..*");
+        if (h.isEmpty()) return false;
+        if (!h.contains(".")) return true;                       // single-label LAN name
+        for (String suffix : new String[]{".local", ".lan", ".home", ".internal", ".localdomain"}) {
+            if (h.endsWith(suffix)) return true;
+        }
+        return h.equals("localhost") || h.startsWith("192.168.") || h.startsWith("10.")
+                || h.startsWith("127.") || h.matches("172\\.(1[6-9]|2\\d|3[01])\\..*");
     }
 
     /** Whether an OpenTB server answers at this address (a short API call). */
