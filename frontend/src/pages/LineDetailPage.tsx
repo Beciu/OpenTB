@@ -1,4 +1,5 @@
 import { tapThenAct } from '../lib/mapTap';
+import { useBackCloses } from '../lib/backCloses';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import L from 'leaflet';
@@ -17,6 +18,7 @@ import type {
   DeviationStatus,
   LatLon,
   Route,
+  RouteGroup,
   RouteShapeResponse,
   RouteVehicle,
   Stop,
@@ -40,6 +42,7 @@ import { OneFingerZoom } from '../components/OneFingerZoom';
 import { MapAutoInvalidate } from '../components/MapAutoInvalidate';
 import { DebugIsland, type DebugFact } from '../components/DebugIsland';
 import { DataSourceAttribution, type TransitSource } from '../components/DataSourceAttribution';
+import { CrosshairIcon, FlyToUser, UserMarker, useMyLocation } from '../components/MyLocation';
 
 // Map vehicles and the stop panel refresh together, every 10 s.
 const REFRESH_MS = 10_000;
@@ -48,7 +51,12 @@ const REFRESH_MS = 10_000;
 const TRACE_MS = 3_500;
 const TRACE_PAUSE_MS = 1_200;
 
-type Direction = 'tour' | 'retour' | 'both';
+// A split line (M5, lib/lineGroups) also has 'hub' (every branch towards
+// the end they share) and 'to-<branch route_id>' (one branch away from it).
+type Direction = 'tour' | 'retour' | 'both' | 'hub' | `to-${string}`;
+
+// One direction of one branch of a split line.
+type Branch = { routeId: string; terminus: string; dir: 0 | 1; shape: LatLon[]; stops: Stop[] };
 
 export function LineDetailPage() {
   // Why the bell couldn't follow this line (notifications blocked).
@@ -67,7 +75,8 @@ export function LineDetailPage() {
   const locale = useLocale();
   const urlDir = searchParams.get('dir');
   const directionFromUrl: Direction =
-    urlDir === 'tour' || urlDir === 'retour' ? urlDir : 'both';
+    urlDir === 'tour' || urlDir === 'retour' || urlDir === 'hub' ? urlDir
+      : urlDir?.startsWith('to-') ? urlDir as Direction : 'both';
   const arrivalsSource = useSettings((s) => s.arrivalsSource);
   const arrivalsHorizonSec = useSettings((s) => s.arrivalsHorizonSec);
 
@@ -80,6 +89,8 @@ export function LineDetailPage() {
   const [route, setRoute] = useState<Route | null>(null);
   const [shape, setShape] = useState<RouteShapeResponse | null>(null);
   const [routeStopsByDir, setRouteStopsByDir] = useState<{ source: 'gtfs' | 'info_stb'; tour: Stop[]; retour: Stop[] } | null>(null);
+  // A split line's branches, each direction on its own (null otherwise).
+  const [branches, setBranches] = useState<Branch[] | null>(null);
   const [vehicles, setVehicles] = useState<RouteVehicle[] | null>(null);
   const [vehiclesSource, setVehiclesSource] = useState<'info_stb' | 'mobi' | null>(null);
   const [vehiclesUpdatedAt, setVehiclesUpdatedAt] = useState<number | null>(null);
@@ -101,6 +112,9 @@ export function LineDetailPage() {
   const [alerts, setAlerts] = useState<Alert[] | null>(null);
 
   // Right-panel state — only one open at a time
+  // The phone's position: the dot shows once location is allowed; the
+  // view stays on the route until the locate button is tapped.
+  const { userLoc, userVersion, locating, canLocate, onLocateTap } = useMyLocation({ centreOnOpen: false });
   const [selectedStop, setSelectedStop] = useState<Stop | null>(null);
   const [selectedVehicle, setSelectedVehicle] = useState<RouteVehicle | null>(null);
   const [arrivals, setArrivals] = useState<StopArrivalsResponse | null>(null);
@@ -108,15 +122,52 @@ export function LineDetailPage() {
   const [arrivalsError, setArrivalsError] = useState<string | null>(null);
   const [arrivalsUpdatedAt, setArrivalsUpdatedAt] = useState<number | null>(null);
 
-  // Initial route + shape + alerts fetch
+  // Initial route + shape + stops + alerts fetch. Shape and stops are
+  // asked for alongside the route; a split line's (M5) come from its
+  // branches instead, once the route says it is one.
   useEffect(() => {
     if (!routeId) return;
     let cancelled = false;
+    setRoute(null); setShape(null); setRouteStopsByDir(null); setBranches(null); setError(null);
+    const shapeP = fetchRouteShape(routeId);
+    const stopsP = fetchRouteStopsByDirection(routeId);
+    shapeP.catch(() => undefined);
+    stopsP.catch(() => undefined);
+    const noStops = { source: 'gtfs' as const, tour: [], retour: [] };
     fetchRoute(routeId)
-      .then((r) => !cancelled && setRoute(r))
-      .catch((e: Error) => !cancelled && setError(e.message));
-    fetchRouteShape(routeId)
-      .then((s) => !cancelled && setShape(s))
+      .then(async (r) => {
+        if (cancelled) return;
+        setRoute(r);
+        const members = r.group?.members;
+        if (!members) {
+          shapeP
+            .then((sh) => !cancelled && setShape(sh))
+            .catch((e: Error) => !cancelled && setError(e.message));
+          stopsP
+            .then((d) => !cancelled && setRouteStopsByDir(d))
+            .catch(() => !cancelled && setRouteStopsByDir(noStops));
+          return;
+        }
+        const parts = await Promise.all(members.map(async (m) => {
+          const [sh, st] = await Promise.all([
+            fetchRouteShape(m.route_id),
+            fetchRouteStopsByDirection(m.route_id).catch(() => noStops),
+          ]);
+          return { m, sh, st };
+        }));
+        if (cancelled) return;
+        // The first branch's answers stand for the line's data sources.
+        setShape(parts[0].sh);
+        setRouteStopsByDir({
+          source: parts[0].st.source,
+          tour: parts.flatMap((x) => x.st.tour),
+          retour: parts.flatMap((x) => x.st.retour),
+        });
+        setBranches(parts.flatMap(({ m, sh, st }) => [
+          { routeId: m.route_id, terminus: m.terminus, dir: 0 as const, shape: sh.tour, stops: st.tour },
+          { routeId: m.route_id, terminus: m.terminus, dir: 1 as const, shape: sh.retour, stops: st.retour },
+        ]));
+      })
       .catch((e: Error) => !cancelled && setError(e.message));
     // Fetch all alerts here; the per-line + age filter happens once we
     // know the route's short name (see filteredAlerts below).
@@ -142,16 +193,6 @@ export function LineDetailPage() {
         (n.created_at ?? 0) > fiveDaysAgo,
     );
   }, [alerts, route]);
-
-  // Stops along the route
-  useEffect(() => {
-    if (!routeId) return;
-    let cancelled = false;
-    fetchRouteStopsByDirection(routeId)
-      .then((d) => !cancelled && setRouteStopsByDir(d))
-      .catch(() => !cancelled && setRouteStopsByDir({ source: 'gtfs', tour: [], retour: [] }));
-    return () => { cancelled = true; };
-  }, [routeId]);
 
   // Keep the selected vehicle's metadata in sync with the live poll so
   // the info panel reflects fresh passenger count / AC / position
@@ -179,7 +220,9 @@ export function LineDetailPage() {
   const arrivalsAbortRef = useRef<AbortController | null>(null);
   useEffect(() => {
     if (!routeId || !route) return;
-    const liveVehicles = route.capabilities.live_vehicles;
+    // A split line's vehicles stay per branch; only M5 is split and
+    // metro has no live positions, so its page has none.
+    const liveVehicles = route.capabilities.live_vehicles && !route.group?.members;
     if (!liveVehicles) {
       setVehicles(null);
       setVehiclesSource(null);
@@ -293,13 +336,29 @@ export function LineDetailPage() {
   const showTour = direction === 'tour' || direction === 'both';
   const showRetour = direction === 'retour' || direction === 'both';
 
+  // A split line (M5): the branch directions on show. 'tour' / 'retour'
+  // (older links) mean away from / towards the hub.
+  const group = route?.group?.members ? route.group : null;
+  const visibleBranches = useMemo<Branch[]>(() => {
+    if (!branches || !group) return [];
+    const toHub = (b: Branch) => b.dir === group.hub_direction;
+    if (direction === 'hub' || direction === 'retour') return branches.filter(toHub);
+    if (direction === 'tour') return branches.filter((b) => !toHub(b));
+    if (direction.startsWith('to-')) {
+      const id = direction.slice(3);
+      return branches.filter((b) => b.routeId === id && !toHub(b));
+    }
+    return branches;
+  }, [branches, group, direction]);
+
   // Concatenated for FitBounds + subtitle math; not rendered as one
   // polyline (we render the two halves separately for animation colour).
   const visibleShape = useMemo<LatLon[]>(() => {
+    if (group) return visibleBranches.flatMap((b) => b.shape);
     if (direction === 'tour') return tourShape;
     if (direction === 'retour') return retourShape;
     return [...tourShape, ...retourShape];
-  }, [direction, tourShape, retourShape]);
+  }, [group, visibleBranches, direction, tourShape, retourShape]);
 
   const directionVehicles = useMemo<RouteVehicle[]>(() => {
     if (!vehicles) return [];
@@ -321,11 +380,14 @@ export function LineDetailPage() {
   // regardless of which direction's platform shows up first.
   const routeStops = useMemo<Stop[]>(() => {
     if (!routeStopsByDir) return [];
-    if (direction === 'tour') return routeStopsByDir.tour;
-    if (direction === 'retour') return routeStopsByDir.retour;
+    if (!group && direction === 'tour') return routeStopsByDir.tour;
+    if (!group && direction === 'retour') return routeStopsByDir.retour;
+    const all = group
+      ? visibleBranches.flatMap((b) => b.stops)
+      : [...routeStopsByDir.tour, ...routeStopsByDir.retour];
     const seen = new Set<string>();
     const merged: Stop[] = [];
-    for (const s of [...routeStopsByDir.tour, ...routeStopsByDir.retour]) {
+    for (const s of all) {
       // ~1 m precision is enough to call two stops "the same location"
       // without false-positiving on genuinely close stops elsewhere.
       const key = `${s.stop_lat.toFixed(5)},${s.stop_lon.toFixed(5)}`;
@@ -334,7 +396,7 @@ export function LineDetailPage() {
       merged.push(s);
     }
     return merged;
-  }, [routeStopsByDir, direction]);
+  }, [routeStopsByDir, direction, group, visibleBranches]);
 
   // Stable refs — RouteStops + VehicleMarkers run their build effect on
   // [..., onSelect] deps. If the function reference changed every render,
@@ -347,8 +409,11 @@ export function LineDetailPage() {
     setSelectedVehicle(v); setSelectedStop(null);
   }, []);
   const closePanel = () => { setSelectedStop(null); setSelectedVehicle(null); };
+  // The phone's back button closes the panel before it leaves the line.
+  useBackCloses(selectedStop != null || selectedVehicle != null, closePanel);
 
-  const liveCapable = route?.capabilities.live_vehicles ?? false;
+  const liveCapable = !group && (route?.capabilities.live_vehicles ?? false);
+  const ready = group ? branches != null : shape != null;
   const subtitle = route
     ? liveCapable
       ? t(
@@ -386,7 +451,7 @@ export function LineDetailPage() {
               <BackIcon /> {t('Lines')}
             </Link>
             {route && (
-              <LineBell routeId={route.route_id} name={route.route_short_name} onBlocked={setBellNote} variant="header" />
+              <LineBell routeId={route.route_id} name={route.route_short_name} onBlocked={setBellNote} variant="header" alsoIds={group?.members?.map((m) => m.route_id)} />
             )}
             </>
           }
@@ -395,14 +460,18 @@ export function LineDetailPage() {
           <p role="status" className="px-4 pt-2 text-[12px] text-[color:var(--color-danger)]">{bellNote}</p>
         )}
 
+        {group ? (
+          <GroupDirectionToggle value={direction} onChange={setDirection} disabled={!ready} group={group} t={t} />
+        ) : (
         <DirectionToggle
           value={direction}
           onChange={setDirection}
-          disabled={!shape}
+          disabled={!ready}
           tourLabel={routeStopsByDir?.tour.at(-1)?.stop_name}
           retourLabel={routeStopsByDir?.retour.at(-1)?.stop_name}
           t={t}
         />
+        )}
 
         <div className="relative flex-1 min-h-0">
           {error && (
@@ -413,7 +482,7 @@ export function LineDetailPage() {
               </div>
             </div>
           )}
-          {!shape && !error && (
+          {!ready && !error && (
             <div className="absolute inset-0 z-10 flex items-center justify-center bg-[color:var(--color-canvas)]">
               <p className="text-[13px] text-[color:var(--color-text-2)]">{t('Fetching route shape…')}</p>
             </div>
@@ -455,7 +524,10 @@ export function LineDetailPage() {
              *                     lines competing for attention.
              * `vector-effect: non-scaling-stroke` (via the className) keeps
              * stroke width constant through zoom. */}
-            {showTour && tourShape.length > 0 && (
+            {group && (
+              <GroupLines branches={visibleBranches} all={direction === 'both'} hubDirection={group.hub_direction} renderer={mapRenderer} />
+            )}
+            {!group && showTour && tourShape.length > 0 && (
               <Polyline
                 positions={tourShape}
                 pathOptions={{
@@ -467,7 +539,7 @@ export function LineDetailPage() {
                 }}
               />
             )}
-            {showRetour && retourShape.length > 0 && (
+            {!group && showRetour && retourShape.length > 0 && (
               <Polyline
                 positions={retourShape}
                 pathOptions={{
@@ -479,7 +551,7 @@ export function LineDetailPage() {
                 }}
               />
             )}
-            {direction === 'both' ? (
+            {group ? null : direction === 'both' ? (
               tourShape.length > 0 && retourShape.length > 0 && (
                 <CombinedAnimatedPolyline
                   tour={tourShape}
@@ -516,7 +588,33 @@ export function LineDetailPage() {
                 retourShape={retourShape}
               />
             )}
+            <UserMarker pos={userLoc} />
+            <FlyToUser pos={userLoc} version={userVersion} />
           </MapContainer>
+          {canLocate && (
+            <button
+              onClick={onLocateTap}
+              disabled={locating}
+              aria-label={userLoc ? t('Centre map on my location') : t('Find my location')}
+              // Bottom-left like on the map page; an open stop or
+              // vehicle panel covers it on phones.
+              className="
+                absolute left-4 z-[1000]
+                bottom-[calc(1rem+var(--attr-lift,0px))]
+                w-12 h-12 rounded-full
+                bg-[color:var(--color-surface)]
+                border border-[color:var(--color-line)]
+                text-[color:var(--color-primary)]
+                hover:bg-[color:var(--color-surface-2)]
+                disabled:opacity-60 disabled:cursor-progress
+                shadow-[var(--shadow-pop)]
+                flex items-center justify-center
+                transition-colors
+              "
+            >
+              <CrosshairIcon spinning={locating} />
+            </button>
+          )}
 
         </div>
 
@@ -648,6 +746,116 @@ function DirectionToggle({
         </button>
       </div>
     </div>
+  );
+}
+
+/* ---------- Split line (M5): destinations and branches ---------- */
+
+// The direction picker of a split line: everything, towards the end the
+// branches share, or out to one branch's end. Two columns on phones (four
+// buttons don't fit in a row), one row on wider screens.
+function GroupDirectionToggle({
+  value, onChange, disabled, group, t,
+}: {
+  value: Direction;
+  onChange: (d: Direction) => void;
+  disabled: boolean;
+  group: RouteGroup;
+  t: Translate;
+}) {
+  const btnBase =
+    'min-h-[40px] desktop:min-h-0 px-3 py-2 desktop:py-1 rounded-full text-[12px] font-semibold ' +
+    'transition-colors flex items-center justify-center gap-1.5 min-w-0';
+  const btnActive =
+    'bg-[color:var(--color-primary)] text-[color:var(--color-primary-ink)]';
+  const btnIdle =
+    'text-[color:var(--color-text-2)] hover:text-[color:var(--color-text-1)]';
+  const toHub = value === 'hub' || value === 'retour';
+  const options: Array<{ key: Direction; on: boolean; label: string; title: string; icon: React.ReactNode }> = [
+    { key: 'both', on: value === 'both', label: t('All'), title: t('Show every direction'), icon: <BothDirectionsIcon /> },
+    { key: 'hub', on: toHub, label: group.hub, title: t('Toward {name}', { name: group.hub }), icon: <ArrowLeftIcon /> },
+    ...(group.members ?? []).map((m) => ({
+      key: `to-${m.route_id}` as Direction,
+      // 'tour' (an older link): every branch out of the hub.
+      on: value === `to-${m.route_id}` || value === 'tour',
+      label: m.terminus,
+      title: t('Toward {name}', { name: m.terminus }),
+      icon: <ArrowRightIcon />,
+    })),
+  ];
+  return (
+    <div
+      className={`
+        shrink-0 px-4 py-2.5
+        bg-[color:var(--color-canvas-2)]
+        border-b border-[color:var(--color-line-soft)]
+        ${disabled ? 'opacity-50 pointer-events-none' : ''}
+      `}
+    >
+      <div className="
+        grid grid-cols-2 gap-1 md:inline-flex md:items-center
+        bg-[color:var(--color-surface)] border border-[color:var(--color-line)]
+        rounded-[22px] md:rounded-full p-1
+      ">
+        {options.map((o) => (
+          <button
+            key={o.key}
+            onClick={() => onChange(o.key)}
+            aria-pressed={o.on}
+            className={`${btnBase} ${o.on ? btnActive : btnIdle}`}
+            title={o.title}
+          >
+            {o.icon}
+            <span className="truncate">{o.label}</span>
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+// A split line's branch directions on the map: the grey line under each,
+// and the trace over it. Showing everything, each branch runs its trip
+// out and back in the combined colour; otherwise out in the outbound
+// colour, towards the hub in the inbound one.
+function GroupLines({
+  branches, all, hubDirection, renderer,
+}: {
+  branches: Branch[];
+  all: boolean;
+  hubDirection: 0 | 1;
+  renderer: L.Renderer;
+}) {
+  const pairs = useMemo(() => {
+    const ids = [...new Set(branches.map((b) => b.routeId))];
+    return ids.map((id) => ({
+      id,
+      out: branches.find((b) => b.routeId === id && b.dir !== hubDirection)?.shape ?? [],
+      back: branches.find((b) => b.routeId === id && b.dir === hubDirection)?.shape ?? [],
+    }));
+  }, [branches, hubDirection]);
+  return (
+    <>
+      {branches.filter((b) => b.shape.length > 0).map((b) => (
+        <Polyline
+          key={`grey-${b.routeId}-${b.dir}`}
+          positions={b.shape}
+          pathOptions={{ color: '#3a4250', weight: 5, opacity: 0.85, renderer, className: 'opentb-route-line' }}
+        />
+      ))}
+      {all
+        ? pairs.map((p) => (
+            <CombinedAnimatedPolyline key={`trace-${p.id}`} tour={p.out} retour={p.back} renderer={renderer} />
+          ))
+        : branches.filter((b) => b.shape.length > 1).map((b) => (
+            <AnimatedPolyline
+              key={`trace-${b.routeId}-${b.dir}`}
+              shape={b.shape}
+              direction={b.dir === hubDirection ? 'retour' : 'tour'}
+              renderer={renderer}
+            />
+          ))}
+    </>
   );
 }
 

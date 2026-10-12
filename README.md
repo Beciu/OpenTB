@@ -32,9 +32,10 @@ then builds, starts and prints the address. More in
 
 **[⬇ Download the latest APK from Releases](https://github.com/Beciu/OpenTB/releases/latest)**:
 Android 8.0 or newer. On first start it asks for your OpenTB server's
-address: the home-network one, the internet one, or both. It uses the home
-one when it answers and the internet one everywhere else; change them any
-time in **Settings → About → Server address**. The app shows the server's
+address: the home-network one, the internet one, or both. It uses the
+internet one whenever it answers and the home one only as a backup (no
+internet, or a server not yet open to it); change them any time in
+**Settings → About → Server address**. The app shows the server's
 own OpenTB, so server updates reach it without a new APK.
 
 ### Which APK do I need?
@@ -105,13 +106,18 @@ follows *Settings → App logo*. Building it yourself:
 
 - **Lines index** — every line, grouped by mode (metro / tram / trolleybus
   / bus), searchable by number, colour-coded with the actual STB palette.
+  M5, which forks at Romancierilor, is one line: its two branches stay
+  separate in the data (alerts and bells work per branch) but show as a
+  single M5.
 
   <img src="docs/screenshots/lines.webp" alt="Lines index" width="100%">
 
 - **Line detail** — animated route polyline, live vehicle markers refreshed
   every 10 s, tour ⇄ retour toggle, all stops along the route, contextual
   alerts filtered to that line. Tour/retour selection is preserved in the
-  URL for deep linking.
+  URL for deep linking. M5 shows its whole Y, with a choice of towards
+  Eroilor 2, Valea Ialomiței or Râul Doamnei. Your position shows as a blue
+  dot, and the locate button centres the map on you.
 
   <img src="docs/screenshots/line-detail.webp" alt="Line detail" width="100%">
 
@@ -122,7 +128,9 @@ follows *Settings → App logo*. Building it yourself:
 
 - **Faulty AC list** — community-curated, instance-local list of vehicles
   with broken air-conditioning. Reports surface as red "No AC" badges
-  across the rest of the app.
+  across the rest of the app. The two counters (your device's reports and
+  the whole server's) open the reports they count, for anyone using that
+  server; device names never leave it.
 
   <img src="docs/screenshots/ac.webp" alt="Faulty AC list" width="100%">
 

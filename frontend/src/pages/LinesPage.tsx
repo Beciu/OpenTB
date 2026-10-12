@@ -5,6 +5,7 @@ import type { Route, VehicleClass } from '../types';
 import { PageHeader } from '../components/PageHeader';
 import { LineBell } from '../components/LineBell';
 import { useT, type Translate } from '../lib/i18n';
+import { oneEntryPerLine } from '../lib/lineGroups';
 
 function useDebounced<T>(value: T, ms: number): T {
   const [v, setV] = useState(value);
@@ -44,7 +45,7 @@ export function LinesPage() {
   useEffect(() => {
     let cancelled = false;
     fetchRoutes()
-      .then((d) => !cancelled && setRoutes(d))
+      .then((d) => !cancelled && setRoutes(oneEntryPerLine(d)))
       .catch((e: Error) => !cancelled && setError(e.message));
     return () => { cancelled = true; };
   }, []);
@@ -115,8 +116,9 @@ export function LinesPage() {
               </header>
               {/* flex-wrap rather than grid so tiles auto-size to content.
                   Short names (like "1" or "M2") stay compact at min-width
-                  72px; long names ("M5 → Râul Doamnei") get a wider tile
-                  with the text on a single line. */}
+                  72px; longer names get a wider tile with the text on a
+                  single line. A split line (M5) is one tile
+                  (lib/lineGroups). */}
               <ul className="flex flex-wrap gap-2">
                 {entries.map((r) => (
                   <li key={r.route_id} className="relative">
@@ -145,7 +147,7 @@ export function LinesPage() {
                         {r.route_short_name}
                       </span>
                     </Link>
-                    <LineBell routeId={r.route_id} name={r.route_short_name} onBlocked={setBellNote} />
+                    <LineBell routeId={r.route_id} name={r.route_short_name} onBlocked={setBellNote} alsoIds={r.group?.members?.map((m) => m.route_id)} />
                   </li>
                 ))}
               </ul>

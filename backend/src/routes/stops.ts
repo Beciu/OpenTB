@@ -34,6 +34,7 @@ import {
   type Capabilities,
 } from '../services/dataPolicy.js';
 import { log } from '../log.js';
+import { groupOfRoute, type RouteGroupInfo } from '../services/routeOverrides.js';
 
 export const stopsRouter = new Hono();
 
@@ -194,6 +195,9 @@ type ArrivalLine = {
   // for what comes after the latest live one. Frontend takes a
   // user-configurable slice (default 4).
   vehicles_upcoming: UpcomingEntry[];
+  // The split line this route belongs to (M5), so the app can show its
+  // branches as one line. null for every other route.
+  group?: RouteGroupInfo | null;
 };
 
 type Source = 'live' | 'schedule' | 'both';
@@ -794,6 +798,6 @@ stopsRouter.get('/stops/:stopId/arrivals', async (c) => {
     now_unix: nowUnix,
     from_unix: windowMin,
     to_unix: windowMax,
-    lines,
+    lines: lines.map((l) => ({ ...l, group: groupOfRoute(l.id) })),
   });
 });

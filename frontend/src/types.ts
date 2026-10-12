@@ -95,7 +95,36 @@ export type Route = {
   alert_aliases: string[];
   capabilities: Capabilities;
   deviation_status: DeviationStatus;
+  // Set on the branches of a split line (M5): riders see them as one
+  // line. On the whole line (/routes/M5) it lists the branches.
+  group?: RouteGroup | null;
 };
+
+export type RouteGroup = {
+  id: string;
+  name: string;
+  // The end every branch shares, and the direction_id running to it.
+  hub: string;
+  hub_direction: 0 | 1;
+  // On a branch: its other end.
+  terminus?: string;
+  // On the whole line: its branches.
+  members?: Array<{ route_id: string; terminus: string }>;
+};
+
+/* ---------- AC report lists (AC tab counters) ---------- */
+
+export type AcReportListItem = {
+  reported_at: string;
+  vehicle: string;
+  status: AcReportStatus;
+  // The device name it was sent under; null before device names existed.
+  device: string | null;
+  class: VehicleClass | string;
+  model: string | null;
+};
+
+export type AcReportList = { total: number; reports: AcReportListItem[] };
 
 /* ---------- Stop arrivals ---------- */
 
@@ -144,6 +173,8 @@ export type ArrivalLine = {
   has_disability: boolean | null;
   operator: string | null;
   capabilities: Capabilities;
+  // The split line this route belongs to (M5), else null.
+  group?: RouteGroup | null;
   // Up to ~12 upcoming arrivals — live first (sorted by ETA ascending),
   // then schedule entries for what comes after the latest live one. The
   // UI takes a user-configurable slice (default 4).

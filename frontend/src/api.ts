@@ -1,6 +1,7 @@
 // Thin REST client over relative /api paths (proxied to the backend).
 
 import type {
+  AcReportList,
   AcReportStatus,
   AcReportsResponse,
   AlertsResponse,
@@ -202,6 +203,13 @@ export function fetchFleetInfo(fleet: string, signal?: AbortSignal): Promise<Fle
 // everyone on this server.
 export function fetchAcCounts(deviceName: string, signal?: AbortSignal): Promise<{ device: number | null; server: number }> {
   return getJSON<{ device: number | null; server: number }>(`/api/v1/ac-reports/counts?device=${encodeURIComponent(deviceName.trim())}`, { signal });
+}
+
+// The reports behind those counts, newest first: sent under a device
+// name, or (no name) every report made on this server.
+export function fetchAcReportList(deviceName: string | null, signal?: AbortSignal): Promise<AcReportList> {
+  const qs = deviceName == null ? '' : `?device=${encodeURIComponent(deviceName.trim())}`;
+  return getJSON<AcReportList>(`/api/v1/ac-reports/list${qs}`, { signal });
 }
 
 // The server's version, for Settings → About.

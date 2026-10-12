@@ -4,7 +4,7 @@ import { lineIncidents } from '../services/alertClassifier.js';
 import { db } from '../db/client.js';
 import { routes as routesTable } from '../db/schema.js';
 import { eq } from 'drizzle-orm';
-import { alertAliasesByRouteId } from '../services/routeOverrides.js';
+import { alertAliasesByRouteId, routeGroup } from '../services/routeOverrides.js';
 import { log } from '../log.js';
 
 export const alertsRouter = new Hono();
@@ -27,7 +27,17 @@ alertsRouter.get('/alerts', async (c) => {
     const untilQ = c.req.query('until');
 
     let acceptedNames: Set<string> | null = null;
-    if (routeIdQ) {
+    const group = routeIdQ ? routeGroup(routeIdQ) : null;
+    if (group) {
+      // A split line as a whole ("M5"): its name and every branch's.
+      acceptedNames = new Set([group.name]);
+      for (const m of group.members ?? []) {
+        const [row] = await db.select({ name: routesTable.routeShortName }).from(routesTable)
+          .where(eq(routesTable.routeId, m.route_id)).limit(1);
+        if (row) acceptedNames.add(row.name);
+        for (const a of alertAliasesByRouteId().get(m.route_id) ?? []) acceptedNames.add(a);
+      }
+    } else if (routeIdQ) {
       const rows = await db
         .select({ name: routesTable.routeShortName })
         .from(routesTable)

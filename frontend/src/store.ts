@@ -1,3 +1,6 @@
+// Before this store reads storage: in the Android app, the favourites and
+// settings brought from the server's other address (lib/appState).
+import './lib/appState';
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import type { StopArrivalsSource } from './types';
@@ -60,7 +63,7 @@ type SettingsState = {
   // Lines followed with the bell on the Lines tab, oldest first, each
   // with the same choices as a favourite stop.
   notifyLines: Record<string, StopNotify>;
-  // The name of the device AC reports are sent from ("Beciu's phone"),
+  // The name of the device AC reports are sent from ("Andrei's phone"),
   // typed in the AC tab and required to report; kept in the server's
   // report log file.
   deviceName: string;

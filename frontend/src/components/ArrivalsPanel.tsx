@@ -5,6 +5,7 @@ import DOMPurify from 'dompurify';
 import type { Alert, AlertsResponse, ArrivalLine, StopArrivalsResponse, UpcomingEntry } from '../types';
 import { fetchAlerts } from '../api';
 import { hasEta, lineKey, visibleLines } from '../lib/arrivals';
+import { groupArrivalLines, lineHref } from '../lib/lineGroups';
 import { alertText } from '../lib/alertText';
 import { formatDistance, formatEta, formatRelativeDate } from '../format';
 import { useT, vehicleClassLabel, useLang, useLocale, type Translate } from '../lib/i18n';
@@ -119,7 +120,8 @@ function useStableLines(data: StopArrivalsResponse | null, timetableOnly: boolea
   const orderRef = useRef<{ stopId: string; keys: string[] } | null>(null);
   return useMemo(() => {
     if (!data) return [];
-    const lines = visibleLines(data);
+    // A split line's branches read as one line (lib/lineGroups).
+    const lines = groupArrivalLines(visibleLines(data));
     const prev = orderRef.current?.stopId === data.stop.stop_id ? orderRef.current.keys : [];
     const byKey = new Map(lines.map((L) => [lineKey(L), L]));
     const liveShown = (L: ArrivalLine) =>
@@ -458,9 +460,10 @@ function LineBlock({ line, notice, t }: { line: ArrivalLine; notice: LineNotice 
   const operator = line.operator && line.operator !== 'stbsa' ? OPERATOR_NAMES[line.operator] ?? line.operator : null;
 
   // Each direction at the same stop deep-links to its own tour / retour
-  // view; null means the upstream didn't say, so the page opens on both.
-  const dirParam = line.direction === 0 ? 'tour' : line.direction === 1 ? 'retour' : null;
-  const href = `/lines/${encodeURIComponent(line.id)}${dirParam ? `?dir=${dirParam}` : ''}`;
+  // view (a split line's, to its destination); null means the upstream
+  // didn't say, so the page opens on both.
+  const dirParam = line.group || line.direction == null ? null : line.direction === 0 ? 'tour' : 'retour';
+  const href = lineHref(line);
 
   // "4, 12, 17 min": the next three, as NexTB lists them.
   const mins = items.slice(0, 3).map((u) => Math.max(0, Math.round((u.arriving_time ?? 0) / 60)));
@@ -481,7 +484,9 @@ function LineBlock({ line, notice, t }: { line: ArrivalLine; notice: LineNotice 
           aria-label={
             dirParam
               ? t('Open line {name} ({dir})', { name: line.name, dir: t(dirParam === 'tour' ? 'Tour' : 'Retour') })
-              : t('Open line {name}', { name: line.name })
+              : line.group && line.direction_name
+                ? t('Open line {name} ({dir})', { name: line.name, dir: line.direction_name })
+                : t('Open line {name}', { name: line.name })
           }
         >
           <LinePill name={line.name} cls={line.class} color={color} />

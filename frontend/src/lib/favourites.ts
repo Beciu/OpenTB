@@ -1,3 +1,6 @@
+// Before this store reads storage: in the Android app, the favourites and
+// settings brought from the server's other address (lib/appState).
+import './appState';
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 

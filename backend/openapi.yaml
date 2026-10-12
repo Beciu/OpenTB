@@ -499,7 +499,7 @@ paths:
       tags: [ac-reports]
       summary: AC reports from one named device, and from everyone on this server
       description: |
-        Device names are what riders type in the AC tab ("Beciu's phone") and
+        Device names are what riders type in the AC tab ("Andrei's phone") and
         are sent as `device` with POST /ac-reports. They are kept only in a
         file for the server's owner (local-data/ac-reports-by-device.csv),
         never in the database or the summaries shared with other servers.
@@ -515,6 +515,39 @@ paths:
                 properties:
                   device: { type: integer, nullable: true, description: "null without a valid device name" }
                   server: { type: integer }
+
+  /api/v1/ac-reports/list:
+    get:
+      tags: [ac-reports]
+      summary: The reports behind the two counts, newest first
+      description: |
+        With `device`, the reports sent under that device name; without it,
+        every report made on this server, each with the device it came from
+        (null for reports older than device tracking). Open to anyone using
+        this server; device names still never leave it.
+      parameters:
+        - { name: device, in: query, required: false, schema: { type: string } }
+        - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 500, default: 200 } }
+      responses:
+        '200':
+          description: Reports.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  total: { type: integer, description: "All matching reports, not only those listed." }
+                  reports:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        reported_at: { type: string, format: date-time }
+                        vehicle: { type: string, description: Fleet number }
+                        status: { type: string, enum: [functional, broken] }
+                        device: { type: string, nullable: true }
+                        class: { $ref: '#/components/schemas/VehicleClass' }
+                        model: { type: string, nullable: true }
 
   /api/v1/ac-reports/sharing:
     get:
@@ -723,6 +756,30 @@ components:
             refer to this route. Populated for split branches; empty otherwise.
         capabilities: { $ref: '#/components/schemas/Capabilities' }
         deviation_status: { $ref: '#/components/schemas/DeviationStatus' }
+        group:
+          allOf: [{ $ref: '#/components/schemas/RouteGroup' }]
+          nullable: true
+          description: |
+            Set on the branches of a split line (M5_RD, M5_VI): riders
+            see them as this one line. GET /routes/{group id} (e.g.
+            /routes/M5) returns the whole line, with `group.members`.
+
+    RouteGroup:
+      type: object
+      properties:
+        id: { type: string, example: M5 }
+        name: { type: string, example: M5 }
+        hub: { type: string, description: "The end every branch shares.", example: Eroilor 2 }
+        hub_direction: { type: integer, enum: [0, 1], description: "The direction_id that runs towards the hub." }
+        terminus: { type: string, description: "This branch's other end (on a branch).", example: Râul Doamnei }
+        members:
+          type: array
+          description: The branch routes (on the whole line only).
+          items:
+            type: object
+            properties:
+              route_id: { type: string }
+              terminus: { type: string }
 
     RouteShapeResponse:
       type: object
@@ -909,6 +966,10 @@ components:
         direction_name:
           type: string
           nullable: true
+        group:
+          allOf: [{ $ref: '#/components/schemas/RouteGroup' }]
+          nullable: true
+          description: The split line this route belongs to (M5), else null.
         has_disability:
           type: boolean
           nullable: true
@@ -1103,7 +1164,7 @@ components:
         device:
           type: string
           description: The sending device's name as typed in the AC tab (1–40 letters, digits, spaces or . _ ' -). Kept only in the server owner's local report log.
-          example: "Beciu's phone"
+          example: "Andrei's phone"
         vehicleNumber:
           type: string
           description: Numeric fleet number, positive, up to 5 digits.

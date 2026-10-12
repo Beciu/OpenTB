@@ -13,16 +13,30 @@ export type SplitBranch = {
   headsigns?: string[];
   infoStbNames?: string[];
   alertAliases?: string[];
+  // Where this branch ends, away from the group's hub.
+  terminus: string;
 };
 
 export type RouteSplit = {
   sourceRouteId: string;
+  // The branches stay separate routes in the data (alerts, bells and
+  // info.stb names work per branch), but riders see one line: the app
+  // shows them as this group.
+  group: {
+    id: string;
+    name: string;
+    // The shared end every branch runs to, and the GTFS direction_id
+    // that runs towards it.
+    hub: string;
+    hubDirection: 0 | 1;
+  };
   branches: SplitBranch[];
 };
 
 export const ROUTE_SPLITS: RouteSplit[] = [
   {
     sourceRouteId: '999', // GTFS M5
+    group: { id: 'M5', name: 'M5', hub: 'Eroilor 2', hubDirection: 1 },
     branches: [
       {
         routeId: 'M5_RD',
@@ -33,6 +47,7 @@ export const ROUTE_SPLITS: RouteSplit[] = [
         shapeIds: ['ERORD', 'RDERO'],
         infoStbNames: ['M5 - Raul Doamnei - Eroilor 2'],
         alertAliases: ['M5'],
+        terminus: 'Râul Doamnei',
       },
       {
         routeId: 'M5_VI',
@@ -44,6 +59,7 @@ export const ROUTE_SPLITS: RouteSplit[] = [
         headsigns: ['Valea Ialomiței'],
         infoStbNames: ['M5 - Valea Ialomitei - Eroilor 2'],
         alertAliases: ['M5'],
+        terminus: 'Valea Ialomiței',
       },
     ],
   },
@@ -69,6 +85,45 @@ export function alertAliasesByRouteId(): Map<string, string[]> {
     }
   }
   return m;
+}
+
+// A split line as riders see it. `terminus` is set when describing one
+// branch; `members` when describing the whole group.
+export type RouteGroupInfo = {
+  id: string;
+  name: string;
+  hub: string;
+  hub_direction: 0 | 1;
+  terminus?: string;
+  members?: Array<{ route_id: string; terminus: string }>;
+};
+
+function groupInfo(split: RouteSplit): RouteGroupInfo {
+  return {
+    id: split.group.id,
+    name: split.group.name,
+    hub: split.group.hub,
+    hub_direction: split.group.hubDirection,
+  };
+}
+
+/** The group a branch route belongs to, with that branch's terminus. */
+export function groupOfRoute(routeId: string): RouteGroupInfo | null {
+  for (const split of ROUTE_SPLITS) {
+    const b = split.branches.find((x) => x.routeId === routeId);
+    if (b) return { ...groupInfo(split), terminus: b.terminus };
+  }
+  return null;
+}
+
+/** A whole group by its id ("M5"), with its member routes. */
+export function routeGroup(groupId: string): RouteGroupInfo | null {
+  const split = ROUTE_SPLITS.find((x) => x.group.id === groupId);
+  if (!split) return null;
+  return {
+    ...groupInfo(split),
+    members: split.branches.map((b) => ({ route_id: b.routeId, terminus: b.terminus })),
+  };
 }
 
 export function sourceRouteIds(): Set<string> {

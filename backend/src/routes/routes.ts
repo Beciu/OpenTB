@@ -33,7 +33,7 @@ import {
   getPolicy,
   type VehicleClass,
 } from '../services/dataPolicy.js';
-import { alertAliasesByRouteId } from '../services/routeOverrides.js';
+import { alertAliasesByRouteId, groupOfRoute, routeGroup } from '../services/routeOverrides.js';
 import {
   lookupVehicle,
   resolveAc,
@@ -163,6 +163,9 @@ function routeShape(
     // classifier (fallback when geometry is unknown/stale). See
     // deriveDeviationStatus above.
     deviation_status: status,
+    // Set on the branches of a split line (M5): the app shows them as
+    // this one line. null for every other route.
+    group: groupOfRoute(r.routeId),
   };
 }
 
@@ -220,9 +223,39 @@ function parseOperatorQuery(q: string | undefined): string[] | null | 'invalid' 
   return parts;
 }
 
+// Worst first: a group shows its most troubled branch.
+const STATUS_RANK: DeviationStatus[] = [
+  'confirmed_deviated', 'likely_deviated', 'unknown', 'likely_normal', 'confirmed_normal',
+];
+
 routesRouter.get('/routes/:routeId', async (c) => {
   await ensureGtfs();
-  const r = await getRoute(c.req.param('routeId'));
+  const id = c.req.param('routeId');
+  // A split line's group id ("M5"): one route made of its branches, so
+  // the line page can show the whole line. Shape, stops and vehicles
+  // stay per branch (the app fetches them from `group.members`).
+  const group = routeGroup(id);
+  if (group) {
+    const members: ReturnType<typeof routeShape>[] = [];
+    for (const m of group.members ?? []) {
+      const row = await getRoute(m.route_id);
+      if (!row) continue;
+      const poly = await getEffectivePolylineFor(row.routeId);
+      members.push(routeShape(row, row.alertDeviationState, poly.isDeviated));
+    }
+    if (members.length === 0) return c.json({ error: 'ROUTE_NOT_FOUND' }, 404);
+    const worst = STATUS_RANK.find((st) => members.some((m) => m.deviation_status === st)) ?? 'unknown';
+    return c.json({
+      ...members[0],
+      route_id: group.id,
+      route_short_name: group.name,
+      route_long_name: `${group.hub} - ${(group.members ?? []).map((m) => m.terminus).join(' / ')}`,
+      alert_aliases: [...new Set(members.flatMap((m) => [m.route_short_name, ...m.alert_aliases]))],
+      deviation_status: worst,
+      group,
+    });
+  }
+  const r = await getRoute(id);
   if (!r) return c.json({ error: 'ROUTE_NOT_FOUND' }, 404);
   const poly = await getEffectivePolylineFor(r.routeId);
   return c.json(routeShape(r, r.alertDeviationState, poly.isDeviated));

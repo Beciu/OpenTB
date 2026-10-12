@@ -1,3 +1,7 @@
+// The hand-over of favourites and settings between the app's two addresses
+// (lib/appState). The stores import it too: a store can land in a chunk
+// that runs before this file's own code.
+import './lib/appState';
 import { lazy, StrictMode, Suspense } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Route, Routes, Navigate } from 'react-router-dom';

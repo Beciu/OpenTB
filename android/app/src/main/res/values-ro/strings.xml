@@ -1,21 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="setup_title">Conectează-te la un server OpenTB</string>
-    <string name="setup_intro">OpenTB rulează pe un server: al tău sau unul pe care ți-l oferă un prieten. Completează o adresă sau pe amândouă. Acasă aplicația folosește adresa de acasă dacă răspunde; în rest, pe cea de internet.</string>
+    <string name="setup_intro">OpenTB rulează pe un server: al tău sau unul pe care ți-l oferă un prieten. Completează o adresă sau pe amândouă. Aplicația folosește adresa de internet ori de câte ori răspunde, iar pe cea de acasă doar ca rezervă.</string>
     <string name="setup_home_label">Adresa din rețeaua de acasă</string>
     <string name="setup_home_hint">ex. http://192.168.0.123:8080</string>
     <string name="setup_home_help">Merge doar pe același Wi-Fi cu serverul.</string>
     <string name="setup_net_label">Adresa de internet</string>
     <string name="setup_net_hint">ex. https://yourdomain.ro:8080</string>
     <string name="setup_net_help">Merge de oriunde. Las-o goală până când serverul e accesibil din internet; o poți adăuga mai târziu din Setările aplicației.</string>
-    <string name="setup_tip">Sfat: dacă adresa de internet merge și acasă, folosește doar pe aceea. Favoritele și setările se păstrează separat pentru fiecare adresă, așa că o singură adresă le ține la fel peste tot.</string>
+    <string name="setup_tip">Sfat: adresa de acasă ajută când nu ai internet sau când serverul nu e încă deschis spre internet. Favoritele și setările te urmează între cele două.</string>
     <string name="setup_test">Testează</string>
     <string name="setup_save">Salvează și deschide</string>
     <string name="setup_need_one">Completează cel puțin o adresă.</string>
     <string name="setup_bad_url">Adresele încep cu http:// sau https://</string>
     <string name="setup_testing">Se testează…</string>
     <string name="setup_ok">răspunde ✓</string>
-    <string name="setup_fail">nu răspunde de aici</string>
+    <string name="setup_fail">nu răspunde</string>
     <string name="setup_empty">nesetată</string>
     <string name="setup_home_short">Acasă</string>
     <string name="setup_net_short">Internet</string>

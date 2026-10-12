@@ -98,7 +98,7 @@ public class MainActivity extends Activity {
     }
 
     /**
-     * The phone's own name, as set in Android's settings ("Beciu's phone"),
+     * The phone's own name, as set in Android's settings ("Andrei's phone"),
      * or its model when none is set; the web app fills the AC tab's device
      * name with it when that is empty.
      */
@@ -154,6 +154,7 @@ public class MainActivity extends Activity {
             case "notify/off": PushCheck.disable(this); break;
             case "update/install": Updater.install(this, u.getQueryParameter("tag")); break;
             case "notify/check": main.postDelayed(() -> io.execute(() -> PushCheck.run(this)), 800); break;
+            case "state": AppState.offer(this, u.getQueryParameter("d")); break;
             default:
                 if (what.startsWith("icon/")) AppIcon.want(this, what.substring(5));
         }
@@ -214,11 +215,19 @@ public class MainActivity extends Activity {
                 base = picked;
                 offline.setVisibility(View.GONE);
                 showLoading();
-                // The first page of this run carries the phone's name (see
-                // deviceName); the #fragment never reaches the server.
-                String hash = sentName ? "" : "#opentb-device=" + Uri.encode(deviceName());
+                // The #fragment never reaches the server. The first page of
+                // this run carries the phone's name (see deviceName); every
+                // page carries the newest favourites and settings, so they
+                // follow the app between the home and internet addresses.
+                StringBuilder hash = new StringBuilder();
+                if (!sentName) hash.append("opentb-device=").append(Uri.encode(deviceName()));
                 sentName = true;
-                session.loadUri(base + path + (path.contains("#") ? "" : hash));
+                String state = AppState.get(MainActivity.this);
+                if (state != null) {
+                    if (hash.length() > 0) hash.append('&');
+                    hash.append("opentb-state=").append(Uri.encode(state));
+                }
+                session.loadUri(base + path + (path.contains("#") || hash.length() == 0 ? "" : "#" + hash));
             });
         });
     }

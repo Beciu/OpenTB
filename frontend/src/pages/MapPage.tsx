@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { MapView, type FocusTarget } from '../components/MapView';
 import {
-  MODE_COLOR, PLACE_COLOR, inServiceArea, isMetroLine, lineModeColor, metroLineOf, type StopMode,
+  MODE_COLOR, PLACE_COLOR, isMetroLine, lineModeColor, metroLineOf, type StopMode,
 } from '../components/mapConfig';
 import { modeColor } from '../components/stopMarkers';
 import { StopSearch } from '../components/StopSearch';
@@ -17,6 +17,8 @@ import { Wordmark } from '../components/Wordmark';
 import { WeatherStrip } from '../components/WeatherStrip';
 import { useMeasureTopBar, useWeatherFit } from '../lib/weatherFit';
 import { saveLastWatch } from '../lib/acGuess';
+import { CrosshairIcon, useMyLocation } from '../components/MyLocation';
+import { useBackCloses } from '../lib/backCloses';
 import { fetchRouteShape, fetchStopArrivals, fetchStops, fetchTicketOffices } from '../api';
 import { hasEta, visibleLines } from '../lib/arrivals';
 import { useT, type Translate } from '../lib/i18n';
@@ -118,43 +120,12 @@ export function MapPage() {
   const [loading, setLoading] = useState(false);
   const [arrivalsError, setArrivalsError] = useState<string | null>(null);
   const [dataUpdatedAt, setDataUpdatedAt] = useState<number | null>(null);
-  // Primitive lat/lon (not a {lat,lon} object) so React setState
-  // bails on unchanged coordinates from watchPosition.
-  const [userLat, setUserLat] = useState<number | null>(null);
-  const [userLon, setUserLon] = useState<number | null>(null);
-  const userLoc = useMemo(
-    () => (userLat == null || userLon == null ? null : { lat: userLat, lon: userLon }),
-    [userLat, userLon],
-  );
-  // A fix outside the map's pan limit counts as no position: there is
-  // nowhere on the map to put the dot, and nothing near it to rank or
-  // frame. Flying "to the user" then shows the whole city (FlyToUser).
-  const setUserLoc = (p: { lat: number; lon: number } | null) => {
-    if (p == null || !inServiceArea(p.lat, p.lon)) { setUserLat(null); setUserLon(null); return; }
-    setUserLat(p.lat); setUserLon(p.lon);
-  };
-  const [userVersion, setUserVersion] = useState(0);
+  const { userLoc, userVersion, locating, canLocate, onLocateTap } = useMyLocation({ centreOnOpen: true });
   const [focusTarget, setFocusTarget] = useState<FocusTarget | null>(null);
   // Every pick of a stop or mode, even the one already selected, puts the
   // map back to following its approaching vehicles (MapView).
   const [followKey, setFollowKey] = useState(0);
   const [searchOpen, setSearchOpen] = useState(false);
-  // The map recentres itself on the first fix of each visit once the
-  // permission is already granted — no second tap on the locate button
-  // after the very first grant. Only the first fix: later watchPosition
-  // updates must not yank the map back while the user is panning.
-  const autoCentredRef = useRef(false);
-  const centreOnFirstFix = useCallback(() => {
-    if (autoCentredRef.current) return;
-    autoCentredRef.current = true;
-    setUserVersion((v) => v + 1);
-  }, []);
-  const [locating, setLocating] = useState(false);
-  // True once we know geolocation can't deliver — permission denied or
-  // the API exists but the platform has no location provider.
-  const [geoUnavailable, setGeoUnavailable] = useState(false);
-  const geoSupported = typeof navigator !== 'undefined' && 'geolocation' in navigator;
-  const watchIdRef = useRef<number | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -194,121 +165,6 @@ export function MapPage() {
     () => (vehicleFilter === 'all' || vehicleFilter === 'tickets' ? ticketOffices : []),
     [ticketOffices, vehicleFilter],
   );
-
-  // Clean up any watch on unmount.
-  useEffect(() => () => {
-    if (watchIdRef.current != null) {
-      navigator.geolocation.clearWatch(watchIdRef.current);
-      watchIdRef.current = null;
-    }
-  }, []);
-
-  // Up-front check: if permission is already denied OR if a granted
-  // permission proves not to deliver a position (ungoogled-chromium
-  // case), mark geolocation unavailable so the button never renders.
-  // We only probe when permission is already `granted` — that doesn't
-  // trigger the OS permission prompt. `prompt` keeps the button alive
-  // so the user can grant permission via their first click.
-  // Up-front: probe permissions to decide whether to show the locate-me
-  // button without prompting. Also silently verify granted permissions
-  // actually deliver — some browsers expose the API without a provider
-  // and every call would otherwise just time out.
-  useEffect(() => {
-    if (!geoSupported) return;
-    const perms = (navigator as Navigator & {
-      permissions?: { query: (d: { name: PermissionName }) => Promise<PermissionStatus> }
-    }).permissions;
-    if (!perms?.query) return;
-    let cancelled = false;
-    let status: PermissionStatus | null = null;
-    let detachListener: (() => void) | null = null;
-    perms.query({ name: 'geolocation' as PermissionName }).then((res) => {
-      if (cancelled) return;
-      status = res;
-      const onChange = () => {
-        if (cancelled) return;
-        if (res.state === 'denied') setGeoUnavailable(true);
-        else if (res.state === 'granted') setGeoUnavailable(false);
-      };
-      if (typeof res.addEventListener === 'function') {
-        res.addEventListener('change', onChange);
-        detachListener = () => res.removeEventListener('change', onChange);
-      }
-
-      if (res.state === 'denied') {
-        setGeoUnavailable(true);
-      } else if (res.state === 'granted') {
-        navigator.geolocation.getCurrentPosition(
-          (p) => {
-            if (cancelled) return;
-            setUserLoc({ lat: p.coords.latitude, lon: p.coords.longitude });
-            centreOnFirstFix();
-            if (watchIdRef.current == null) {
-              watchIdRef.current = navigator.geolocation.watchPosition(
-                (pp) => setUserLoc({ lat: pp.coords.latitude, lon: pp.coords.longitude }),
-                () => undefined,
-                { enableHighAccuracy: false, maximumAge: 30_000, timeout: 10_000 },
-              );
-            }
-          },
-          () => {
-            if (cancelled) return;
-            setGeoUnavailable(true);
-          },
-          { enableHighAccuracy: false, timeout: 4_000, maximumAge: 60_000 },
-        );
-      }
-      // state === 'prompt' → leave button visible, await user click.
-    }).catch(() => undefined);
-    return () => {
-      cancelled = true;
-      if (detachListener) detachListener();
-      if (status) status.onchange = null;
-    };
-  }, [geoSupported, centreOnFirstFix]);
-
-  const requestLocation = () => {
-    if (!geoSupported) return;
-    setLocating(true);
-
-    const onSuccess = (p: GeolocationPosition) => {
-      setUserLoc({ lat: p.coords.latitude, lon: p.coords.longitude });
-      autoCentredRef.current = true;
-      setUserVersion((v) => v + 1);
-      setLocating(false);
-      if (watchIdRef.current == null) {
-        watchIdRef.current = navigator.geolocation.watchPosition(
-          (pp) => setUserLoc({ lat: pp.coords.latitude, lon: pp.coords.longitude }),
-          () => undefined,
-          { enableHighAccuracy: false, maximumAge: 30_000, timeout: 10_000 },
-        );
-      }
-    };
-
-    const giveUp = () => {
-      setLocating(false);
-      setGeoUnavailable(true);
-    };
-
-    // Try high-accuracy first; on non-permission failures retry coarse
-    // before giving up. Some Chromium builds only route the coarse
-    // path through their OS resolver.
-    navigator.geolocation.getCurrentPosition(
-      onSuccess,
-      (err) => {
-        if (err.code === 1) {
-          giveUp();
-          return;
-        }
-        navigator.geolocation.getCurrentPosition(
-          onSuccess,
-          giveUp,
-          { enableHighAccuracy: false, timeout: 8_000, maximumAge: 60_000 },
-        );
-      },
-      { enableHighAccuracy: true, timeout: 8_000, maximumAge: 30_000 },
-    );
-  };
 
   const controllerRef = useRef<AbortController | null>(null);
   useEffect(() => {
@@ -616,6 +472,12 @@ export function MapPage() {
     else if (selected) setSelected(null);
     else if (selectedOffice) setSelectedOffice(null);
   }, [ticketsOpen, selectedVehicle, selected, selectedOffice]);
+  // The phone's back button does the same, and only leaves (or closes
+  // the app) once nothing is open.
+  useBackCloses(
+    selected != null || selectedVehicle != null || selectedOffice != null || ticketsOpen,
+    handleMapClick,
+  );
 
   // The ticket button on the map: the ways to buy, in place of any other
   // panel. Pressed again, it closes them.
@@ -745,16 +607,9 @@ export function MapPage() {
         >
           <TicketIcon size={22} color={PLACE_COLOR.ticket} />
         </button>
-        {geoSupported && !geoUnavailable && (
+        {canLocate && (
           <button
-            onClick={() => {
-              if (userLoc && !locating) {
-                // Already have a fix — bump version so FlyToUser re-flies.
-                setUserVersion((v) => v + 1);
-              } else {
-                requestLocation();
-              }
-            }}
+            onClick={onLocateTap}
             disabled={locating}
             aria-label={userLoc ? t('Centre map on my location') : t('Find my location')}
             // Bottom-left, stacked above the filter pill. While a panel
@@ -849,9 +704,10 @@ function VehicleFilterBar({
   // and would otherwise stack on top of this pill.
   hideOnMobile?: boolean;
 }) {
-  // Compact chips, so they all fit on most phones. Where they still don't
-  // (Romanian on a narrow phone), they scroll sideways and a slider like
-  // the weather's shows there's more and moves through them.
+  // Compact chips, tighter still on phones, so they fit without
+  // scrolling down to 360px-wide screens in Romanian. Narrower than that,
+  // they scroll sideways and a slider like the weather's shows there's
+  // more and moves through them.
   const scrollerRef = useRef<HTMLDivElement>(null);
   const [fit, setFit] = useState({ share: 1, at: 0 });
   const measure = useCallback(() => {
@@ -902,12 +758,15 @@ function VehicleFilterBar({
 
   return (
     <div
-      className={`absolute z-10 pointer-events-none ${hideOnMobile ? 'hidden md:block' : ''}`}
-      style={{
-        // Lifted above the map credits on phones (--attr-lift, styles.css).
-        bottom: 'calc(max(env(safe-area-inset-bottom), 1rem) + var(--attr-lift, 0px))',
-        left: '1rem',
-      }}
+      // Phones: centred between the map credits (--attr-lift, styles.css)
+      // and the locate button, 3.25rem above its own base line. The bar is
+      // 34px tall there, so the gap above and below is half the rest.
+      className={`
+        absolute left-4 z-10 pointer-events-none
+        bottom-[calc(var(--attr-lift,0px)+(max(env(safe-area-inset-bottom),1rem)+18px)/2)]
+        md:bottom-[calc(max(env(safe-area-inset-bottom),1rem)+var(--attr-lift,0px))]
+        ${hideOnMobile ? 'hidden md:block' : ''}
+      `}
     >
       <div className={`
         pointer-events-auto
@@ -915,7 +774,7 @@ function VehicleFilterBar({
         max-w-[calc(100vw-2rem)]
         bg-[color:var(--color-surface)]
         border border-[color:var(--color-line)]
-        ${scrolls ? 'rounded-[20px] pb-1' : 'rounded-full'} p-1
+        ${scrolls ? 'rounded-[20px] pb-1' : 'rounded-full'} p-0.5 md:p-1
         shadow-[var(--shadow-pop)]
       `}>
         <div
@@ -936,7 +795,7 @@ function VehicleFilterBar({
                 onClick={() => onChange(opt.value)}
                 className={`
                   shrink-0 whitespace-nowrap
-                  min-h-[32px] px-2.5 py-1 rounded-full
+                  min-h-[28px] px-1.5 md:min-h-[32px] md:px-2.5 py-1 rounded-full
                   text-[12px] font-semibold
                   transition-colors
                   ${active
@@ -1006,18 +865,5 @@ function TopBar({ hideWordmark, hideOnPhone = false, children }: {
       </div>
       {children}
     </div>
-  );
-}
-
-function CrosshairIcon({ spinning = false }: { spinning?: boolean }) {
-  return (
-    <svg
-      width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-      strokeWidth="1.8" strokeLinecap="round" aria-hidden
-      className={spinning ? 'animate-spin' : undefined}
-    >
-      <circle cx="12" cy="12" r="3" />
-      <path d="M12 2v3M12 19v3M2 12h3M19 12h3" />
-    </svg>
   );
 }

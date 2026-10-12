@@ -605,7 +605,15 @@ function AppUpdates() {
     : '';
   return (
     <div data-setting={t('App updates')} className="flex items-center justify-between gap-3 pt-0.5">
-      <span role="status" className={info?.newer && status !== 'started' ? 'font-medium text-[color:var(--color-gold)]' : ''}>{note}</span>
+      {/* The answer to the check reads in green; only a failed check is red. */}
+      <span
+        role="status"
+        className={status === 'error' ? 'font-medium text-[color:var(--color-danger)]'
+          : status === 'checked' || status === 'started' ? 'font-medium text-[color:var(--color-primary-text)]'
+          : ''}
+      >
+        {note}
+      </span>
       <span className="shrink-0 flex items-center gap-2">
         {/* Stays after a tap: the first time, Android asks for permission
             to install before anything downloads, then it's tapped again. */}

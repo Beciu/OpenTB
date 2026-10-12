@@ -20,7 +20,7 @@ import { db } from '../db/client.js';
 import { alerts, pushInbox, pushSubscriptions, routeStops, routes } from '../db/schema.js';
 import { config } from '../config.js';
 import { getChildPlatformStopIds, getStop } from './gtfs.js';
-import { alertAliasesByRouteId } from './routeOverrides.js';
+import { alertAliasesByRouteId, routeGroup } from './routeOverrides.js';
 import { log } from '../log.js';
 
 export type Mode = 'all' | 'problems' | 'off';
@@ -108,6 +108,19 @@ async function lineNames(routeIds: string[]): Promise<Map<string, { name: string
     .from(routes)
     .where(inArray(routes.routeId, routeIds));
   for (const r of rows) out.set(r.id, { name: r.name, names: new Set([r.name, ...(aliases.get(r.id) ?? [])]) });
+  // A split line followed as a whole ("M5"): its name plus every
+  // branch's names.
+  for (const id of routeIds) {
+    const g = routeGroup(id);
+    if (!g) continue;
+    const names = new Set([g.name]);
+    for (const m of g.members ?? []) {
+      const [row] = await db.select({ name: routes.routeShortName }).from(routes).where(eq(routes.routeId, m.route_id));
+      if (row) names.add(row.name);
+      for (const a of aliases.get(m.route_id) ?? []) names.add(a);
+    }
+    out.set(id, { name: g.name, names });
+  }
   return out;
 }
 

@@ -20,7 +20,7 @@
 // Weights fade with time, so every verdict is recomputed hourly too.
 
 import { createHash } from 'node:crypto';
-import { and, eq, gte, inArray, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, sql } from 'drizzle-orm';
 import { db } from '../db/client.js';
 import { acRemoteSummaries, acReportEvents, acReports, serverMeta } from '../db/schema.js';
 import { log } from '../log.js';
@@ -251,6 +251,15 @@ export async function recordReport(
 }
 
 // Every report ever made on this server (the AC tab's server counter).
+/** This server's own reports, newest first. */
+export async function localReports(limit: number): Promise<Array<{ id: string; at: Date; vehicle: string; status: string }>> {
+  return db.select({ id: acReportEvents.id, at: acReportEvents.reportedAt, vehicle: acReportEvents.vehicleId, status: acReportEvents.status })
+    .from(acReportEvents)
+    .where(eq(acReportEvents.origin, await serverId()))
+    .orderBy(desc(acReportEvents.reportedAt))
+    .limit(limit);
+}
+
 export async function localReportCount(): Promise<number> {
   const [{ n }] = await db.select({ n: sql<number>`count(*)::int` }).from(acReportEvents)
     .where(eq(acReportEvents.origin, await serverId()));

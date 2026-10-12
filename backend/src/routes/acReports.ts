@@ -6,6 +6,7 @@
 //   GET  /ac-reports/sharing  whether reports are shared with other servers
 //   GET  /ac-reports/vehicle/:fleet  what a fleet number is, for the form
 //   GET  /ac-reports/counts?device=…  reports from this named device / this server
+//   GET  /ac-reports/list[?device=…]  those reports themselves, newest first
 //
 // Fleet number rules (the numbers in data/vehicles.csv + ranges.csv):
 //   - digits only, leading zeros dropped, 1 to 4 digits (every known
@@ -17,8 +18,8 @@
 //     modele.csv: it may have been fitted with AC since.
 
 import { Hono } from 'hono';
-import { localReportCount, recordReport, type AcReportStatus } from '../services/acVotes.js';
-import { cleanDeviceName, deviceReportCount, logReport } from '../services/acDeviceLog.js';
+import { localReportCount, localReports, recordReport, type AcReportStatus } from '../services/acVotes.js';
+import { cleanDeviceName, deviceOfReport, deviceReportCount, deviceReports, logReport } from '../services/acDeviceLog.js';
 import { syncStatus } from '../services/acSync.js';
 import { lookupVehicle, modelHasAc } from '../services/vehicles.js';
 import { clientKey } from '../middleware/rateLimit.js';
@@ -95,6 +96,40 @@ acReportsRouter.get('/ac-reports/vehicle/:fleet', async (c) => {
 acReportsRouter.get('/ac-reports/counts', async (c) => {
   const device = cleanDeviceName(c.req.query('device'));
   return c.json({ device: device === 'unnamed' ? null : deviceReportCount(device), server: await localReportCount() });
+});
+
+// The reports behind the AC tab's two counters, for anyone using this
+// server: with ?device=…, the ones sent under that name; without, every
+// report made on this server, each with the device it came from. Device
+// names stay on this server (the local file); nothing here is shared.
+const LIST_MAX = 500;
+acReportsRouter.get('/ac-reports/list', async (c) => {
+  const limit = Math.min(LIST_MAX, Math.max(1, Number(c.req.query('limit')) || 200));
+  const raw = c.req.query('device');
+  const kinds = new Map<string, { class: string; model: string | null }>();
+  const vehicle = async (fleet: string) => {
+    if (!kinds.has(fleet)) {
+      const v = await lookupVehicle(Number(fleet));
+      kinds.set(fleet, { class: v.class, model: v.model !== 'Unknown' ? v.model : null });
+    }
+    return kinds.get(fleet)!;
+  };
+  if (raw != null) {
+    const device = cleanDeviceName(raw);
+    if (device === 'unnamed') return c.json({ total: 0, reports: [] });
+    const { total, reports } = deviceReports(device, limit);
+    const out = [];
+    for (const r of reports) {
+      out.push({ reported_at: r.at, vehicle: r.vehicle, status: r.status, device: r.device, ...(await vehicle(r.vehicle)) });
+    }
+    return c.json({ total, reports: out });
+  }
+  const [total, rows] = await Promise.all([localReportCount(), localReports(limit)]);
+  const out = [];
+  for (const r of rows) {
+    out.push({ reported_at: r.at.toISOString(), vehicle: r.vehicle, status: r.status, device: deviceOfReport(r.id), ...(await vehicle(r.vehicle)) });
+  }
+  return c.json({ total, reports: out });
 });
 
 // Whether this server shares AC votes with other OpenTB servers over

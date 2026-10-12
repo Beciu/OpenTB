@@ -91,14 +91,19 @@ final class ServerPrefs {
     }
 
     /**
-     * The address to use right now: the home one when it answers (we're on
-     * the home network), otherwise the internet one; the home one again if
-     * that's all there is. Blocks for up to ~1.5 s: call off the main thread.
+     * The address to use right now: the internet one whenever it answers
+     * (the user's choice: one address everywhere, the home one only as a
+     * backup), otherwise the home one if that answers (the internet is down,
+     * or the server isn't open to it yet). When neither answers, the
+     * internet one, so the "can't reach" screen explains the right thing.
+     * Blocks for up to ~5.5 s: call off the main thread.
      */
     static String pick(Context c) {
         String home = home(c), net = net(c);
-        if (!home.isEmpty() && (net.isEmpty() || reachable(home, 1500))) return home;
-        return net.isEmpty() ? home : net;
+        if (net.isEmpty()) return home;
+        if (home.isEmpty()) return net;
+        if (reachable(net, 4000)) return net;
+        return reachable(home, 1500) ? home : net;
     }
 
     /** Whether a URL belongs to one of the configured servers. */

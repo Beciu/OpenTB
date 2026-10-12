@@ -10,19 +10,24 @@ import { useT } from '../lib/i18n';
 // Following needs notification permission, so a first tap asks for it;
 // with the general setting off, the line is set to "Everything" so the
 // bell does what it says.
-export function LineBell({ routeId, name, onBlocked, variant = 'tile' }: {
+//
+// A split line (M5) is followed as a whole; `alsoIds` are its branches,
+// which earlier versions followed one by one: those count as following
+// it, and turning the bell off drops them too.
+export function LineBell({ routeId, name, onBlocked, variant = 'tile', alsoIds = [] }: {
   routeId: string;
   name: string;
+  alsoIds?: string[];
   onBlocked: (message: string) => void;
   variant?: 'tile' | 'header';
 }) {
   const t = useT();
-  const followed = useSettings((s) => routeId in s.notifyLines);
+  const followed = useSettings((s) => [routeId, ...alsoIds].some((id) => id in s.notifyLines));
   const [busy, setBusy] = useState(false);
 
   const toggle = async () => {
     const st = useSettings.getState();
-    if (followed) { st.unfollowLine(routeId); return; }
+    if (followed) { for (const id of [routeId, ...alsoIds]) if (id in st.notifyLines) st.unfollowLine(id); return; }
     setBusy(true);
     const res = await enablePush();
     setBusy(false);

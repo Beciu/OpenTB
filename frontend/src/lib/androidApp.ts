@@ -33,7 +33,7 @@ export function syncAppIcon(style: string): void {
   tellApp(`icon/${style}`);
 }
 
-// The app hands the phone's own name ("Beciu's phone", from Android's
+// The app hands the phone's own name ("Andrei's phone", from Android's
 // settings) to the page in the address's #fragment, which never reaches
 // the server. It fills the AC tab's device name when that is still empty,
 // kept to the characters the server accepts (backend acDeviceLog).

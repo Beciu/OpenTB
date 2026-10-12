@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { fetchRoutes, fetchStops } from '../api';
+import { oneEntryPerLine } from '../lib/lineGroups';
 import { STOP_NOTIFY_DEFAULT, useSettings, type NotifyMode, type StopNotify } from '../store';
 import { useFavourites } from '../lib/favourites';
 import { enablePush, pushSupported, resetAndTestPush, sendTestPush, type TestResult } from '../lib/push';
@@ -139,7 +140,7 @@ export function NotificationSettings({ Row, Toggle }: {
   }, [wantStops, stopNames.size]);
   useEffect(() => {
     if (!wantLines || lineNames.size > 0) return;
-    fetchRoutes().then((all) => setLineNames(new Map(all.map((r) => [r.route_id, { name: r.route_short_name, cls: r.class, long: r.route_long_name }])))).catch(() => undefined);
+    fetchRoutes().then((all) => setLineNames(new Map([...all, ...oneEntryPerLine(all)].map((r) => [r.route_id, { name: r.route_short_name, cls: r.class, long: r.route_long_name }])))).catch(() => undefined);
   }, [wantLines, lineNames.size]);
 
   const supported = pushSupported();

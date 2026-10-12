@@ -4,6 +4,7 @@ import { useSettings } from '../store';
 import type { AcReportStatus } from '../types';
 import { PageHeader } from '../components/PageHeader';
 import { AcSharingNotice } from '../components/AcSharingNotice';
+import { AcReportList } from '../components/AcReportList';
 import { useLang, useT, vehicleClassLabel, type Translate } from '../lib/i18n';
 import { guessFromWatch, guessNearby, type VehicleGuess } from '../lib/acGuess';
 import { cleanFleetInput, FLEET_MAX_DIGITS, useFleetInfo } from '../lib/fleetRules';
@@ -36,6 +37,8 @@ export function FaultyPage() {
   const deviceName = useSettings((s) => s.deviceName);
   const [counts, setCounts] = useState<{ device: number | null; server: number } | null>(null);
   const loadCounts = () => { fetchAcCounts(useSettings.getState().deviceName).then(setCounts).catch(() => undefined); };
+  // Which counter's reports are open: this device's, or the server's.
+  const [listOpen, setListOpen] = useState<'device' | 'server' | null>(null);
   useEffect(() => {
     const id = setTimeout(loadCounts, 400);
     return () => clearTimeout(id);
@@ -94,7 +97,7 @@ export function FaultyPage() {
             <input
               value={deviceName}
               onChange={(e) => useSettings.getState().setDeviceName(e.target.value)}
-              placeholder={t('e.g. Beciu’s phone')}
+              placeholder={t('e.g. Andrei’s phone')}
               maxLength={40}
               autoComplete="off"
               disabled={busy !== null}
@@ -225,22 +228,53 @@ export function FaultyPage() {
 
         {counts && (
           <div className="grid grid-cols-2 gap-2" aria-label={t('AC reports')}>
-            <div className="card px-3 py-2.5">
+            {/* Each counter opens the reports it counts. */}
+            <button
+              type="button"
+              onClick={() => setListOpen('device')}
+              disabled={counts.device == null}
+              className="card px-3 py-2.5 text-left transition-colors enabled:hover:bg-[color:var(--color-surface-2)] disabled:cursor-default"
+            >
               <p className="text-[20px] font-bold tabular-nums leading-tight text-[color:var(--color-text-1)]">{counts.device == null ? '—' : counts.device.toLocaleString(lang)}</p>
               <p className="text-[11px] text-[color:var(--color-text-3)]">
                 {counts.device == null ? t('Type your device’s name to see its reports') : t('Reports from {name}', { name: deviceName.trim() })}
               </p>
-            </div>
-            <div className="card px-3 py-2.5">
+              {counts.device != null && <CounterHint t={t} />}
+            </button>
+            <button
+              type="button"
+              onClick={() => setListOpen('server')}
+              className="card px-3 py-2.5 text-left transition-colors hover:bg-[color:var(--color-surface-2)]"
+            >
               <p className="text-[20px] font-bold tabular-nums leading-tight text-[color:var(--color-text-1)]">{counts.server.toLocaleString(lang)}</p>
               <p className="text-[11px] text-[color:var(--color-text-3)]">{t('All reports on this server')}</p>
-            </div>
+              <CounterHint t={t} />
+            </button>
           </div>
+        )}
+        {listOpen && (
+          <AcReportList
+            device={listOpen === 'device' ? deviceName.trim() : null}
+            title={listOpen === 'device' ? t('Reports from {name}', { name: deviceName.trim() }) : t('All reports on this server')}
+            onClose={() => setListOpen(null)}
+          />
         )}
 
         <AcSharingNotice />
       </div>
     </div>
+  );
+}
+
+// The "tap to see them" line under a counter.
+function CounterHint({ t }: { t: Translate }) {
+  return (
+    <p className="mt-1 flex items-center gap-1 text-[11px] font-semibold text-[color:var(--color-primary)]">
+      {t('Tap to see them')}
+      <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+        <path d="m9 6 6 6-6 6" />
+      </svg>
+    </p>
   );
 }
 

@@ -17,6 +17,7 @@ import { ApproachingVehiclesLayer, type ApproachingVehicle } from './Approaching
 import { StopApproachPolylines, approachSlices } from './StopApproachPolylines';
 import { ApproachLineLabels } from './ApproachLineLabels';
 import { shadeLines } from '../lib/lineShades';
+import { FlyToUser, UserMarker } from './MyLocation';
 
 // Somewhere to fly the map to, e.g. a stop picked in search. A new
 // `key` flies again even to the same place. `clear` names what will sit
@@ -401,67 +402,6 @@ function MapClick({ onClick }: { onClick?: () => void }) {
   return null;
 }
 
-function UserMarker({ pos }: { pos: { lat: number; lon: number } | null | undefined }) {
-  const map = useMap();
-  const ref = useRef<L.Marker | null>(null);
-  useEffect(() => {
-    if (!pos) return;
-    const html = `
-      <div style="
-        position: relative; width: 18px; height: 18px;
-        display: flex; align-items: center; justify-content: center;
-      ">
-        <div style="
-          width: 18px; height: 18px;
-          border-radius: 50%;
-          background: rgba(93, 211, 250, 0.25);
-          animation: opentb-pulse 1.8s ease-out infinite;
-        "></div>
-        <div style="
-          position: absolute;
-          width: 12px; height: 12px;
-          border-radius: 50%;
-          background: #5DD3FA;
-          border: 2px solid #ECEEF2;
-          box-shadow: 0 0 0 1px #1c2027, 0 2px 6px rgba(0,0,0,0.5);
-        "></div>
-      </div>
-      <style>
-        @keyframes opentb-pulse {
-          0% { transform: scale(0.6); opacity: 0.7; }
-          80% { transform: scale(1.8); opacity: 0; }
-          100% { transform: scale(1.8); opacity: 0; }
-        }
-      </style>
-    `;
-    const icon = L.divIcon({ html, className: '', iconSize: [18, 18], iconAnchor: [9, 9] });
-    if (!ref.current) {
-      ref.current = L.marker([pos.lat, pos.lon], { icon, interactive: false }).addTo(map);
-    } else {
-      ref.current.setLatLng([pos.lat, pos.lon]);
-      ref.current.setIcon(icon);
-    }
-    return () => {
-      if (ref.current) {
-        map.removeLayer(ref.current);
-        ref.current = null;
-      }
-    };
-  }, [pos, map]);
-  return null;
-}
-
-// Fires a one-shot map.flyTo each time `version` changes — i.e. each
-// time the user presses the locate-me button. Deliberately does NOT
-// depend on `pos` in the effect deps array, because pos updates several
-// times per second from navigator.geolocation.watchPosition: depending
-// on it would re-fire the flyTo on every GPS reading, locking the map
-// to the user's location and dragging it back whenever they panned
-// away. The ref keeps pos current without making it a trigger.
-//
-// Every bump follows a GPS fix, so no position at that moment means the
-// fix fell outside the service area (MapPage drops those): the map then
-// shows the whole city, centred, one step in from the furthest zoom out.
 // Leaflet only notices window resizes; the map's own box also changes
 // when the desktop arrivals panel folds into its strip.
 function TrackSize() {
@@ -471,24 +411,6 @@ function TrackSize() {
     ro.observe(map.getContainer());
     return () => ro.disconnect();
   }, [map]);
-  return null;
-}
-
-function FlyToUser({ pos, version }: { pos: { lat: number; lon: number } | null | undefined; version: number }) {
-  const map = useMap();
-  const posRef = useRef(pos);
-  posRef.current = pos;
-  const lastVersion = useRef(version);
-  useEffect(() => {
-    if (version === lastVersion.current) return;
-    lastVersion.current = version;
-    const p = posRef.current;
-    if (!p) {
-      map.flyTo(BUCHAREST_CENTER, map.getMinZoom() + 1, { duration: 0.8 });
-      return;
-    }
-    map.flyTo([p.lat, p.lon], 16, { duration: 0.8 });
-  }, [version, map]);
   return null;
 }
 
