@@ -69,7 +69,10 @@ follows *Settings → App logo*. Building it yourself:
 ## Features
 
 - **Live map** — every stop on the Bucharest/Ilfov network, clustered for
-  performance, dimmed OSM tiles for clarity.
+  performance, dimmed OSM tiles for clarity. Tiles and stops load while
+  you drag, not only once you let go. Filters for tram, bus, trolleybus,
+  metro and ticket points; the locate button sits bottom right, under the
+  thumb, and the ticket button bottom left.
 
   <img src="docs/screenshots/live-map.webp" alt="Live map" width="100%">
 
@@ -79,7 +82,8 @@ follows *Settings → App logo*. Building it yourself:
   moment and each such stop shows a badge per mode, which tucks back in as
   soon as you move; tap a badge to see only that mode at that stop. Metro
   stations show the Metrorex logo, ticket offices and machines a ticket
-  (green office, red machine).
+  (green office, red machine). Where a stop and a ticket point overlap,
+  the stop is drawn on top.
 
   <img src="docs/screenshots/stop-colours.webp" alt="Stops coloured by what serves them" width="100%">
 
@@ -93,7 +97,9 @@ follows *Settings → App logo*. Building it yourself:
 
 - **Stop arrivals** — tap a stop, see what's coming and how far away each
   vehicle is, with AC status, passenger count and an inline vehicle
-  pictogram. Polls every 10 s while a stop is selected.
+  pictogram. Polls every 10 s while a stop is selected. Metro trains (from
+  the timetable) show the six-car train in the line's colours: whole beside
+  the map on wide screens, its front on phones.
 
   <img src="docs/screenshots/arrivals.webp" alt="Stop arrivals" width="100%">
 
@@ -130,7 +136,29 @@ follows *Settings → App logo*. Building it yourself:
   with broken air-conditioning. Reports surface as red "No AC" badges
   across the rest of the app. The two counters (your device's reports and
   the whole server's) open the reports they count, for anyone using that
-  server; device names never leave it.
+  server; device names never leave it. Reports count per device: one vote
+  per vehicle, and per day at most 2 reports about one vehicle and 20 in
+  all.
+
+- **Device names** — every device using OpenTB has a name, confirmed when
+  the app first opens under a "mandatory for testing purposes" banner (the
+  Android app offers the phone's own name, a browser what it runs on). The
+  server knows each device by an id, not by its IP or its name: a random id
+  in a browser, one made from Android's own id in the app (no browser or
+  app can read a MAC address). Names stay in a file on that server.
+
+- **Bug reports and feedback** — a box at the end of Settings sends a
+  bug report or feedback to whoever runs the server, with the device's name.
+
+- **Admin device** — the server owner's phone sees an Admin section in
+  Settings, saying it has admin privileges, with every bug report and
+  feedback sent, and the info.stb limits: every time info.stb throttled the
+  server, how many calls the token had made, and which devices the calls in
+  the minute before came from. Admin devices are listed by device id in
+  `local-data/admin-devices.txt` and only count on the server's own network
+  (`PUBLIC_HOST` covers phones reaching the server's internet name from
+  home); the first one can claim the place by giving its device the name in
+  `ADMIN_CLAIM_NAME`. Other devices on the home network don't see it.
 
   <img src="docs/screenshots/ac.webp" alt="Faulty AC list" width="100%">
 
@@ -214,6 +242,12 @@ Edits to `ranges.csv` or `modele.csv` follow the same image-rebuild flow,
 without the converter step.
 
 ### Vehicle sprites
+
+The metro trains in the arrivals are in `frontend/public/metro/`
+(`m1.png` … `m6.png`, one per line's colours), drawn for OpenTB, apart
+from the sprites below so their 6-car length doesn't set the size of the
+vehicle box. Vehicles whose fleet number we have no data for (the regional
+operators' buses) show their line's class sprite.
 
 Sprites live in `frontend/public/vehicles/`, filed by origin: `stb/` for
 STB's pictograms (including one repainted from them) and `opentb/` for

@@ -35,14 +35,18 @@ export function syncAppIcon(style: string): void {
 
 // The app hands the phone's own name ("Andrei's phone", from Android's
 // settings) to the page in the address's #fragment, which never reaches
-// the server. It fills the AC tab's device name when that is still empty,
-// kept to the characters the server accepts (backend acDeviceLog).
-const DEVICE_HASH = '#opentb-device=';
+// the server. It fills the device's name when that is still empty, kept
+// to the characters the server accepts (backend services/devices).
+const DEVICE_PARAM = 'opentb-device=';
 export function takeDeviceNameFromApp(current: string, set: (name: string) => void): void {
-  if (!isAndroidApp() || !window.location.hash.startsWith(DEVICE_HASH)) return;
+  if (!isAndroidApp()) return;
+  const parts = window.location.hash.replace(/^#/, '').split('&');
+  const mine = parts.find((p) => p.startsWith(DEVICE_PARAM));
+  if (!mine) return;
   let name = '';
-  try { name = decodeURIComponent(window.location.hash.slice(DEVICE_HASH.length)); } catch { /* bad encoding */ }
-  history.replaceState(history.state, '', window.location.pathname + window.location.search);
+  try { name = decodeURIComponent(mine.slice(DEVICE_PARAM.length)); } catch { /* bad encoding */ }
+  const rest = parts.filter((p) => p !== mine).join('&');
+  history.replaceState(history.state, '', window.location.pathname + window.location.search + (rest ? `#${rest}` : ''));
   name = name.replace(/[’‘`]/g, "'").replace(/[^\p{L}\p{N} ._'-]+/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 40).trim();
   if (!current.trim() && name) set(name);
 }

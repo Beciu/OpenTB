@@ -9,6 +9,10 @@ import { PageHeader } from '../components/PageHeader';
 import { NotificationSettings } from '../components/NotificationSettings';
 import { LOGO_STYLES, homeIconUrl, logoUrl, type LogoStyle } from '../lib/brand';
 import { LANGUAGE_OPTIONS, useLang, useT } from '../lib/i18n';
+import { DeviceNameDialog } from '../components/DeviceNameDialog';
+import { ThrottleLog } from '../components/ThrottleLog';
+import { FeedbackForm, FeedbackList } from '../components/Feedback';
+import { useIsAdmin } from '../lib/admin';
 
 type HorizonOpt = '1800' | '3600' | '7200' | '14400' | '28800';
 
@@ -22,6 +26,9 @@ const PAGES = {
   map: { title: 'Map', icon: 'map', tint: 'var(--color-info)' },
   appearance: { title: 'Appearance', icon: 'palette', tint: 'var(--color-gold)' },
   about: { title: 'About', icon: 'info', tint: 'var(--color-text-3)' },
+  // The owner's pages: only for admin devices (lib/admin).
+  infostb: { title: 'info.stb limits', icon: 'gauge', tint: 'var(--color-warn)' },
+  feedback: { title: 'Bug reports and feedback', icon: 'inbox', tint: 'var(--color-primary)' },
   debug: { title: 'Debug', icon: 'wrench', tint: 'var(--color-text-3)' },
 } as const;
 type PageId = keyof typeof PAGES;
@@ -29,6 +36,8 @@ const isPage = (p: string | undefined): p is PageId => !!p && p in PAGES;
 
 // The root, top to bottom, in groups.
 const ROOT_GROUPS: PageId[][] = [['arrivals', 'notifications', 'map'], ['appearance'], ['about', 'debug']];
+// Shown after them, to admin devices only, under a note saying so.
+const ADMIN_PAGES: PageId[] = ['infostb', 'feedback'];
 
 // What the search finds: each row's title (as the page shows it, through
 // t()) and extra words people may type, in both languages.
@@ -52,11 +61,14 @@ const SEARCH: Array<{ page: PageId; title: string; kw?: string }> = [
   { page: 'appearance', title: 'Language', kw: 'english romanian romana engleza limba' },
   { page: 'appearance', title: 'Use the device language', kw: 'system phone sistem' },
   { page: 'appearance', title: 'App logo', kw: 'icon home screen logo pictograma' },
+  { page: 'about', title: 'Device name', kw: 'phone name this device nume dispozitiv telefon' },
   { page: 'about', title: 'Server address', kw: 'home internet url adresa' },
   { page: 'about', title: 'Beyond InfoTB', kw: 'tour guide ghid' },
   { page: 'about', title: 'Map data', kw: 'openstreetmap osm credits' },
   { page: 'about', title: 'Weather data', kw: 'open-meteo credits' },
   { page: 'about', title: 'Independent project', kw: 'stb tpbi official oficial' },
+  { page: 'infostb', title: 'info.stb limits', kw: 'throttle 412 token limit limite blocat admin' },
+  { page: 'feedback', title: 'Bug reports and feedback', kw: 'bug feedback report problema sugestie admin' },
   { page: 'debug', title: 'Show data source overlay', kw: 'debug badge info.stb gtfs' },
 ];
 
@@ -82,10 +94,13 @@ function SettingsRoot() {
   const { arrivalsSource, theme, debugMode } = useSettings();
   const shownLang = useLang();
   const open = (page: PageId, find?: string) => navigate(`/settings/${page}`, { state: { fromRoot: true, find } });
+  // The owner's pages: only for admin devices.
+  const admin = useIsAdmin();
+  const listed = (id: PageId) => isPage(id) && (!ADMIN_PAGES.includes(id) || admin);
 
   const needle = fold(q.trim());
   const hits = needle
-    ? SEARCH.filter((h) => isPage(h.page)).filter((h) => {
+    ? SEARCH.filter((h) => listed(h.page)).filter((h) => {
       const hay = fold([h.title, t(h.title), PAGES[h.page].title, t(PAGES[h.page].title), h.kw ?? ''].join(' '));
       return needle.split(/\s+/).every((w) => hay.includes(w));
     })
@@ -141,7 +156,7 @@ function SettingsRoot() {
             </p>
           )
         ) : (
-          ROOT_GROUPS.map((g) => g.filter((id) => isPage(id))).filter((g) => g.length).map((g) => (
+          ROOT_GROUPS.map((g) => g.filter(listed)).filter((g) => g.length).map((g) => (
             <Group key={g[0]}>
               {g.map((id) => (
                 <NavRow key={id} page={id} title={t(PAGES[id].title)} value={preview[id]} onClick={() => open(id)} />
@@ -149,6 +164,18 @@ function SettingsRoot() {
             </Group>
           ))
         )}
+        {!hits && admin && (
+          <Group label={t('Admin')}>
+            <p className="px-4 py-2.5 flex items-center gap-2 text-[12px] font-semibold text-[color:var(--color-warn)]">
+              <PageIcon name="shield" tint="var(--color-warn)" bare />
+              {t('This device has admin privileges on this server.')}
+            </p>
+            {ADMIN_PAGES.map((id) => (
+              <NavRow key={id} page={id} title={t(PAGES[id].title)} onClick={() => open(id)} />
+            ))}
+          </Group>
+        )}
+        {!hits && <FeedbackForm />}
         {!hits && <Versions />}
       </div>
     </div>
@@ -245,6 +272,9 @@ const ICON_PATHS: Record<string, string> = {
   map: 'M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2ZM9 4v14M15 6v14',
   palette: 'M12 3a9 9 0 0 0 0 18c1 0 1.6-.7 1.6-1.5 0-.4-.2-.8-.4-1.1-.3-.3-.4-.6-.4-1 0-.8.7-1.5 1.5-1.5H16a5 5 0 0 0 5-5c0-4.4-4-7.9-9-7.9ZM7.5 12.5h.01M9.5 8h.01M14.5 8h.01M17 11.5h.01',
   info: 'M12 16v-4M12 8h.01M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z',
+  gauge: 'M12 14l4-5M3.5 18a9 9 0 1 1 17 0M12 14h.01',
+  inbox: 'M22 12h-6l-2 3h-4l-2-3H2M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11Z',
+  shield: 'M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z',
   wrench: 'M14.7 6.3a4 4 0 0 0 5 5L21 13l-8 8-3-3 8-8M14.7 6.3 13 4.6a4 4 0 0 0-5.6 5.6L3 14.6 6.4 18l4.4-4.4',
   search: 'M21 21l-4.3-4.3M17 11a6 6 0 1 1-12 0 6 6 0 0 1 12 0Z',
 };
@@ -488,6 +518,7 @@ function SettingsSection({ page }: { page: PageId }) {
               <path d="M9 5l7 7-7 7" />
             </svg>
           </Link>
+          <DeviceNameRow />
           {/* Only in the Android app: change the server it connects to. */}
           {isAndroidApp() && (
             <Row
@@ -544,6 +575,8 @@ function SettingsSection({ page }: { page: PageId }) {
           </div>
         </Group>
       )}
+      {page === 'infostb' && <ThrottleLog />}
+      {page === 'feedback' && <FeedbackList />}
       {page === 'debug' && (
         <Group>
           <Row
@@ -563,6 +596,23 @@ function SettingsSection({ page }: { page: PageId }) {
 // the Android app the update check, which runs by itself when Settings
 // opens, with an Update button when GitHub has a newer version
 // (android/ Updater installs it without leaving the app).
+// This device's name (DeviceNameDialog), which every device has.
+function DeviceNameRow() {
+  const t = useT();
+  const name = useSettings((s) => s.deviceName);
+  const [editing, setEditing] = useState(false);
+  return (
+    <>
+      <Row title={t('Device name')} description={name.trim()}>
+        <button type="button" onClick={() => setEditing(true)} className="btn-secondary px-3 py-1.5 text-[13px]">
+          {t('Change')}
+        </button>
+      </Row>
+      {editing && <DeviceNameDialog onClose={() => setEditing(false)} />}
+    </>
+  );
+}
+
 function Versions() {
   const t = useT();
   const [server, setServer] = useState<string | null | undefined>(undefined);

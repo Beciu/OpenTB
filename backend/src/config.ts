@@ -95,6 +95,13 @@ export const config = {
   // Files this server keeps for its owner, outside the database (e.g. the
   // AC reports by device, services/acDeviceLog). ./local-data on the host.
   localDataDir: process.env.LOCAL_DATA_DIR || path.resolve('./local-data'),
+  // The server's internet name (e.g. example.ro). A call coming from the
+  // address it points at is from the server's own network: the router
+  // handing a home device's call to that name back inside (services/admin).
+  publicHost: (process.env.PUBLIC_HOST ?? '').trim(),
+  // The name the first admin device gives itself to claim the place, on
+  // the server's own network, while no admin is listed (services/admin).
+  adminClaimName: (process.env.ADMIN_CLAIM_NAME ?? '').trim(),
   rateLimit: {
     windowMs: num(process.env.RATE_LIMIT_WINDOW_MS, 60_000),
     max: num(process.env.RATE_LIMIT_MAX, 1800),

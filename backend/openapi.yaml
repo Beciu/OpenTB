@@ -56,6 +56,8 @@ tags:
     description: Hourly weather for Bucharest (Open-Meteo)
   - name: ac-reports
     description: Community air-conditioning reports per vehicle
+  - name: devices
+    description: Device names, and the info.stb throttle log for the server's owner
   - name: ops
     description: Operator-facing endpoints (upstream health, etc.)
 
@@ -431,9 +433,10 @@ paths:
       description: |
         Stores one report as a vote. A vehicle's verdict is the
         time-weighted majority of the last 14 days (weight halves every
-        3 days, one vote per person per vehicle); too weak a majority is
-        no verdict. At most 30 reports per person per hour. Body is
-        capped at 4 KiB.
+        3 days, one vote per device per vehicle); too weak a majority is
+        no verdict. Per device (`deviceId`) and calendar day in Bucharest:
+        at most 2 reports about one vehicle and 20 in all. Body is capped
+        at 4 KiB.
       requestBody:
         required: true
         content:
@@ -449,8 +452,14 @@ paths:
                 properties:
                   vehicleId: { type: string }
                   status: { type: string, enum: [functional, broken] }
+                  today:
+                    type: object
+                    description: This device's reports today, this one included.
+                    properties:
+                      total: { type: integer }
+                      vehicle: { type: integer, description: About this vehicle. }
         '400':
-          description: Malformed body, or `NAME_REQUIRED` when `device` (the sender's name, 1–40 letters, digits, spaces or . _ ' -) is missing.
+          description: Malformed body; `DEVICE_REQUIRED` without a valid `deviceId`; `NAME_REQUIRED` without a valid `device` name (1–40 letters, digits, spaces or . _ ' -).
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ErrorResponse' }
@@ -460,7 +469,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/ErrorResponse' }
         '429':
-          description: Too many reports from this person in the last hour (`TOO_MANY_REPORTS`).
+          description: "A daily cap reached: `VEHICLE_DAILY_LIMIT` (2 reports about this vehicle today) or `DAILY_LIMIT` (20 reports today); `limit` says which number."
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ErrorResponse' }
@@ -497,14 +506,14 @@ paths:
   /api/v1/ac-reports/counts:
     get:
       tags: [ac-reports]
-      summary: AC reports from one named device, and from everyone on this server
+      summary: AC reports from one device, and from everyone on this server
       description: |
-        Device names are what riders type in the AC tab ("Andrei's phone") and
-        are sent as `device` with POST /ac-reports. They are kept only in a
-        file for the server's owner (local-data/ac-reports-by-device.csv),
+        `device` is the device id sent as `deviceId` with POST /ac-reports.
+        Devices' names ("Andrei's phone") are kept only in files on this
+        server (local-data/devices.csv, local-data/ac-reports-by-device.csv),
         never in the database or the summaries shared with other servers.
       parameters:
-        - { name: device, in: query, required: false, schema: { type: string } }
+        - { name: device, in: query, required: false, schema: { type: string }, description: Device id }
       responses:
         '200':
           description: Counts.
@@ -513,7 +522,7 @@ paths:
               schema:
                 type: object
                 properties:
-                  device: { type: integer, nullable: true, description: "null without a valid device name" }
+                  device: { type: integer, nullable: true, description: "null without a valid device id" }
                   server: { type: integer }
 
   /api/v1/ac-reports/list:
@@ -521,12 +530,12 @@ paths:
       tags: [ac-reports]
       summary: The reports behind the two counts, newest first
       description: |
-        With `device`, the reports sent under that device name; without it,
-        every report made on this server, each with the device it came from
-        (null for reports older than device tracking). Open to anyone using
-        this server; device names still never leave it.
+        With `device` (a device id), the reports that device sent; without
+        it, every report made on this server, each with the name of the
+        device it came from (null for reports older than device tracking).
+        Open to anyone using this server; device names still never leave it.
       parameters:
-        - { name: device, in: query, required: false, schema: { type: string } }
+        - { name: device, in: query, required: false, schema: { type: string }, description: Device id }
         - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 500, default: 200 } }
       responses:
         '200':
@@ -548,6 +557,125 @@ paths:
                         device: { type: string, nullable: true }
                         class: { $ref: '#/components/schemas/VehicleClass' }
                         model: { type: string, nullable: true }
+
+  /api/v1/devices:
+    post:
+      tags: [devices]
+      summary: Name this device
+      description: |
+        Every device using OpenTB has a name, kept only in a file on this
+        server (local-data/devices.csv). The web app makes a random device
+        id once; the Android app derives one from Android's id for the app.
+        Every API call carries it in the `X-OpenTB-Device` header.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [id, name]
+              properties:
+                id: { type: string, pattern: '^[A-Za-z0-9_-]{16,64}$' }
+                name: { type: string, example: "Andrei's phone" }
+                was:
+                  type: string
+                  description: |
+                    The id this device had before: a browser id ("w…") handed over to the
+                    Android app's ("a…"), once. Its AC reports then count for the new id,
+                    and an admin device stays admin.
+      responses:
+        '204': { description: Saved. }
+        '400':
+          description: "`DEVICE_REQUIRED` or `NAME_REQUIRED`."
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+
+  /api/v1/feedback:
+    post:
+      tags: [devices]
+      summary: Send a bug report or feedback
+      description: |
+        Kept for the server's owner in local-data/feedback.jsonl, with the
+        sending device (`X-OpenTB-Device`, required) and its name. Up to
+        4000 characters; at most 20 per device per day.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [text]
+              properties:
+                text: { type: string, maxLength: 4000 }
+                page: { type: string, description: Where the app was when it was sent }
+      responses:
+        '201': { description: Saved. }
+        '400':
+          description: "`DEVICE_REQUIRED` or `MALFORMED_REQUEST` (empty or too long)."
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '429':
+          description: "`DAILY_LIMIT`: 20 today from this device."
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+
+  /api/v1/admin/me:
+    get:
+      tags: [devices]
+      summary: Whether this device has admin privileges
+      description: |
+        An admin device is listed in local-data/admin-devices.txt (by device
+        id) and calls from the server's own network: a private address, or
+        the address PUBLIC_HOST points at. The first one can claim the place
+        by naming itself ADMIN_CLAIM_NAME on the home network. Every
+        /admin/ page below answers admin devices only (403 `ADMIN_ONLY`).
+      responses:
+        '200':
+          description: The answer.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  admin: { type: boolean }
+                  own_network: { type: boolean }
+
+  /api/v1/admin/feedback:
+    get:
+      tags: [devices]
+      summary: Every bug report and feedback sent (admin devices only)
+      responses:
+        '200': { description: "`{total, items: [{at, device_id, device_name, app, page, text}]}`, newest first." }
+        '403':
+          description: Not an admin device.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+
+  /api/v1/admin/info-stb-throttles:
+    get:
+      tags: [devices]
+      summary: Every time info.stb throttled this server (admin devices only)
+      description: |
+        Each 412 from info.stb, kept for 14 days: when, whether a fresh
+        token carried on (`rotated`) or every call waited (`paused`), how
+        many calls the token had made, how many calls went out in the
+        minute before, and which devices (by the `X-OpenTB-Device` header;
+        `server` for background jobs) those calls were for. Admin devices
+        only (see /admin/me); everyone else gets 403 `ADMIN_ONLY`.
+      parameters:
+        - { name: limit, in: query, required: false, schema: { type: integer, minimum: 0, maximum: 1000, default: 300 }, description: How many of the newest throttles to list }
+      responses:
+        '200':
+          description: Totals today, per day and per device, and the newest throttles.
+        '403':
+          description: Not an admin device on the server's own network.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
 
   /api/v1/ac-reports/sharing:
     get:
@@ -1159,11 +1287,15 @@ components:
 
     AcReportSubmit:
       type: object
-      required: [vehicleNumber, status, device]
+      required: [vehicleNumber, status, device, deviceId]
       properties:
+        deviceId:
+          type: string
+          description: The sending device's id (see POST /devices); reports count and are capped per device id.
+          example: "w57239b995a1dc63f12342bf51951d461"
         device:
           type: string
-          description: The sending device's name as typed in the AC tab (1–40 letters, digits, spaces or . _ ' -). Kept only in the server owner's local report log.
+          description: The sending device's name (1–40 letters, digits, spaces or . _ ' -). Kept only in files on this server.
           example: "Andrei's phone"
         vehicleNumber:
           type: string

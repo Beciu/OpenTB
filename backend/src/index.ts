@@ -21,6 +21,10 @@ import { startTicketOfficeSync } from './services/ticketOffices.js';
 import { startAcVotes } from './services/acVotes.js';
 import { startAcSync } from './services/acSync.js';
 import { initDeviceLog } from './services/acDeviceLog.js';
+import { DEVICE_HEADER, deviceContext, initDevices } from './services/devices.js';
+import { initThrottleLog } from './services/throttleLog.js';
+import { initAdmins } from './services/admin.js';
+import { initFeedback } from './services/feedback.js';
 import { startAcExport } from './services/acExport.js';
 import { startFleetRegistry } from './services/fleetRegistry.js';
 import { startFleetExport } from './services/fleetExport.js';
@@ -33,6 +37,7 @@ import { alertsRouter } from './routes/alerts.js';
 import { ticketOfficesRouter } from './routes/ticketOffices.js';
 import { weatherRouter } from './routes/weather.js';
 import { pushRouter } from './routes/push.js';
+import { devicesRouter } from './routes/devices.js';
 
 // Boot stage gates the API. Until we're `ready`, /api/* returns 503 and
 // /health reports the current stage so external probes can distinguish
@@ -54,7 +59,7 @@ app.use(
   cors({
     origin: config.corsOrigin,
     allowMethods: ['GET', 'POST', 'DELETE', 'OPTIONS'],
-    allowHeaders: ['Content-Type'],
+    allowHeaders: ['Content-Type', DEVICE_HEADER, 'X-OpenTB-Version'],
     maxAge: 600,
   }),
 );
@@ -92,15 +97,21 @@ app.use('/api/*', async (c, next) => {
 // trivial abuse; tune via RATE_LIMIT_* env vars.
 app.use('/api/*', rateLimit);
 
+// Which device each call is for (services/devices): the info.stb
+// throttle log says which devices the calls before a throttle were for.
+app.use('/api/*', deviceContext);
+
 // Cap request bodies on mutating endpoints. The only payload we accept is
 // `{vehicleNumber: "1234", status: "broken"}`, so 4 KiB is generous.
-app.use(
-  '/api/v1/ac-reports*',
-  bodyLimit({
-    maxSize: 4 * 1024,
-    onError: (c) => c.json({ error: 'PAYLOAD_TOO_LARGE' }, 413),
-  }),
-);
+for (const [path, kib] of [['/api/v1/ac-reports*', 4], ['/api/v1/devices', 4], ['/api/v1/feedback', 24]] as const) {
+  app.use(
+    path,
+    bodyLimit({
+      maxSize: kib * 1024,
+      onError: (c) => c.json({ error: 'PAYLOAD_TOO_LARGE' }, 413),
+    }),
+  );
+}
 
 // Mount every public router under /api/v1. The version prefix gives us
 // room to ship breaking changes later without breaking existing API
@@ -112,6 +123,7 @@ app.route('/api/v1', alertsRouter);
 app.route('/api/v1', ticketOfficesRouter);
 app.route('/api/v1', weatherRouter);
 app.route('/api/v1', pushRouter);
+app.route('/api/v1', devicesRouter);
 
 // The server's version (backend/package.json), shown in Settings → About.
 // package.json sits next to dist/ in the image and next to src/ in dev.
@@ -218,6 +230,13 @@ async function bootstrap() {
   // file hasn't changed since the last successful seed.
   setStage('seeding');
   await seedAll();
+
+  // Device names, the info.stb throttle log, admin devices and feedback:
+  // files in local-data, read before the first call to info.stb.
+  await initDevices();
+  await initThrottleLog();
+  await initAdmins();
+  await initFeedback();
 
   // STB auth refresh + GTFS load run before we open /api/*. The frontend
   // expects routes to be present and the alerts classifier needs auth.

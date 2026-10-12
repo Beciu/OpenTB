@@ -2,6 +2,9 @@
 // (lib/appState). The stores import it too: a store can land in a chunk
 // that runs before this file's own code.
 import './lib/appState';
+// This device's id, taken from the Android app's #fragment before the
+// phone's name is read from it.
+import './lib/deviceId';
 import { lazy, StrictMode, Suspense } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Route, Routes, Navigate } from 'react-router-dom';
@@ -13,6 +16,7 @@ import { resolveLang } from './lib/i18n';
 import { useSettings } from './store';
 import { startPushSync } from './lib/push';
 import { syncAppIcon, takeDeviceNameFromApp } from './lib/androidApp';
+import { startDeviceNameSync } from './components/DeviceNameDialog';
 import './styles.css';
 
 // Pull /image-scaling.json before mounting React so the first render
@@ -39,6 +43,7 @@ const applySettings = (s: ReturnType<typeof useSettings.getState>) => {
 applySettings(useSettings.getState());
 takeDeviceNameFromApp(useSettings.getState().deviceName, (n) => useSettings.getState().setDeviceName(n));
 useSettings.subscribe(applySettings);
+startDeviceNameSync();
 window.addEventListener('languagechange', () => applySettings(useSettings.getState()));
 startPushSync();
 

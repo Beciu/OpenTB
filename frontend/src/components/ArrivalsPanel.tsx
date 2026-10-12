@@ -529,7 +529,9 @@ function LineBlock({ line, notice, t }: { line: ArrivalLine; notice: LineNotice 
         <ul className="mt-2.5 space-y-2">
           {items.map((u, i) => (u.is_live
             ? <VehicleCard key={`${u.fleet ?? 'l'}-${i}`} entry={u} line={line} t={t} />
-            : <ScheduledRow key={`s-${i}-${u.arriving_unix ?? u.arriving_time}`} entry={u} t={t} />))}
+            : metroTrain(line.name)
+              ? <MetroTrainCard key={`m-${i}-${u.arriving_unix ?? u.arriving_time}`} entry={u} src={metroTrain(line.name)!} t={t} />
+              : <ScheduledRow key={`s-${i}-${u.arriving_unix ?? u.arriving_time}`} entry={u} t={t} />))}
         </ul>
       )}
     </section>
@@ -688,6 +690,52 @@ function ScheduledRow({ entry, t }: { entry: UpcomingEntry; t: Translate }) {
       </span>
       <ClockTime unix={entry.arriving_unix} />
       <span className="ml-auto text-[12px]">{t('Scheduled')}</span>
+    </li>
+  );
+}
+
+// A metro train from the timetable (the metro has no live positions):
+// its time and the six-car Bombardier train in the line's colours,
+// drawn for OpenTB (public/metro/m1…m6.png). Beside the map (md and up)
+// the whole train shows, under the time, as wide as the card. On a
+// phone that would be about 11 px tall, so there the front of the train
+// shows instead, as tall as the other vehicles' pictures, fading in from
+// the left as if pulling into the station.
+const METRO_TRAIN = { w: 1789, h: 58 };
+function metroTrain(lineName: string): string | null {
+  const n = /^M([1-6])(?!\d)/i.exec(lineName.trim())?.[1];
+  return n ? `/metro/m${n}.png` : null;
+}
+
+function MetroTrainCard({ entry, src, t }: { entry: UpcomingEntry; src: string; t: Translate }) {
+  return (
+    <li className="card px-3 py-2" title={t('Scheduled')}>
+      <div className="h-[30px] flex items-center gap-2 whitespace-nowrap">
+        <span className="text-[18px] desktop:text-[17px] font-bold tabular-nums leading-none text-[color:var(--color-text-1)]">
+          {t(formatEta(entry.arriving_time, { compact: true }))}
+        </span>
+        <ClockTime unix={entry.arriving_unix} />
+        <span
+          aria-hidden
+          className="md:hidden ml-2 min-w-0 flex-1 flex justify-end overflow-hidden"
+          style={{ maskImage: 'linear-gradient(to right, transparent, #000 48px)', WebkitMaskImage: 'linear-gradient(to right, transparent, #000 48px)' }}
+        >
+          <img
+            src={src}
+            alt=""
+            draggable={false}
+            className="shrink-0 max-w-none"
+            style={{ height: GLYPH_BODY_PX, width: Math.round((GLYPH_BODY_PX * METRO_TRAIN.w) / METRO_TRAIN.h) }}
+          />
+        </span>
+      </div>
+      <img
+        src={src}
+        alt={t('Metro train')}
+        draggable={false}
+        className="hidden md:block w-full h-auto mt-1.5 mb-0.5"
+        style={{ aspectRatio: `${METRO_TRAIN.w} / ${METRO_TRAIN.h}` }}
+      />
     </li>
   );
 }

@@ -29,10 +29,10 @@ import type { RouteShapeResponse, Stop, StopArrivalsResponse, TicketOffice, Vehi
 type VehicleFilter = 'all' | VehicleClass | 'tickets';
 const FILTER_OPTIONS: Array<{ value: VehicleFilter; label: string }> = [
   { value: 'all', label: 'All' },
-  { value: 'metro', label: 'Metro' },
   { value: 'tram', label: 'Tram' },
-  { value: 'trolleybus', label: 'Trolley' },
   { value: 'bus', label: 'Bus' },
+  { value: 'trolleybus', label: 'Trolley' },
+  { value: 'metro', label: 'Metro' },
   { value: 'tickets', label: 'Tickets' },
 ];
 
@@ -589,10 +589,11 @@ export function MapPage() {
           aria-label={t('Buy a ticket')}
           aria-pressed={ticketsOpen}
           title={t('Buy a ticket')}
-          // Bottom-right, level with the locate button; above the phone's
-          // bottom sheet while a panel is open, as that button does.
+          // Bottom-left, above the filter bar and level with the locate
+          // button; above the phone's bottom sheet while a panel is open,
+          // as that button does.
           className={`
-            absolute right-4 z-10
+            absolute left-4 z-10
             w-10 h-10 rounded-full
             bg-[color:var(--color-canvas-2)]
             border border-[color:var(--color-line)]
@@ -612,11 +613,12 @@ export function MapPage() {
             onClick={onLocateTap}
             disabled={locating}
             aria-label={userLoc ? t('Centre map on my location') : t('Find my location')}
-            // Bottom-left, stacked above the filter pill. While a panel
-            // is open it rides above the mobile bottom sheet; on md+ the
-            // panel sits beside the map, so the offset never changes.
+            // Bottom-right, under the thumb of the hand holding the phone.
+            // While a panel is open it rides above the mobile bottom
+            // sheet; on md+ the panel sits beside the map, so the offset
+            // never changes.
             className={`
-              absolute left-4 z-10
+              absolute right-4 z-10
               w-12 h-12 rounded-full
               bg-[color:var(--color-surface)]
               border border-[color:var(--color-line)]
@@ -759,7 +761,7 @@ function VehicleFilterBar({
   return (
     <div
       // Phones: centred between the map credits (--attr-lift, styles.css)
-      // and the locate button, 3.25rem above its own base line. The bar is
+      // and the ticket button, 3.25rem above its own base line. The bar is
       // 34px tall there, so the gap above and below is half the rest.
       className={`
         absolute left-4 z-10 pointer-events-none

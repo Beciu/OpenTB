@@ -1,5 +1,6 @@
 import { NavLink, Outlet } from 'react-router-dom';
 import { useT } from '../lib/i18n';
+import { DeviceNameGate } from './DeviceNameDialog';
 
 type TabDef = {
   to: string;
@@ -22,6 +23,8 @@ export function Layout() {
       <main className="flex-1 min-h-0 relative">
         <Outlet />
       </main>
+      {/* A device with no name yet is asked for one first. */}
+      <DeviceNameGate />
       <nav
         aria-label={t('Primary navigation')}
         className="

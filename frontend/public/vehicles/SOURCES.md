@@ -58,3 +58,9 @@ by the project author.
 
 Adding a sprite: put it in `stb/` if it is STB's art (even repainted) and add a
 row above with the original file name, otherwise put it in `opentb/`.
+
+## ../metro/: the metro trains
+
+`frontend/public/metro/m1.png` … `m6.png`: a six-car Bombardier metro
+train in each line's colours, drawn by hand for OpenTB. They are kept
+outside this folder on purpose (see the README, "Vehicle sprites").

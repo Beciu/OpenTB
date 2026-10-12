@@ -4,8 +4,9 @@
 //
 //   - only reports from the last WINDOW_DAYS count;
 //   - a report's weight halves every HALF_LIFE_DAYS;
-//   - one person counts once per vehicle (their newest report), by a
-//     salted hash of their IP that never leaves this server;
+//   - one device counts once per vehicle (its newest report), by a
+//     salted hash of its device id (services/devices) that never leaves
+//     this server (reports before 0.2.11 hashed the IP instead);
 //   - broken counts +weight, working −weight; a total under MIN_SCORE
 //     either way is no verdict, so the model spec (equipped or not)
 //     shows again.
@@ -33,8 +34,6 @@ const HALF_LIFE_DAYS = 3;
 // One fresh report is a verdict; on its own it fades below this after
 // about six days.
 const MIN_SCORE = 0.25;
-// Per person, across all vehicles.
-const MAX_REPORTS_PER_HOUR = 30;
 const DAY_MS = 86_400_000;
 
 let meta: Promise<{ serverId: string; salt: string }> | null = null;
@@ -57,10 +56,9 @@ export async function serverId(): Promise<string> {
   return (await serverMetaValues()).serverId;
 }
 
-async function reporterHash(ip: string | null): Promise<string | null> {
-  if (!ip) return null;
+async function reporterHash(deviceId: string): Promise<string> {
   const { salt } = await serverMetaValues();
-  return createHash('sha256').update(`${salt}:${ip}`).digest('hex').slice(0, 32);
+  return createHash('sha256').update(`${salt}:device:${deviceId}`).digest('hex').slice(0, 32);
 }
 
 type Vote = { status: string; reportedAt: Date; reporter: string | null; id: string };
@@ -225,24 +223,15 @@ async function recompute(vehicleIds: string[]): Promise<void> {
 
 /**
  * Stores one report made on this server and updates the vehicle's
- * verdict. 'limited' when this person has sent too many in the last hour.
+ * verdict. How many a device may send is decided by the caller
+ * (routes/acReports: per device and day).
  */
 export async function recordReport(
   vehicleId: string,
   status: AcReportStatus,
-  ip: string | null,
-): Promise<{ id: string; reportedAt: Date } | 'limited'> {
-  const reporter = await reporterHash(ip);
-  if (reporter) {
-    const [{ n }] = await db
-      .select({ n: sql<number>`count(*)::int` })
-      .from(acReportEvents)
-      .where(and(
-        eq(acReportEvents.reporter, reporter),
-        gte(acReportEvents.reportedAt, new Date(Date.now() - 3_600_000)),
-      ));
-    if (n >= MAX_REPORTS_PER_HOUR) return 'limited';
-  }
+  deviceId: string,
+): Promise<{ id: string; reportedAt: Date }> {
+  const reporter = await reporterHash(deviceId);
   const [row] = await db.insert(acReportEvents)
     .values({ vehicleId, status, origin: await serverId(), reporter })
     .returning({ id: acReportEvents.id, reportedAt: acReportEvents.reportedAt });

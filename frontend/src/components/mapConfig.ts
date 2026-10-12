@@ -108,14 +108,13 @@ export const MAP_TILE = {
   // off so the tile container doesn't tear during animation.
   keepBuffer: 4,
   updateWhenZooming: false,
-  // Defer tile fetches until the user stops panning. Leaflet's desktop
-  // default is `false` (fetches continuously during drag), which spawns
-  // many image decodes on the main thread and shows up as visible
-  // stutter when several tiles arrive in the same frame. With `true`
-  // the pan stays smooth and tiles fill in once the pan settles —
-  // the keepBuffer above keeps already-fetched neighbours visible in
-  // the meantime, so the gap is rarely noticeable on a city-scale map.
-  updateWhenIdle: true,
+  // Fetch tiles while the map is still being dragged (at most every
+  // updateInterval ms), not only once it's let go: Leaflet's default on
+  // phones waits for the finger to lift, which left grey squares at the
+  // edges for the whole drag. crossOrigin below keeps their decoding off
+  // the main thread, which is what used to make panning stutter.
+  updateWhenIdle: false,
+  updateInterval: 150,
   // Lets the browser route tile image decoding through its async
   // image pipeline. Without crossOrigin set, modern browsers fall
   // back to synchronous decode, blocking the main thread during the

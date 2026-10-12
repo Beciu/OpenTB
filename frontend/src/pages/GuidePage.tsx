@@ -52,7 +52,7 @@ function sections(t: Translate): Section[] {
       shot: 'ac',
       steps: [
         t('Open the AC tab at the bottom.'),
-        t('Type your device’s name: a report needs one. Only whoever runs the server sees it.'),
+        t('Reports go out under your device’s name, asked for when you first open the app. A device can report the same vehicle twice a day, and send 20 reports a day in all.'),
         t('Type the vehicle’s number: it is on the vehicle, and on its card in the arrivals.'),
         t('Tap whether the AC works or is broken. Everyone sees it on that vehicle.'),
       ],

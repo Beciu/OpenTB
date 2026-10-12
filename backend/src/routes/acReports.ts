@@ -2,11 +2,13 @@
 // is the recent, time-weighted majority of them (services/acVotes),
 // which resolveAc() turns into the AC badge.
 //   GET  /ac-reports          vehicles with a verdict, by verdict
-//   POST /ac-reports          report one vehicle working or broken (name required)
+//   POST /ac-reports          report one vehicle working or broken (device id + name
+//                             required; per device and Bucharest day at most
+//                             2 reports about one vehicle and 20 in all)
 //   GET  /ac-reports/sharing  whether reports are shared with other servers
 //   GET  /ac-reports/vehicle/:fleet  what a fleet number is, for the form
-//   GET  /ac-reports/counts?device=…  reports from this named device / this server
-//   GET  /ac-reports/list[?device=…]  those reports themselves, newest first
+//   GET  /ac-reports/counts?device=<id>  reports from this device / this server
+//   GET  /ac-reports/list[?device=<id>]  those reports themselves, newest first
 //
 // Fleet number rules (the numbers in data/vehicles.csv + ranges.csv):
 //   - digits only, leading zeros dropped, 1 to 4 digits (every known
@@ -19,10 +21,10 @@
 
 import { Hono } from 'hono';
 import { localReportCount, localReports, recordReport, type AcReportStatus } from '../services/acVotes.js';
-import { cleanDeviceName, deviceOfReport, deviceReportCount, deviceReports, logReport } from '../services/acDeviceLog.js';
+import { deviceOfReport, deviceReportCount, deviceReports, logReport, reportsToday } from '../services/acDeviceLog.js';
+import { canonicalDevice, cleanDeviceId, cleanDeviceName, nameDevice } from '../services/devices.js';
 import { syncStatus } from '../services/acSync.js';
 import { lookupVehicle, modelHasAc } from '../services/vehicles.js';
-import { clientKey } from '../middleware/rateLimit.js';
 import { db } from '../db/client.js';
 import { acReports } from '../db/schema.js';
 
@@ -70,22 +72,50 @@ acReportsRouter.get('/ac-reports', async (c) => {
   return c.json({ functional, broken });
 });
 
+// Per device and calendar day (Bucharest).
+export const MAX_REPORTS_PER_VEHICLE_PER_DAY = 2;
+export const MAX_REPORTS_PER_DAY = 20;
+
 acReportsRouter.post('/ac-reports', async (c) => {
   const body = (await c.req.json().catch(() => null)) as
-    | { vehicleNumber?: unknown; status?: unknown; device?: unknown }
+    | { vehicleNumber?: unknown; status?: unknown; device?: unknown; deviceId?: unknown }
     | null;
   const num = parseVehicleNumber(body?.vehicleNumber);
   const status = parseStatus(body?.status);
   if (!num || !status) return c.json({ error: 'MALFORMED_REQUEST' }, 400);
-  // Every report carries the name its sender typed in the AC tab.
+  // Every report carries the device it came from (services/devices) and
+  // the name that device goes by.
+  const sentId = cleanDeviceId(body?.deviceId);
+  if (!sentId) return c.json({ error: 'DEVICE_REQUIRED' }, 400);
+  // An id handed over to a newer one counts as that one (services/devices).
+  const deviceId = canonicalDevice(sentId);
   const name = cleanDeviceName(body?.device);
-  if (name === 'unnamed') return c.json({ error: 'NAME_REQUIRED' }, 400);
-  const saved = await recordReport(num, status, clientKey(c));
-  if (saved === 'limited') return c.json({ error: 'TOO_MANY_REPORTS' }, 429);
-  // The device goes to its own file (services/acDeviceLog), not the database.
-  logReport(saved.id, saved.reportedAt, num, status, name);
-  return c.json({ vehicleId: num, status }, 201);
+  if (!name) return c.json({ error: 'NAME_REQUIRED' }, 400);
+  // One device's reports are taken one at a time, so two sent at once
+  // can't both slip under a cap.
+  return oneAtATime(deviceId, async () => {
+    const today = reportsToday(deviceId, num);
+    if (today.total >= MAX_REPORTS_PER_DAY) {
+      return c.json({ error: 'DAILY_LIMIT', limit: MAX_REPORTS_PER_DAY }, 429);
+    }
+    if (today.vehicle >= MAX_REPORTS_PER_VEHICLE_PER_DAY) {
+      return c.json({ error: 'VEHICLE_DAILY_LIMIT', limit: MAX_REPORTS_PER_VEHICLE_PER_DAY }, 429);
+    }
+    nameDevice(deviceId, name);
+    const saved = await recordReport(num, status, deviceId);
+    // The device goes to its own file (services/acDeviceLog), not the database.
+    logReport(saved.id, saved.reportedAt, num, status, name, deviceId);
+    return c.json({ vehicleId: num, status, today: { total: today.total + 1, vehicle: today.vehicle + 1 } }, 201);
+  });
 });
+
+const queues = new Map<string, Promise<unknown>>();
+function oneAtATime<T>(key: string, fn: () => Promise<T>): Promise<T> {
+  const run = (queues.get(key) ?? Promise.resolve()).catch(() => undefined).then(fn);
+  queues.set(key, run);
+  run.finally(() => { if (queues.get(key) === run) queues.delete(key); }).catch(() => undefined);
+  return run;
+}
 
 acReportsRouter.get('/ac-reports/vehicle/:fleet', async (c) => {
   const num = parseVehicleNumber(c.req.param('fleet'));
@@ -94,13 +124,13 @@ acReportsRouter.get('/ac-reports/vehicle/:fleet', async (c) => {
 });
 
 acReportsRouter.get('/ac-reports/counts', async (c) => {
-  const device = cleanDeviceName(c.req.query('device'));
-  return c.json({ device: device === 'unnamed' ? null : deviceReportCount(device), server: await localReportCount() });
+  const device = cleanDeviceId(c.req.query('device'));
+  return c.json({ device: device ? deviceReportCount(device) : null, server: await localReportCount() });
 });
 
 // The reports behind the AC tab's two counters, for anyone using this
-// server: with ?device=…, the ones sent under that name; without, every
-// report made on this server, each with the device it came from. Device
+// server: with ?device=<id>, the ones that device sent; without, every
+// report made on this server, each with the name of the device it came from. Device
 // names stay on this server (the local file); nothing here is shared.
 const LIST_MAX = 500;
 acReportsRouter.get('/ac-reports/list', async (c) => {
@@ -115,8 +145,8 @@ acReportsRouter.get('/ac-reports/list', async (c) => {
     return kinds.get(fleet)!;
   };
   if (raw != null) {
-    const device = cleanDeviceName(raw);
-    if (device === 'unnamed') return c.json({ total: 0, reports: [] });
+    const device = cleanDeviceId(raw);
+    if (!device) return c.json({ total: 0, reports: [] });
     const { total, reports } = deviceReports(device, limit);
     const out = [];
     for (const r of reports) {

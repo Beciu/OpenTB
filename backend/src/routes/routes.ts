@@ -495,7 +495,9 @@ async function enrichedVehiclesFor(
         lon: v.lon,
         direction: dir,
         model: info.model,
-        class: info.class,
+        // A fleet number we have no data for (the regional operators'
+        // buses) is still a vehicle of the line's kind.
+        class: info.class === 'unknown' ? cls : info.class,
         passenger_sensor,
         on_board: getOnBoard(ds),
         ac,
@@ -579,7 +581,7 @@ async function mobiVehiclesFor(
       lon: pos.longitude,
       direction: dir,
       model: info.model,
-      class: info.class,
+      class: info.class === 'unknown' ? classifyRouteType(route.routeType) : info.class,
       passenger_sensor,
       on_board: getOnBoard(ds),
       ac,

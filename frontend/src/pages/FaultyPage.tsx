@@ -5,6 +5,7 @@ import type { AcReportStatus } from '../types';
 import { PageHeader } from '../components/PageHeader';
 import { AcSharingNotice } from '../components/AcSharingNotice';
 import { AcReportList } from '../components/AcReportList';
+import { DeviceNameDialog } from '../components/DeviceNameDialog';
 import { useLang, useT, vehicleClassLabel, type Translate } from '../lib/i18n';
 import { guessFromWatch, guessNearby, type VehicleGuess } from '../lib/acGuess';
 import { cleanFleetInput, FLEET_MAX_DIGITS, useFleetInfo } from '../lib/fleetRules';
@@ -33,16 +34,14 @@ export function FaultyPage() {
   const [helpOpen, setHelpOpen] = useState(false);
   const [busy, setBusy] = useState<AcReportStatus | null>(null);
   const [feedback, setFeedback] = useState<{ kind: 'success' | 'error'; text: string } | null>(null);
-  // Reports sent under this device's name, and from everyone on this server.
+  // Reports sent from this device, and from everyone on this server.
   const deviceName = useSettings((s) => s.deviceName);
   const [counts, setCounts] = useState<{ device: number | null; server: number } | null>(null);
-  const loadCounts = () => { fetchAcCounts(useSettings.getState().deviceName).then(setCounts).catch(() => undefined); };
+  const loadCounts = () => { fetchAcCounts().then(setCounts).catch(() => undefined); };
+  const [renaming, setRenaming] = useState(false);
   // Which counter's reports are open: this device's, or the server's.
   const [listOpen, setListOpen] = useState<'device' | 'server' | null>(null);
-  useEffect(() => {
-    const id = setTimeout(loadCounts, 400);
-    return () => clearTimeout(id);
-  }, [deviceName]);
+  useEffect(loadCounts, []);
 
   const submit = async (status: AcReportStatus) => {
     const v = vehicle.trim();
@@ -83,37 +82,27 @@ export function FaultyPage() {
               'Rode a vehicle with broken AC, or one that turned out to be working ' +
               'despite an earlier report? Drop the fleet number here. Each report ' +
               'is a vote: the AC badge follows what most people said in the last ' +
-              'few days, newer reports count more, and each person counts once ' +
+              'few days, newer reports count more, and each device counts once ' +
               'per vehicle.',
             )}
           </p>
         </div>
 
         <div className="card p-4">
-          <label className="block mb-3">
-            <span className="text-[12px] font-medium text-[color:var(--color-text-2)]">
-              {t('Your device’s name')}
+          {/* Reports go out under this device's name (DeviceNameDialog). */}
+          <p className="mb-3 flex items-center gap-2 text-[12px] text-[color:var(--color-text-2)]">
+            <span className="min-w-0 flex-1 truncate">
+              {t('Sending as')} <span className="font-semibold text-[color:var(--color-text-1)]">{deviceName.trim()}</span>
             </span>
-            <input
-              value={deviceName}
-              onChange={(e) => useSettings.getState().setDeviceName(e.target.value)}
-              placeholder={t('e.g. Andrei’s phone')}
-              maxLength={40}
-              autoComplete="off"
-              disabled={busy !== null}
-              className="
-                mt-1.5 w-full
-                bg-[color:var(--color-canvas-2)]
-                border border-[color:var(--color-line)]
-                focus:border-[color:var(--color-primary)]
-                outline-none rounded-[12px]
-                py-2.5 desktop:py-2 px-4
-                text-[15px] desktop:text-[14px] text-[color:var(--color-text-1)]
-                placeholder:text-[color:var(--color-text-3)]
-                disabled:opacity-60 transition-colors
-              "
-            />
-          </label>
+            <button
+              type="button"
+              onClick={() => setRenaming(true)}
+              className="shrink-0 font-semibold text-[color:var(--color-primary)] hover:underline"
+            >
+              {t('Change')}
+            </button>
+          </p>
+          {renaming && <DeviceNameDialog onClose={() => setRenaming(false)} />}
           <label className="block">
             <span className="text-[12px] font-medium text-[color:var(--color-text-2)]">
               {t('Vehicle ID')}
@@ -172,20 +161,17 @@ export function FaultyPage() {
             </p>
           )}
 
-          {!deviceName.trim() && (
-            <p className="mt-3 text-[12px] text-[color:var(--color-text-3)]">{t('Type your device’s name above to send a report.')}</p>
-          )}
           <div className="grid grid-cols-2 gap-2 mt-3">
             <button
               onClick={() => submit('broken')}
-              disabled={busy !== null || !vehicle.trim() || !deviceName.trim()}
+              disabled={busy !== null || !vehicle.trim()}
               className="btn-report-broken py-2.5 desktop:py-2 text-[13px] desktop:text-[12px]"
             >
               {busy === 'broken' ? t('Submitting…') : t('Report broken')}
             </button>
             <button
               onClick={() => submit('functional')}
-              disabled={busy !== null || !vehicle.trim() || !deviceName.trim()}
+              disabled={busy !== null || !vehicle.trim()}
               className="btn-secondary btn-confirm-working py-2.5 desktop:py-2 text-[13px] desktop:text-[12px]"
             >
               {busy === 'functional' ? t('Submitting…') : t('Confirm working')}
@@ -232,14 +218,11 @@ export function FaultyPage() {
             <button
               type="button"
               onClick={() => setListOpen('device')}
-              disabled={counts.device == null}
-              className="card px-3 py-2.5 text-left transition-colors enabled:hover:bg-[color:var(--color-surface-2)] disabled:cursor-default"
+              className="card px-3 py-2.5 text-left transition-colors hover:bg-[color:var(--color-surface-2)]"
             >
-              <p className="text-[20px] font-bold tabular-nums leading-tight text-[color:var(--color-text-1)]">{counts.device == null ? '—' : counts.device.toLocaleString(lang)}</p>
-              <p className="text-[11px] text-[color:var(--color-text-3)]">
-                {counts.device == null ? t('Type your device’s name to see its reports') : t('Reports from {name}', { name: deviceName.trim() })}
-              </p>
-              {counts.device != null && <CounterHint t={t} />}
+              <p className="text-[20px] font-bold tabular-nums leading-tight text-[color:var(--color-text-1)]">{(counts.device ?? 0).toLocaleString(lang)}</p>
+              <p className="text-[11px] text-[color:var(--color-text-3)] break-words">{t('Reports from {name}', { name: deviceName.trim() })}</p>
+              <CounterHint t={t} />
             </button>
             <button
               type="button"
@@ -254,7 +237,7 @@ export function FaultyPage() {
         )}
         {listOpen && (
           <AcReportList
-            device={listOpen === 'device' ? deviceName.trim() : null}
+            which={listOpen}
             title={listOpen === 'device' ? t('Reports from {name}', { name: deviceName.trim() }) : t('All reports on this server')}
             onClose={() => setListOpen(null)}
           />
@@ -309,17 +292,20 @@ function VehicleNumberHelp({ t }: { t: Translate }) {
 }
 
 
-// Map the backend's UPPER_SNAKE error codes into readable text. The
-// server's only validation failure on this surface is MALFORMED_REQUEST;
-// the rest map to generic "try again" copy.
+// Map the backend's UPPER_SNAKE error codes into readable text: a bad
+// number, a device without a name, the daily caps (per device: 2 reports
+// about one vehicle, 20 in all); the rest map to generic "try again" copy.
 function friendlyError(code: string | null, t: Translate): string {
   switch (code) {
     case 'MALFORMED_REQUEST':
       return t('That doesn\'t look like a valid vehicle number.');
     case 'NAME_REQUIRED':
-      return t('Type your device’s name above to send a report.');
-    case 'TOO_MANY_REPORTS':
-      return t('That\'s a lot of reports for one hour. Try again later.');
+    case 'DEVICE_REQUIRED':
+      return t('This device needs a name to send a report.');
+    case 'VEHICLE_DAILY_LIMIT':
+      return t('You’ve reported this vehicle twice today. You can report it again tomorrow.');
+    case 'DAILY_LIMIT':
+      return t('You’ve sent 20 reports today, the most for one day. You can send more tomorrow.');
     case 'PAYLOAD_TOO_LARGE':
       return t('Request rejected (too large).');
     default:

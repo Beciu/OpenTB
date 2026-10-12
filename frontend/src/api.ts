@@ -17,6 +17,7 @@ import type {
   WeatherResponse,
 } from './types';
 import { MAX_WEATHER_HOURS, useSettings } from './store';
+import { DEVICE_HEADER, deviceId } from './lib/deviceId';
 
 class HttpError extends Error {
   status: number;
@@ -42,7 +43,7 @@ async function getJSON<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, {
     ...init,
     signal: withTimeout(init?.signal ?? undefined),
-    headers: { Accept: 'application/json', ...(init?.headers || {}) },
+    headers: { Accept: 'application/json', [DEVICE_HEADER]: deviceId, ...(init?.headers || {}) },
   });
   if (!res.ok) {
     let code: string | null = null;
@@ -172,7 +173,7 @@ export async function postAcReport(
     await getJSON<{ vehicleId: string; status: AcReportStatus }>('/api/v1/ac-reports', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ vehicleNumber, status, device: useSettings.getState().deviceName.trim() || undefined }),
+      body: JSON.stringify({ vehicleNumber, status, deviceId, device: useSettings.getState().deviceName.trim() || undefined }),
     });
     return { ok: true, code: null, message: 'Vehicle reported' };
   } catch (err) {
@@ -199,17 +200,73 @@ export function fetchFleetInfo(fleet: string, signal?: AbortSignal): Promise<Fle
   return getJSON<FleetInfo>(`/api/v1/ac-reports/vehicle/${encodeURIComponent(fleet)}`, { signal });
 }
 
-// AC reports sent under this device's name (null without a name), and from
-// everyone on this server.
-export function fetchAcCounts(deviceName: string, signal?: AbortSignal): Promise<{ device: number | null; server: number }> {
-  return getJSON<{ device: number | null; server: number }>(`/api/v1/ac-reports/counts?device=${encodeURIComponent(deviceName.trim())}`, { signal });
+// AC reports sent from this device, and from everyone on this server.
+export function fetchAcCounts(signal?: AbortSignal): Promise<{ device: number | null; server: number }> {
+  return getJSON<{ device: number | null; server: number }>(`/api/v1/ac-reports/counts?device=${encodeURIComponent(deviceId)}`, { signal });
 }
 
-// The reports behind those counts, newest first: sent under a device
-// name, or (no name) every report made on this server.
-export function fetchAcReportList(deviceName: string | null, signal?: AbortSignal): Promise<AcReportList> {
-  const qs = deviceName == null ? '' : `?device=${encodeURIComponent(deviceName.trim())}`;
+// The reports behind those counts, newest first: this device's ('device'),
+// or every report made on this server ('server').
+export function fetchAcReportList(which: 'device' | 'server', signal?: AbortSignal): Promise<AcReportList> {
+  const qs = which === 'device' ? `?device=${encodeURIComponent(deviceId)}` : '';
   return getJSON<AcReportList>(`/api/v1/ac-reports/list${qs}`, { signal });
+}
+
+// This device's name, kept on the server (backend services/devices).
+// `was`: the id this device had before (lib/deviceId), whose reports and
+// rights move to this one.
+export async function postDeviceName(name: string, was: string | null): Promise<void> {
+  const res = await fetch('/api/v1/devices', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', [DEVICE_HEADER]: deviceId },
+    body: JSON.stringify({ id: deviceId, name, ...(was ? { was } : {}) }),
+  });
+  if (!res.ok) throw new Error(`devices ${res.status}`);
+}
+
+// Whether this device has admin privileges (backend services/admin): one
+// listed in the server's admin file, calling from the server's own network.
+export function fetchAdminMe(signal?: AbortSignal): Promise<{ admin: boolean; own_network: boolean }> {
+  return getJSON<{ admin: boolean; own_network: boolean }>('/api/v1/admin/me', { signal });
+}
+
+// A bug report or feedback, kept on the server for its owner.
+export async function postFeedback(text: string, page: string): Promise<{ ok: boolean; code: string | null }> {
+  try {
+    await getJSON('/api/v1/feedback', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-OpenTB-Version': __APP_VERSION__ },
+      body: JSON.stringify({ text, page }),
+    });
+    return { ok: true, code: null };
+  } catch (err) {
+    return { ok: false, code: (err as HttpError).code ?? null };
+  }
+}
+
+export type FeedbackItem = { at: string; device_id: string; device_name: string | null; app: string | null; page: string | null; text: string };
+export function fetchFeedback(signal?: AbortSignal): Promise<{ total: number; items: FeedbackItem[] }> {
+  return getJSON<{ total: number; items: FeedbackItem[] }>('/api/v1/admin/feedback', { signal });
+}
+
+// Every time info.stb throttled this server, for its owner: only
+// answered to admin devices (403 elsewhere).
+export type ThrottleDevice = { id: string; name: string | null; calls: number };
+export type ThrottleEvent = {
+  at: string; kind: 'rotated' | 'paused'; pause_ms: number; calls_on_token: number;
+  calls_last_minute: number; failed: boolean; url: string; devices: ThrottleDevice[];
+};
+export type ThrottleDay = { day: string; total: number; paused: number; failed: number };
+export type ThrottleLog = {
+  kept_days: number;
+  total: number;
+  today: ThrottleDay;
+  by_day: ThrottleDay[];
+  by_device: Array<{ id: string; name: string | null; throttles: number; calls: number }>;
+  events: ThrottleEvent[];
+};
+export function fetchThrottleLog(limit: number, signal?: AbortSignal): Promise<ThrottleLog> {
+  return getJSON<ThrottleLog>(`/api/v1/admin/info-stb-throttles?limit=${limit}`, { signal });
 }
 
 // The server's version, for Settings → About.

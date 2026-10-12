@@ -43,6 +43,60 @@ const RO: Record<string, string> = {
   'Open line {name} ({dir})': 'Deschide linia {name} ({dir})',
   'Live': 'În timp real',
   'Scheduled': 'Programat',
+  'Metro train': 'Tren de metrou',
+  // --- Device names, AC caps, info.stb limits (0.2.11)
+  'MANDATORY FOR TESTING PURPOSES': 'OBLIGATORIU PENTRU TESTARE',
+  'Is this name correct?': 'Numele acesta e corect?',
+  'Change it if you like, then save.': 'Schimbă-l dacă vrei, apoi salvează.',
+  'Yes, save': 'Da, salvează',
+  'Admin': 'Administrator',
+  'This device has admin privileges on this server.': 'Acest dispozitiv are drepturi de administrator pe acest server.',
+  'Bug reports and feedback': 'Probleme și sugestii primite',
+  'Report a bug or send feedback': 'Raportează o problemă sau trimite o sugestie',
+  'What went wrong, or what would you like? Say what you tapped and what you expected.': 'Ce n-a mers sau ce ți-ai dori? Spune ce ai atins și ce te așteptai să se întâmple.',
+  'Goes to whoever runs this server, with this device’s name.': 'Ajunge la cine administrează serverul, cu numele acestui dispozitiv.',
+  'Send': 'Trimite',
+  'Sent. Thank you!': 'Trimis. Mulțumim!',
+  'That’s 20 messages today, the most for one day. Try again tomorrow.': 'Ai trimis azi 20 de mesaje, cele mai multe pentru o zi. Încearcă din nou mâine.',
+  'Couldn’t send. Try again.': 'Nu s-a putut trimite. Încearcă din nou.',
+  'Nothing sent yet.': 'Nimic trimis încă.',
+  'Only for admin devices on the server’s own network.': 'Doar pentru dispozitivele de administrator, în rețeaua serverului.',
+  'Sending…': 'Se trimite…',
+  'Sending as': 'Trimiți ca',
+  'This device needs a name to send a report.': 'Dispozitivul are nevoie de un nume ca să trimită un raport.',
+  'You’ve reported this vehicle twice today. You can report it again tomorrow.': 'Ai raportat deja de două ori azi acest vehicul. Îl poți raporta din nou mâine.',
+  'You’ve sent 20 reports today, the most for one day. You can send more tomorrow.': 'Ai trimis azi 20 de rapoarte, cele mai multe pentru o zi. Poți trimite altele mâine.',
+  'This device’s name': 'Numele acestui dispozitiv',
+  'Every device using OpenTB has a name, so the server can tell devices apart (in AC reports, for example). It stays on this server and is never shared.': 'Fiecare dispozitiv care folosește OpenTB are un nume, ca serverul să le poată deosebi (de exemplu la rapoartele AC). Rămâne pe acest server și nu e partajat niciodată.',
+  'Device name': 'Numele dispozitivului',
+  'Letters, digits, spaces and . _ \' - only.': 'Doar litere, cifre, spații și . _ \' -',
+  'Cancel': 'Anulează',
+  'Save': 'Salvează',
+  'info.stb limits': 'Limitele info.stb',
+  'info.stb gives each token a budget of calls. When it runs out, info.stb refuses the next call (a throttle); OpenTB gets a new token and carries on, or, if that is refused too, pauses every call for a while. Kept for the last {days} days.': 'info.stb dă fiecărui token un număr de cereri. Când se termină, info.stb refuză cererea următoare (o limitare); OpenTB ia un token nou și continuă sau, dacă și acela e refuzat, oprește toate cererile o vreme. Se păstrează ultimele {days} zile.',
+  'Today': 'Azi',
+  'throttles': 'limitări',
+  'throttle': 'limitare',
+  '{n} throttle': '{n} limitare',
+  'in {n} throttle': 'într-o limitare',
+  '{n} call': '{n} cerere',
+  'with a pause': 'cu pauză',
+  'calls lost': 'cereri pierdute',
+  'By day': 'Pe zile',
+  '{n} throttles': '{n:de} limitări',
+  '{n} paused': '{n} cu pauză',
+  'Devices whose calls came before a throttle': 'Dispozitivele ale căror cereri au precedat o limitare',
+  'The server itself': 'Serverul însuși',
+  'Unnamed device ({id})': 'Dispozitiv fără nume ({id})',
+  'in {n} throttles': 'în {n:de} limitări',
+  '{n} calls': '{n:de} cereri',
+  'Every throttle, newest first': 'Toate limitările, cele mai noi primele',
+  'Paused {s} s': 'Pauză {s} s',
+  'New token': 'Token nou',
+  'call lost': 'cerere pierdută',
+  'After {a} calls on the token; {b} calls in the minute before': 'După {a:de} cereri pe token; {b:de} cereri în minutul dinainte',
+  'Show more': 'Arată mai multe',
+  'None yet': 'Niciuna încă',
   'Live position': 'Poziție în timp real',
   'Schedule': 'Orar',
   '{n} on board': 'la bord: {n}',
@@ -167,8 +221,8 @@ const RO: Record<string, string> = {
   // --- AC report page
   'Report AC status': 'Raportează starea AC',
   'Help others know what to expect': 'Ajută-i pe ceilalți să știe la ce să se aștepte',
-  'Rode a vehicle with broken AC, or one that turned out to be working despite an earlier report? Drop the fleet number here. Each report is a vote: the AC badge follows what most people said in the last few days, newer reports count more, and each person counts once per vehicle.':
-    'Ai călătorit cu un vehicul cu AC-ul defect sau cu unul care funcționa, deși fusese raportat defect? Scrie numărul de parc aici. Fiecare raport e un vot: eticheta AC urmează ce au spus cei mai mulți în ultimele zile, rapoartele noi contează mai mult și fiecare persoană contează o singură dată pentru un vehicul.',
+  'Rode a vehicle with broken AC, or one that turned out to be working despite an earlier report? Drop the fleet number here. Each report is a vote: the AC badge follows what most people said in the last few days, newer reports count more, and each device counts once per vehicle.':
+    'Ai călătorit cu un vehicul cu AC-ul defect sau cu unul care funcționa, deși fusese raportat defect? Scrie numărul de parc aici. Fiecare raport e un vot: eticheta AC urmează ce au spus cei mai mulți în ultimele zile, rapoartele noi contează mai mult și fiecare dispozitiv contează o singură dată pentru un vehicul.',
   'That\'s a lot of reports for one hour. Try again later.': 'Sunt prea multe rapoarte într-o oră. Încearcă din nou mai târziu.',
   'We don’t know a vehicle numbered {fleet}. Check the number; you can still report it.':
     'Nu știm de un vehicul cu numărul {fleet}. Verifică numărul; îl poți raporta oricum.',
@@ -407,8 +461,8 @@ const RO: Record<string, string> = {
     'Raportează aerul condiționat',
   'Open the AC tab at the bottom.':
     'Deschide tabul AC din partea de jos.',
-  'Type your device’s name: a report needs one. Only whoever runs the server sees it.':
-    'Scrie numele dispozitivului tău: un raport are nevoie de el. Îl vede doar cine administrează serverul.',
+  'Reports go out under your device’s name, asked for when you first open the app. A device can report the same vehicle twice a day, and send 20 reports a day in all.':
+    'Rapoartele pleacă sub numele dispozitivului tău, cerut când deschizi prima dată aplicația. Un dispozitiv poate raporta același vehicul de două ori pe zi și poate trimite 20 de rapoarte pe zi în total.',
   'Type the vehicle’s number: it is on the vehicle, and on its card in the arrivals.':
     'Scrie numărul vehiculului: e pe vehicul și pe cardul lui din sosiri.',
   'Tap whether the AC works or is broken. Everyone sees it on that vehicle.':
@@ -657,7 +711,8 @@ function fill(s: string, vars?: Record<string, string | number>): string {
     if (!(k in vars)) return m;
     const v = vars[k];
     if (!de) return String(v);
-    const n = typeof v === 'number' ? v : Number(v);
+    // A count already formatted ("1.600") is read without its separators.
+    const n = typeof v === 'number' ? v : Number(String(v).replace(/[^\d-]/g, ''));
     return Number.isFinite(n) && needsDe(n) ? `${v} de` : String(v);
   });
 }

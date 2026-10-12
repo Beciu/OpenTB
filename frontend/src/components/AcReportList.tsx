@@ -5,11 +5,11 @@ import { useBackCloses } from '../lib/backCloses';
 import { useLang, useT, vehicleClassLabel } from '../lib/i18n';
 
 // The reports behind one of the AC tab's counters, newest first: those
-// sent under this device's name (`device`), or every report made on this
-// server (`device` null), each with the device it came from. Anyone using
+// sent from this device ('device'), or every report made on this server
+// ('server'), each with the name of the device it came from. Anyone using
 // the server can open either; device names never leave the server.
-export function AcReportList({ device, title, onClose }: {
-  device: string | null;
+export function AcReportList({ which, title, onClose }: {
+  which: 'device' | 'server';
   title: string;
   onClose: () => void;
 }) {
@@ -22,9 +22,9 @@ export function AcReportList({ device, title, onClose }: {
 
   useEffect(() => {
     const c = new AbortController();
-    fetchAcReportList(device, c.signal).then(setData).catch(() => !c.signal.aborted && setFailed(true));
+    fetchAcReportList(which, c.signal).then(setData).catch(() => !c.signal.aborted && setFailed(true));
     return () => c.abort();
-  }, [device]);
+  }, [which]);
 
   const when = new Intl.DateTimeFormat(lang === 'ro' ? 'ro-RO' : 'en-GB', {
     day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit',
@@ -88,7 +88,7 @@ export function AcReportList({ device, title, onClose }: {
                       {[kind, when.format(new Date(r.reported_at))].filter(Boolean).join(' · ')}
                     </p>
                     {/* The server's list says who: the device it came from. */}
-                    {device == null && (
+                    {which === 'server' && (
                       <p className="text-[12px] font-semibold text-[color:var(--color-text-2)] break-words">{from}</p>
                     )}
                   </div>

@@ -89,6 +89,10 @@ export type DrawnPlaces = {
 
 // How far past the view (in view sizes) places are drawn one by one.
 const IN_VIEW_PAD = 0.5;
+// While the map is dragged: draw the places again after it has moved this
+// share of the screen, at most this often (see PlaceCluster).
+const PAN_REDRAW_SHARE = 0.2;
+const PAN_REDRAW_MS = 120;
 
 // A stop or a ticket office on the catalog map, keyed `s:<stop_id>` /
 // `o:<office id>` so the two id spaces can't collide.
@@ -161,12 +165,38 @@ function PlaceCluster({
     const readArea = () => setArea(map.getBounds().pad(IN_VIEW_PAD));
     const onZoomAnim = (e: L.ZoomAnimEvent) => { if (Math.round(e.zoom) < CLUSTER_OFF_ZOOM) setNear(false); };
     const onZoomEnd = () => setNear(Math.round(map.getZoom()) >= CLUSTER_OFF_ZOOM);
+
+    // While the map is dragged, places come in as it moves instead of
+    // once it's let go: each time the view has moved PAN_REDRAW_SHARE of
+    // the screen since they were drawn, the stops' canvas and the bubbles
+    // are drawn again around where it is now, PAN_REDRAW_MS apart at most.
+    // Only at the zoom they were drawn at: a flight's in-between zooms
+    // are left to Leaflet.
+    let drawnAt = map.getCenter();
+    let drawnZoom = map.getZoom();
+    let lastDraw = 0;
+    const onMove = () => {
+      const now = performance.now();
+      if (now - lastDraw < PAN_REDRAW_MS || map.getZoom() !== drawnZoom) return;
+      if ((map as unknown as { _animatingZoom?: boolean })._animatingZoom) return;
+      const size = map.getSize();
+      if (map.latLngToContainerPoint(drawnAt).distanceTo(size.divideBy(2)) < Math.min(size.x, size.y) * PAN_REDRAW_SHARE) return;
+      lastDraw = now;
+      drawnAt = map.getCenter();
+      const canvas = renderer as unknown as { _map?: L.Map; _update(): void };
+      if (canvas._map) canvas._update();
+      if (map.hasLayer(clusters)) clusters.update();
+      readArea();
+    };
+    const onMoveEnd = () => { drawnAt = map.getCenter(); drawnZoom = map.getZoom(); readArea(); };
     readArea();
-    map.on('moveend', readArea);
+    map.on('move', onMove);
+    map.on('moveend', onMoveEnd);
     map.on('zoomanim', onZoomAnim);
     map.on('zoomend', onZoomEnd);
     return () => {
-      map.off('moveend', readArea);
+      map.off('move', onMove);
+      map.off('moveend', onMoveEnd);
       map.off('zoomanim', onZoomAnim);
       map.off('zoomend', onZoomEnd);
       map.removeLayer(group);
@@ -241,12 +271,16 @@ function PlaceCluster({
       }
       group.addLayer(marker);
       inGroup.current.add(key);
+      // Stops are drawn over ticket offices and machines: a stop next to
+      // one stays whole and is what a tap there picks.
+      if (key.startsWith('o:') && key !== selectedKey) marker.bringToBack();
     }
   }, [places, near, area, singles, selectedKey]);
 
   // Highlight the selected marker via setStyle. We walk the pool (not
   // just markers currently drawn) so a marker filtered-out then re-added
   // still has the right style.
+  const lastSelected = useRef<string | null>(null);
   useEffect(() => {
     for (const [key, m] of markerPool.current) {
       const isSel = key === selectedKey;
@@ -254,6 +288,11 @@ function PlaceCluster({
       if (look) m.setStyle(placeOptions(look, isSel));
       if (isSel && map.hasLayer(m)) m.bringToFront();
     }
+    // An office no longer selected goes back under the stops.
+    const prev = lastSelected.current;
+    const was = prev?.startsWith('o:') && prev !== selectedKey ? markerPool.current.get(prev) : undefined;
+    if (was && map.hasLayer(was)) was.bringToBack();
+    lastSelected.current = selectedKey;
   }, [selectedKey, map]);
 
   // With a place selected, zoom levels that would cluster show only
@@ -287,10 +326,16 @@ function PlaceCluster({
         soloKey.current = selectedPlace.key;
       }
     } else {
-      if (!map.hasLayer(group)) map.addLayer(group);
+      if (!map.hasLayer(group)) {
+        map.addLayer(group);
+        // Put back in the order they were made: offices under stops again.
+        for (const key of inGroup.current) {
+          if (key.startsWith('o:') && key !== selectedKey) markerPool.current.get(key)?.bringToBack();
+        }
+      }
       if (!map.hasLayer(clusters)) map.addLayer(clusters);
     }
-  }, [map, selectedPlace, near]);
+  }, [map, selectedPlace, near, selectedKey]);
 
   useEffect(() => () => {
     if (soloRef.current) { map.removeLayer(soloRef.current); soloRef.current = null; }

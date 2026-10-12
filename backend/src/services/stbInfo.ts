@@ -47,6 +47,7 @@ import { config } from '../config.js';
 import { log } from '../log.js';
 import { buildHeaders, invalidateUserInfo, slotKey } from './stbAuth.js';
 import * as upstreamHealth from './upstreamHealth.js';
+import { noteCall, noteThrottle } from './throttleLog.js';
 
 const VEHICLES_TTL_MS = config.cacheTtls.infoStbVehiclesMs;
 const STOP_ARRIVALS_TTL_MS = config.cacheTtls.infoStbStopArrivalsMs;
@@ -267,7 +268,7 @@ async function waitForCooldown(): Promise<void> {
 // long enough for info.stb to forget us.
 let consecutive412s = 0;
 
-function triggerCooldown(url: string, tokenWasInvalidated: boolean): void {
+function triggerCooldown(url: string, tokenWasInvalidated: boolean): { soft: boolean; durationMs: number } {
   // Only count this 412 as a fresh trip if no cooldown is currently
   // active. Concurrent in-flight fetches that all 412 around the same
   // moment are one trip, not several — otherwise the counter would
@@ -280,7 +281,7 @@ function triggerCooldown(url: string, tokenWasInvalidated: boolean): void {
     config.infoStbCooldownMaxMs,
   );
   const newUntil = Date.now() + durationMs;
-  if (newUntil <= cooldownUntil) return;
+  if (newUntil <= cooldownUntil) return { soft: cooldownIsSoft, durationMs: Math.max(0, cooldownUntil - Date.now()) };
   cooldownUntil = newUntil;
   // Mark as soft only when this is the FIRST 412 in a chain AND it
   // arrived on a non-empty token. A second 412 (already at consecutive
@@ -303,6 +304,7 @@ function triggerCooldown(url: string, tokenWasInvalidated: boolean): void {
     // next genuinely-new throttle event gets logged again.
     setTimeout(() => { cooldownLogged = false; }, durationMs + 1_000);
   }
+  return { soft: cooldownIsSoft, durationMs };
 }
 
 function noteSuccess(): void {
@@ -349,6 +351,7 @@ async function callInfoStb(url: string, accept: FetchOptions['accept']): Promise
           : { 'Content-Type': 'application/octet-stream' },
         key,
       );
+      noteCall(slotId);
       try {
         // Native fetch has no default timeout — a slow upstream can
         // hang the call for minutes before Node's TCP-level timers
@@ -391,7 +394,8 @@ async function callInfoStb(url: string, accept: FetchOptions['accept']): Promise
       // quota with info.stb).
       try { await res.arrayBuffer(); } catch { /* drain socket */ }
       const hadToken = invalidateUserInfo(key);
-      triggerCooldown(url, hadToken);
+      const first = triggerCooldown(url, hadToken);
+      noteThrottle(slotId, url, first.soft ? 'rotated' : 'paused', first.soft ? 0 : first.durationMs);
       // Re-issue with a freshly-minted token. buildHeaders → getUserInfo
       // detects the empty slot (nextAuthAt was reset to 0 by
       // invalidateUserInfo) and triggers refreshOne, which is
@@ -404,7 +408,8 @@ async function callInfoStb(url: string, accept: FetchOptions['accept']): Promise
         // health gate will pick up the slack.
         try { await res.arrayBuffer(); } catch { /* drain socket */ }
         invalidateUserInfo(key);
-        triggerCooldown(url, true);
+        const again = triggerCooldown(url, true);
+        noteThrottle(slotId, url, again.soft ? 'rotated' : 'paused', again.soft ? 0 : again.durationMs, true);
         throw new upstreamHealth.UpstreamError(
           'info_stb',
           'cooldown',

@@ -3,11 +3,15 @@
 // in the database: the database's reports feed the vote and the summary
 // shared with other servers, and this stays out of both.
 //
-//   report_id,reported_at,vehicle,status,device
+//   report_id,reported_at,vehicle,status,device,device_id
 //
-// `device` is the device's name typed in the AC tab ("Andrei's phone"),
-// required to report; the same name counts together. Reports from before this
-// existed are listed once as "before-device-tracking".
+// `device` is the name the device goes by ("Andrei's phone"), `device_id`
+// the device itself (services/devices): reports count per device id, so
+// renaming a device keeps its reports and two devices with one name stay
+// two. Reports from before device names are listed once as
+// "before-device-tracking"; those from before device ids (0.2.11) have an
+// empty device_id and count for no device. A file in the older format
+// (no device_id column) is rewritten once, with a copy of it kept.
 // Writing here can fail (a read-only folder, say) without ever stopping a
 // report from counting: the counters then only cover what's in memory.
 
@@ -19,33 +23,42 @@ import { db } from '../db/client.js';
 import { acReportEvents } from '../db/schema.js';
 import { log } from '../log.js';
 import { serverId } from './acVotes.js';
+import { canonicalDevice, onDeviceAlias } from './devices.js';
 
 export const DEVICE_LOG_FILE = 'ac-reports-by-device.csv';
-const HEADER = 'report_id,reported_at,vehicle,status,device\n';
-// Letters (any language), digits, spaces and . _ ' - ; no commas or quotes,
-// so the file stays plain CSV.
-const NAME_RE = /^[\p{L}\p{N} ._'-]{1,40}$/u;
+const HEADER = 'report_id,reported_at,vehicle,status,device,device_id\n';
+const OLD_HEADER = 'report_id,reported_at,vehicle,status,device\n';
 
-const counts = new Map<string, number>();
 // Every report in the file, oldest first, for the lists the AC tab's
-// counters open; and the device of each report, by id.
-type Entry = { id: string; at: string; vehicle: string; status: string; device: string };
+// counters open and the daily caps; and the device name of each report.
+type Entry = { id: string; at: string; vehicle: string; status: string; device: string; deviceId: string | null };
 const entries: Entry[] = [];
-const deviceById = new Map<string, string>();
+const byDevice = new Map<string, Entry[]>();
+const nameById = new Map<string, string>();
 let file = '';
 let writable = false;
 // Appends run one after another, so lines never interleave.
 let queue: Promise<void> = Promise.resolve();
 
-export function cleanDeviceName(raw: unknown): string {
-  const name = typeof raw === 'string' ? raw.trim().replace(/\s+/g, ' ') : '';
-  return NAME_RE.test(name) ? name : 'unnamed';
-}
-// Counted case-insensitively: "Andrei's phone" and "andrei's PHONE" are one.
-const keyOf = (name: string) => name.toLowerCase();
+const line = (e: Entry) => `${e.id},${e.at},${e.vehicle},${e.status},${e.device},${e.deviceId ?? ''}\n`;
 
-const line = (id: string, at: Date, vehicle: string, status: string, device: string) =>
-  `${id},${at.toISOString()},${vehicle},${status},${device}\n`;
+function remember(e: Entry): void {
+  entries.push(e);
+  nameById.set(e.id, e.device);
+  if (!e.deviceId) return;
+  // Reports sent under an id the device has since handed over count for its new one.
+  const id = canonicalDevice(e.deviceId);
+  let list = byDevice.get(id);
+  if (!list) byDevice.set(id, (list = []));
+  list.push(e);
+}
+
+onDeviceAlias((oldId, newId) => {
+  const moved = byDevice.get(oldId);
+  if (!moved) return;
+  byDevice.delete(oldId);
+  byDevice.set(newId, [...(byDevice.get(newId) ?? []), ...moved].sort((a, b) => a.at.localeCompare(b.at)));
+});
 
 export async function initDeviceLog(): Promise<void> {
   file = path.join(config.localDataDir, DEVICE_LOG_FILE);
@@ -55,40 +68,64 @@ export async function initDeviceLog(): Promise<void> {
       // First run: list the reports made so far, without a device.
       const rows = await db.select({ id: acReportEvents.id, at: acReportEvents.reportedAt, v: acReportEvents.vehicleId, s: acReportEvents.status })
         .from(acReportEvents).where(eq(acReportEvents.origin, await serverId())).orderBy(asc(acReportEvents.reportedAt));
-      await fs.promises.writeFile(file, HEADER + rows.map((r) => line(r.id, r.at, r.v, r.s, 'before-device-tracking')).join(''));
+      await fs.promises.writeFile(file, HEADER + rows.map((r) => line({
+        id: r.id, at: r.at.toISOString(), vehicle: r.v, status: r.s, device: 'before-device-tracking', deviceId: null,
+      })).join(''));
     }
-    const text = await fs.promises.readFile(file, 'utf8');
+    let text = await fs.promises.readFile(file, 'utf8');
+    if (text.startsWith(OLD_HEADER)) {
+      // The format before device ids: add the empty column, keeping a copy.
+      await fs.promises.copyFile(file, `${file.replace(/\.csv$/, '')}.before-device-ids.csv`);
+      text = HEADER + text.slice(OLD_HEADER.length).split('\n').filter(Boolean).map((l) => `${l},\n`).join('');
+      await fs.promises.writeFile(`${file}.tmp`, text);
+      await fs.promises.rename(`${file}.tmp`, file);
+      log.info('ac device log: added the device_id column', { file });
+    }
     for (const l of text.split('\n').slice(1)) {
-      const [id, at, vehicle, status, device] = l.split(',');
+      const [id, at, vehicle, status, device, deviceId] = l.split(',');
       if (!device) continue;
-      counts.set(keyOf(device), (counts.get(keyOf(device)) ?? 0) + 1);
-      entries.push({ id, at, vehicle, status, device });
-      deviceById.set(id, device);
+      remember({ id, at, vehicle, status, device, deviceId: deviceId || null });
     }
     writable = true;
-    log.info('ac device log ready', { file, devices: counts.size });
+    log.info('ac device log ready', { file, devices: byDevice.size });
   } catch (err) {
     log.warn('ac device log unavailable (reports still count); on the host run: mkdir -p local-data && chmod a+rwx local-data', { file, err: String(err) });
   }
 }
 
-export function logReport(id: string, at: Date, vehicle: string, status: string, device: string): void {
-  counts.set(keyOf(device), (counts.get(keyOf(device)) ?? 0) + 1);
-  entries.push({ id, at: at.toISOString(), vehicle, status, device });
-  deviceById.set(id, device);
+export function logReport(id: string, at: Date, vehicle: string, status: string, device: string, deviceId: string): void {
+  const e: Entry = { id, at: at.toISOString(), vehicle, status, device, deviceId };
+  remember(e);
   if (!writable) return;
   queue = queue
-    .then(() => fs.promises.appendFile(file, line(id, at, vehicle, status, device)))
+    .then(() => fs.promises.appendFile(file, line(e)))
     .catch((err) => log.warn('ac device log write failed', { err: String(err) }));
 }
 
-export const deviceReportCount = (device: string): number => counts.get(keyOf(device)) ?? 0;
+export const deviceReportCount = (deviceId: string): number => byDevice.get(canonicalDevice(deviceId))?.length ?? 0;
 
-/** The newest `limit` reports sent under a device name, and how many in all. */
-export function deviceReports(device: string, limit: number): { total: number; reports: Entry[] } {
-  const mine = entries.filter((e) => keyOf(e.device) === keyOf(device));
+/** The newest `limit` reports from a device, and how many in all. */
+export function deviceReports(deviceId: string, limit: number): { total: number; reports: Entry[] } {
+  const mine = byDevice.get(canonicalDevice(deviceId)) ?? [];
   return { total: mine.length, reports: mine.slice(-limit).reverse() };
 }
 
-/** The device a report on this server came from, if known. */
-export const deviceOfReport = (id: string): string | null => deviceById.get(id) ?? null;
+/** The device name a report on this server came from, if known. */
+export const deviceOfReport = (id: string): string | null => nameById.get(id) ?? null;
+
+// The calendar day in Bucharest, "2026-10-12".
+const dayOf = (d: Date) => d.toLocaleDateString('en-CA', { timeZone: 'Europe/Bucharest' });
+
+/** What a device has reported today (Bucharest time): in all, and about one vehicle. */
+export function reportsToday(deviceId: string, vehicle: string, now = new Date()): { total: number; vehicle: number } {
+  const today = dayOf(now);
+  let total = 0, same = 0;
+  const mine = byDevice.get(canonicalDevice(deviceId)) ?? [];
+  // Newest last: walk back until yesterday.
+  for (let i = mine.length - 1; i >= 0; i--) {
+    if (dayOf(new Date(mine[i].at)) !== today) break;
+    total++;
+    if (mine[i].vehicle === vehicle) same++;
+  }
+  return { total, vehicle: same };
+}

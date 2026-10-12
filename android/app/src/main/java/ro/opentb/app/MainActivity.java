@@ -114,6 +114,27 @@ public class MainActivity extends Activity {
         return n.trim();
     }
 
+    /**
+     * The id the OpenTB server knows this phone by (the web app's
+     * lib/deviceId). Neither apps nor web pages can read the MAC address
+     * (Android hides it since 6.0), so it is made from Android's own id
+     * for this app, which stays the same after clearing the app's data or
+     * reinstalling it; hashed, so the server never sees Android's id.
+     */
+    private String deviceId() {
+        try {
+            String aid = android.provider.Settings.Secure.getString(getContentResolver(), android.provider.Settings.Secure.ANDROID_ID);
+            if (aid == null || aid.isEmpty()) return null;
+            byte[] h = java.security.MessageDigest.getInstance("SHA-256")
+                .digest(("opentb-device:" + aid).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            StringBuilder sb = new StringBuilder("a");
+            for (int i = 0; i < 16; i++) sb.append(String.format("%02x", h[i]));
+            return sb.toString();
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
     /** A notification tapped while the app is open. */
     @Override
     protected void onNewIntent(Intent intent) {
@@ -222,6 +243,12 @@ public class MainActivity extends Activity {
                 StringBuilder hash = new StringBuilder();
                 if (!sentName) hash.append("opentb-device=").append(Uri.encode(deviceName()));
                 sentName = true;
+                // Every page: the id the server knows this phone by (deviceId).
+                String id = deviceId();
+                if (id != null) {
+                    if (hash.length() > 0) hash.append('&');
+                    hash.append("opentb-id=").append(id);
+                }
                 String state = AppState.get(MainActivity.this);
                 if (state != null) {
                     if (hash.length() > 0) hash.append('&');
