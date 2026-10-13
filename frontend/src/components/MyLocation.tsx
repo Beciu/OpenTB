@@ -65,12 +65,33 @@ export function useMyLocation({ centreOnOpen }: { centreOnOpen: boolean }) {
   // False once the page is gone, so a fix arriving late starts no watch.
   const aliveRef = useRef(true);
 
+  const rewatchRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const unwatch = () => {
+    if (rewatchRef.current) { clearTimeout(rewatchRef.current); rewatchRef.current = null; }
+    if (watchIdRef.current != null) {
+      navigator.geolocation.clearWatch(watchIdRef.current);
+      watchIdRef.current = null;
+    }
+  };
+  // Follows the phone as it moves. High accuracy: the low-accuracy
+  // position on Android is the network one, which can sit still for
+  // minutes while the rider walks or rides. No timeout, so a slow fix
+  // isn't an error. A watch keeps running after an error (GPS lost for a
+  // moment), but in case the browser let it die, no fix within
+  // REWATCH_MS of one starts it again.
   const watch = () => {
     if (watchIdRef.current != null || !aliveRef.current) return;
     watchIdRef.current = navigator.geolocation.watchPosition(
-      (pp) => setUserLoc({ lat: pp.coords.latitude, lon: pp.coords.longitude }),
-      () => undefined,
-      { enableHighAccuracy: false, maximumAge: 30_000, timeout: 10_000 },
+      (pp) => {
+        if (rewatchRef.current) { clearTimeout(rewatchRef.current); rewatchRef.current = null; }
+        setUserLoc({ lat: pp.coords.latitude, lon: pp.coords.longitude });
+      },
+      (err) => {
+        if (err.code === 1) { unwatch(); return; }
+        if (rewatchRef.current) return;
+        rewatchRef.current = setTimeout(() => { unwatch(); watch(); }, REWATCH_MS);
+      },
+      { enableHighAccuracy: true, maximumAge: 5_000 },
     );
   };
 
@@ -79,15 +100,22 @@ export function useMyLocation({ centreOnOpen }: { centreOnOpen: boolean }) {
   // it alive afresh.
   useEffect(() => {
     aliveRef.current = true;
+    // Back from the background (another app, the screen off), browsers
+    // may have paused or dropped the watch: start it again.
+    const onVisible = () => {
+      if (document.visibilityState !== 'visible' || watchIdRef.current == null) return;
+      unwatch();
+      watch();
+    };
+    document.addEventListener('visibilitychange', onVisible);
     return () => {
       aliveRef.current = false;
+      document.removeEventListener('visibilitychange', onVisible);
       if (errorTimer.current) clearTimeout(errorTimer.current);
       if (watchdogRef.current) clearTimeout(watchdogRef.current);
-      if (watchIdRef.current != null) {
-        navigator.geolocation.clearWatch(watchIdRef.current);
-        watchIdRef.current = null;
-      }
+      unwatch();
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // `auto`: the on-open attempt, which fails quietly. A tap that finds
@@ -196,6 +224,8 @@ export type LocateFailure = 'denied' | 'failed' | 'insecure';
 // Past this, a locate attempt with no answer counts as failed: both tries'
 // timeouts, plus time to answer the browser's question.
 const LOCATE_WATCHDOG_MS = 25_000;
+// A watch that errored and then gave no fix for this long is started again.
+const REWATCH_MS = 15_000;
 
 // What a tap on the locate button that found nothing says, at the top of
 // the screen. A refusal points at the setting that refuses: on Apple

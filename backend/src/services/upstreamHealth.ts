@@ -13,7 +13,8 @@
 // flip the whole service to "unhealthy," but a sustained failure run
 // (consecutive misses) eventually does. A recent success resets the
 // consecutive counter, so a flapping upstream that occasionally works
-// reads as healthy.
+// reads as healthy. While unhealthy, isHealthy() still lets one call
+// through every PROBE_EVERY_MS: that call is how recovery is noticed.
 
 import { log } from '../log.js';
 
@@ -26,6 +27,15 @@ export type UpstreamName = 'info_stb' | 'mo_bi' | 'gtfs';
 // resets the streak.
 const MAX_CONSECUTIVE_FAILURES = 3;
 const HEALTHY_WINDOW_MS = 5 * 60_000;
+// While marked unhealthy, one call gets through this often to see whether
+// the upstream is back. Every call to an upstream goes through the gate,
+// so without it nothing would ever succeed again to clear the mark, and
+// the upstream stayed "down" until a restart (13 Oct 2026: info.stb came
+// back, live vehicles didn't).
+const PROBE_EVERY_MS = 30_000;
+// Checks this soon after a probe began belong to it (one request often
+// asks the gate twice, e.g. a route check and then its timetable fetch).
+const PROBE_GRACE_MS = 2_000;
 
 type State = {
   name: UpstreamName;
@@ -33,6 +43,7 @@ type State = {
   lastFailureAt: number | null;
   consecutiveFailures: number;
   lastError: string | null;
+  lastProbeAt: number;
 };
 
 const state: Record<UpstreamName, State> = {
@@ -48,6 +59,7 @@ function makeInitial(name: UpstreamName): State {
     lastFailureAt: null,
     consecutiveFailures: 0,
     lastError: null,
+    lastProbeAt: 0,
   };
 }
 
@@ -75,6 +87,20 @@ export function recordFailure(name: UpstreamName, err: unknown): void {
 }
 
 export function isHealthy(name: UpstreamName): boolean {
+  if (markedHealthy(name)) return true;
+  // Half-open: let this one call try. Its success resets the streak; its
+  // failure keeps the mark for another PROBE_EVERY_MS.
+  const s = state[name];
+  const now = Date.now();
+  if (now - s.lastProbeAt < PROBE_GRACE_MS) return true;
+  if (now - Math.max(s.lastFailureAt ?? 0, s.lastProbeAt) < PROBE_EVERY_MS) return false;
+  s.lastProbeAt = now;
+  log.info('upstream health: probing', { name, consecutiveFailures: s.consecutiveFailures });
+  return true;
+}
+
+// The health mark itself, with no probe let through: for status reports.
+function markedHealthy(name: UpstreamName): boolean {
   const s = state[name];
   // Pessimistic at boot: if the upstream has failed at least once and
   // we've never seen a success, treat as unhealthy. Otherwise the gate
@@ -156,7 +182,7 @@ export function snapshot(name: UpstreamName): HealthSnapshot {
   const s = state[name];
   return {
     name: s.name,
-    healthy: isHealthy(name),
+    healthy: markedHealthy(name),
     last_success_at: s.lastSuccessAt,
     last_failure_at: s.lastFailureAt,
     consecutive_failures: s.consecutiveFailures,
