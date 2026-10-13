@@ -2,7 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { inkOn } from '../lib/ink';
 import { Link } from 'react-router-dom';
 import DOMPurify from 'dompurify';
-import type { Alert, AlertsResponse, ArrivalLine, StopArrivalsResponse, UpcomingEntry } from '../types';
+import type { Alert, AlertsResponse, ArrivalLine, Stop, StopArrivalsResponse, UpcomingEntry } from '../types';
+import type { StopArrivalsState } from '../lib/stopsArrivals';
 import { fetchAlerts } from '../api';
 import { hasEta, lineKey, visibleLines } from '../lib/arrivals';
 import { groupArrivalLines, lineHref } from '../lib/lineGroups';
@@ -16,7 +17,7 @@ import { RefreshProgressBar } from './RefreshProgressBar';
 import { METRO_LINE_COLOR, MODE_COLOR, isMetroLine, lineModeColor, type StopMode, type SurfaceMode } from './mapConfig';
 import { modeIconSvg } from './modeIcons';
 import { metrorexLogoSvg } from './stopMarkers';
-import { FavouriteToggle } from './FavouriteStops';
+import { FavouriteToggle, StackIcon, stopGroupTitle } from './FavouriteStops';
 import { PinIcon } from './StopSearch';
 import { AcBadge, acTone } from './AcBadge';
 
@@ -31,6 +32,12 @@ import { AcBadge, acTone } from './AcBadge';
 // on accessible lines, on one fixed three-row template; timetable departures are slim
 // rows so live vehicles stand out; and a line's STB warning shows under
 // its pill.
+//
+// Several stops can be open together (a change between lines): "Add
+// stop" picks another on the map, "Other stops here" adds the rest of
+// the station in one tap. The panel then lists each stop's arrivals one
+// under the other; the map shows the vehicles of the one tapped last
+// ("On the map"), and the star saves the stops as one favourite.
 
 // The mode picked from the stop's badges on the map, as the panel says it.
 const ONLY_MODE: Record<SurfaceMode, string> = {
@@ -100,6 +107,21 @@ type Props = {
   // The mode's colour at this stop (purple for regional buses).
   modeColor?: string;
   onClearMode?: () => void;
+  // Several stops open together (MapPage), each with its own arrivals,
+  // listed one under the other. `data`, `loading` and the rest above are
+  // the active stop's: the one whose vehicles the map shows.
+  sections?: Array<{ stop: Stop; state: StopArrivalsState }>;
+  activeId?: string | null;
+  onActivate?: (stop: Stop) => void;
+  onRemove?: (stopId: string) => void;
+  // Picking another stop on the map to open as well.
+  onAddStop?: () => void;
+  // The station's other stops, all opened in one tap.
+  siblings?: number;
+  onAddSiblings?: () => void;
+  // As many stops are open as there may be (`maxStops`).
+  full?: boolean;
+  maxStops?: number;
 };
 
 // The order lines are placed in when first shown (user's rule): lines
@@ -274,12 +296,15 @@ function useSheetDrag(minimized: boolean, onChange: ((m: boolean) => void) | und
 export function ArrivalsPanel({
   stopId, stopClasses, regionalBus, metroLines, loading, error, data, timetableOnly = false, onClose, dataUpdatedAt, refreshMs, mode, modeColor,
   onClearMode, minimized = false, onMinimizedChange,
+  sections, activeId, onActivate, onRemove, onAddStop, siblings = 0, onAddSiblings, full = false, maxStops = 4,
 }: Props) {
   const t = useT();
-  const lines = useStableLines(data, timetableOnly);
   const noticeByLine = useLineNotices();
   const { asideRef, headerRef, live, handlers } = useSheetDrag(minimized, onMinimizedChange);
-  const stopName = data?.stop.stop_name || (loading ? t('Loading…') : t('Pick a stop'));
+  const group = sections && sections.length >= 2 ? sections : null;
+  const stopName = group
+    ? stopGroupTitle(group.map((g) => g.stop.stop_name))
+    : data?.stop.stop_name || (loading ? t('Loading…') : t('Pick a stop'));
   // While dragging, the content shows so it slides into view.
   const folded = minimized && !live;
   return (
@@ -351,36 +376,21 @@ export function ArrivalsPanel({
         )}
         <div className="min-w-0">
           <div className="flex items-center gap-2 min-w-0">
-            {stopClasses && stopClasses.length > 0 && <PinIcon classes={stopClasses} regionalBus={regionalBus} metroLines={metroLines} />}
+            {group ? <StackIcon /> : stopClasses && stopClasses.length > 0 && <PinIcon classes={stopClasses} regionalBus={regionalBus} metroLines={metroLines} />}
             <h2 className="text-[20px] desktop:text-[18px] font-bold tracking-tight truncate text-[color:var(--color-text-1)]">
               {stopName}
             </h2>
           </div>
-          {data && (
+          {group ? (
+            <p className="mt-0.5 text-[13px] desktop:text-[12px] text-[color:var(--color-text-2)] truncate">
+              {t('{n} stops open together', { n: group.length })}
+            </p>
+          ) : data && (
             <p className="mt-0.5 text-[13px] desktop:text-[12px] text-[color:var(--color-text-2)] truncate">
               {[data.stop.stop_desc, t('Stop {id}', { id: data.stop.stop_id })].filter(Boolean).join(' · ')}
             </p>
           )}
-          {mode && (
-            <span
-              className="mt-2 inline-flex items-center gap-1 rounded-full pl-2.5 pr-1 py-0.5 text-[12px] font-semibold text-white"
-              style={{ background: modeColor ?? (isMetroLine(mode) ? METRO_LINE_COLOR[mode] : MODE_COLOR[mode]), color: inkOn(modeColor ?? '#000') }}
-            >
-              {onlyMode(mode, t)}
-              {onClearMode && (
-                <button
-                  type="button"
-                  onClick={onClearMode}
-                  aria-label={t('Show all vehicle types')}
-                  className="w-5 h-5 rounded-full flex items-center justify-center hover:bg-black/20"
-                >
-                  <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" aria-hidden>
-                    <path d="M6 6l12 12M18 6 6 18" />
-                  </svg>
-                </button>
-              )}
-            </span>
-          )}
+          {mode && !group && <ModeChip mode={mode} modeColor={modeColor} onClearMode={onClearMode} t={t} />}
         </div>
         <div className="shrink-0 -mr-1 flex items-center">
           {onMinimizedChange && (
@@ -399,7 +409,7 @@ export function ArrivalsPanel({
               <SideChevron dir="right" />
             </button>
           )}
-          {stopId && <FavouriteToggle stopId={stopId} />}
+          {stopId && <FavouriteToggle stopId={stopId} stopIds={group?.map((g) => g.stop.stop_id)} />}
           <button
             onClick={onClose}
             aria-label={t('Close')}
@@ -421,29 +431,203 @@ export function ArrivalsPanel({
       </header>
 
       <div className={`px-3 py-3 space-y-5 desktop:space-y-4 ${folded ? 'hidden' : ''}`}>
-        {error && (
-          <div className="card p-3">
-            <p className="text-[13px] text-[color:var(--color-danger)]">
-              {t('Couldn’t load arrivals. {error}', { error })}
-            </p>
-          </div>
+        {(data?.primary_down || group?.some((g) => g.state.data?.primary_down)) && <BackupNotice t={t} />}
+        {(onAddStop || (onAddSiblings && siblings > 0) || (group && full)) && (
+          <AddStops onAddStop={onAddStop} siblings={siblings} onAddSiblings={onAddSiblings} full={full} maxStops={maxStops} t={t} />
         )}
-        {!error && loading && (data === null || (timetableOnly && lines.length === 0)) && <Skeleton />}
-        {!error && data && timetableOnly && lines.length > 0 && (
-          <p role="status" className="flex items-center gap-2 text-[12px] text-[color:var(--color-text-2)]">
-            <span aria-hidden className="w-2 h-2 rounded-full bg-[color:var(--color-gold)] animate-pulse" />
-            {t('Timetable for now: live times are loading…')}
-          </p>
+        {group ? group.map(({ stop, state }) => {
+          const active = stop.stop_id === activeId;
+          return (
+            <section key={stop.stop_id} data-open-stop={stop.stop_id} className="space-y-3" aria-label={stop.stop_name}>
+              <StopSectionHeader
+                stop={stop}
+                active={active}
+                onActivate={() => onActivate?.(stop)}
+                onRemove={() => onRemove?.(stop.stop_id)}
+                t={t}
+              />
+              {active && mode && <ModeChip mode={mode} modeColor={modeColor} onClearMode={onClearMode} t={t} />}
+              {active ? (
+                <StopLines data={data} loading={loading} error={error} timetableOnly={timetableOnly} mode={mode ?? null} notices={noticeByLine} t={t} />
+              ) : (
+                <StopLines data={state.data} loading={state.loading} error={state.error} timetableOnly={state.timetableOnly} mode={null} notices={noticeByLine} t={t} />
+              )}
+            </section>
+          );
+        }) : (
+          <StopLines data={data} loading={loading} error={error} timetableOnly={timetableOnly} mode={mode ?? null} notices={noticeByLine} t={t} />
         )}
-        {!error && data && !timetableOnly && lines.length === 0 && (
-          <div className="card p-4 text-[13px] text-[color:var(--color-text-2)]">
-            {mode ? noneOfMode(mode, t) : t('No active service at this stop right now.')}
-          </div>
-        )}
-        {!error && data &&
-          lines.map((L) => <LineBlock key={lineKey(L)} line={L} notice={noticeByLine.get(L.name) ?? null} t={t} />)}
       </div>
     </aside>
+  );
+}
+
+// One stop's arrivals: its lines, or why there are none yet.
+function StopLines({ data, loading, error, timetableOnly, mode, notices, t }: {
+  data: StopArrivalsResponse | null;
+  loading: boolean;
+  error: string | null;
+  timetableOnly: boolean;
+  mode: StopMode | null;
+  notices: Map<string, LineNotice>;
+  t: Translate;
+}) {
+  const lines = useStableLines(data, timetableOnly);
+  return (
+    <>
+      {error && (
+        <div className="card p-3">
+          <p className="text-[13px] text-[color:var(--color-danger)]">
+            {t('Couldn’t load arrivals. {error}', { error })}
+          </p>
+        </div>
+      )}
+      {!error && loading && (data === null || (timetableOnly && lines.length === 0)) && <Skeleton />}
+      {!error && data && timetableOnly && lines.length > 0 && (
+        <p role="status" className="flex items-center gap-2 text-[12px] text-[color:var(--color-text-2)]">
+          <span aria-hidden className="w-2 h-2 rounded-full bg-[color:var(--color-gold)] animate-pulse" />
+          {t('Timetable for now: live times are loading…')}
+        </p>
+      )}
+      {!error && data && !timetableOnly && lines.length === 0 && (
+        <div className="card p-4 text-[13px] text-[color:var(--color-text-2)]">
+          {mode ? noneOfMode(mode, t) : t('No active service at this stop right now.')}
+        </div>
+      )}
+      {!error && data &&
+        lines.map((L) => <LineBlock key={lineKey(L)} line={L} notice={notices.get(L.name) ?? null} t={t} />)}
+    </>
+  );
+}
+
+// "Trams only": the mode picked from the stop's badges; × shows them all.
+function ModeChip({ mode, modeColor, onClearMode, t }: {
+  mode: StopMode; modeColor?: string; onClearMode?: () => void; t: Translate;
+}) {
+  return (
+    <span
+      className="mt-2 inline-flex items-center gap-1 rounded-full pl-2.5 pr-1 py-0.5 text-[12px] font-semibold text-white"
+      style={{ background: modeColor ?? (isMetroLine(mode) ? METRO_LINE_COLOR[mode] : MODE_COLOR[mode]), color: inkOn(modeColor ?? '#000') }}
+    >
+      {onlyMode(mode, t)}
+      {onClearMode && (
+        <button
+          type="button"
+          onClick={onClearMode}
+          aria-label={t('Show all vehicle types')}
+          className="w-5 h-5 rounded-full flex items-center justify-center hover:bg-black/20"
+        >
+          <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" aria-hidden>
+            <path d="M6 6l12 12M18 6 6 18" />
+          </svg>
+        </button>
+      )}
+    </span>
+  );
+}
+
+// info.stb, the live source, is down: the times are its timetable.
+function BackupNotice({ t }: { t: Translate }) {
+  return (
+    <p role="status" className="flex items-center gap-2 rounded-[12px] px-3 py-2 bg-[rgb(244_180_58/0.12)] text-[13px] font-semibold text-[color:var(--color-text-1)]">
+      <span className="text-[color:var(--color-warn)]"><WarningIcon /></span>
+      {t('info.stb is down. Showing timetables.')}
+    </p>
+  );
+}
+
+// "+ Add stop" and "+ Other stops here (3)" at the top of the panel; a
+// note instead once as many stops are open as there may be.
+function AddStops({ onAddStop, siblings, onAddSiblings, full, maxStops, t }: {
+  onAddStop?: () => void; siblings: number; onAddSiblings?: () => void; full: boolean; maxStops: number; t: Translate;
+}) {
+  if (full) {
+    return (
+      <p className="text-[12px] text-[color:var(--color-text-3)]">
+        {t('Up to {n} stops can be open at once.', { n: maxStops })}
+      </p>
+    );
+  }
+  const chip = `
+    inline-flex items-center gap-1.5 rounded-full
+    border border-dashed border-[color:var(--color-line)]
+    px-3 py-1.5 text-[13px] font-semibold text-[color:var(--color-text-1)]
+    hover:bg-[color:var(--color-surface)] hover:border-[color:var(--color-primary)]
+    transition-colors
+  `;
+  return (
+    <div className="flex flex-wrap gap-2">
+      {onAddStop && (
+        <button type="button" onClick={onAddStop} className={chip}>
+          <PlusIcon />
+          {t('Add stop')}
+        </button>
+      )}
+      {onAddSiblings && siblings > 0 && (
+        <button type="button" onClick={onAddSiblings} className={chip}>
+          <PlusIcon />
+          {t('Other stops here ({n})', { n: siblings })}
+        </button>
+      )}
+    </div>
+  );
+}
+
+// A stop's own header while several are open: tap it to show its
+// vehicles on the map, × to close only this stop.
+function StopSectionHeader({ stop, active, onActivate, onRemove, t }: {
+  stop: Stop; active: boolean; onActivate: () => void; onRemove: () => void; t: Translate;
+}) {
+  return (
+    <div
+      className={`
+        flex items-center gap-1 rounded-[14px] border pl-3 pr-1 py-1
+        ${active
+          ? 'border-[color:var(--color-primary)] bg-[color:var(--color-surface)]'
+          : 'border-[color:var(--color-line)]'}
+      `}
+    >
+      <button
+        type="button"
+        onClick={onActivate}
+        aria-pressed={active}
+        className="min-w-0 flex-1 flex items-center gap-2 py-1 text-left"
+      >
+        <PinIcon classes={stop.classes ?? []} regionalBus={stop.regional_bus_only} metroLines={stop.metro_lines} />
+        <span className="min-w-0 flex-1">
+          <span className="block text-[15px] font-semibold truncate text-[color:var(--color-text-1)]">{stop.stop_name}</span>
+          <span className="block text-[12px] text-[color:var(--color-text-2)] truncate">
+            {[stop.stop_desc, t('Stop {id}', { id: stop.stop_id })].filter(Boolean).join(' · ')}
+          </span>
+        </span>
+        <span className={`shrink-0 text-[11px] font-semibold ${active ? 'text-[color:var(--color-primary)]' : 'text-[color:var(--color-text-3)]'}`}>
+          {active ? t('On the map') : t('Show on map')}
+        </span>
+      </button>
+      <button
+        type="button"
+        onClick={onRemove}
+        aria-label={t('Close {name}', { name: stop.stop_name })}
+        title={t('Close {name}', { name: stop.stop_name })}
+        className="
+          shrink-0 w-9 h-9 rounded-full
+          text-[color:var(--color-text-2)] hover:text-[color:var(--color-text-1)]
+          hover:bg-[color:var(--color-surface-2)]
+          flex items-center justify-center transition-colors
+        "
+      >
+        <CloseIcon />
+      </button>
+    </div>
+  );
+}
+
+function PlusIcon() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" aria-hidden
+      className="text-[color:var(--color-primary)]">
+      <path d="M12 5v14M5 12h14" />
+    </svg>
   );
 }
 

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { fetchAcCounts, postAcReport } from '../api';
 import { useSettings } from '../store';
 import type { AcReportStatus } from '../types';
@@ -6,6 +6,7 @@ import { PageHeader } from '../components/PageHeader';
 import { AcSharingNotice } from '../components/AcSharingNotice';
 import { AcReportList } from '../components/AcReportList';
 import { DeviceNameDialog } from '../components/DeviceNameDialog';
+import { VehicleGlyph } from '../components/VehicleGlyph';
 import { useLang, useT, vehicleClassLabel, type Translate } from '../lib/i18n';
 import { guessFromWatch, guessNearby, type VehicleGuess } from '../lib/acGuess';
 import { cleanFleetInput, FLEET_MAX_DIGITS, useFleetInfo } from '../lib/fleetRules';
@@ -261,32 +262,32 @@ function CounterHint({ t }: { t: Translate }) {
   );
 }
 
-// Where the fleet number lives on a Bucharest vehicle. Deliberately
-// hedged ("usually", "many"): the placement varies by model and the app
-// can't know which vehicle someone boarded.
+// Where the fleet number is, in the order to look: the app first (next
+// to the vehicle's picture), then the plate inside, then the outside.
 function VehicleNumberHelp({ t }: { t: Translate }) {
+  const steps: Array<[string, ReactNode]> = [
+    [t('In the app'), (
+      <span className="inline-flex items-center gap-1.5">
+        <VehicleGlyph model="Otokar Kent 12m" cls="bus" bodyPx={10} />
+        <span className="font-semibold text-[color:var(--color-text-1)]">#4521</span>
+        <span>{t('next to the picture')}</span>
+      </span>
+    )],
+    [t('Inside'), t('above the driver or by the doors')],
+    [t('Outside'), t('by the front door and on the back')],
+  ];
   return (
-    <div className="mt-2 rounded-[12px] bg-[color:var(--color-canvas-2)] border border-[color:var(--color-line)] p-3 space-y-3">
-      <section>
-        <h3 className="text-[12px] font-semibold text-[color:var(--color-text-1)]">
-          {t('On board')}
-        </h3>
-        <ul className="mt-1 space-y-1 text-[12px] text-[color:var(--color-text-2)] leading-relaxed">
-          <li>{t('Look above the driver\u2019s cab, or on the panel beside the front door. The fleet number is usually printed on a small plate there.')}</li>
-          <li>{t('Many vehicles repeat it on a sticker above the doors or next to the ticket validators.')}</li>
-        </ul>
-      </section>
-      <section>
-        <h3 className="text-[12px] font-semibold text-[color:var(--color-text-1)]">
-          {t('From outside')}
-        </h3>
-        <ul className="mt-1 space-y-1 text-[12px] text-[color:var(--color-text-2)] leading-relaxed">
-          <li>{t('It is painted beside the front door and on the back of the vehicle, so you can also read it before boarding.')}</li>
-        </ul>
-      </section>
-      <p className="text-[11px] text-[color:var(--color-text-3)] leading-relaxed">
-        {t('Three to five digits, like 4521. It is not the registration plate, and not the line number on the front display.')}
-      </p>
+    <div className="mt-2 rounded-[12px] bg-[color:var(--color-canvas-2)] border border-[color:var(--color-line)] p-3">
+      <ol className="space-y-1.5 text-[12px] text-[color:var(--color-text-2)] leading-snug">
+        {steps.map(([where, what], i) => (
+          <li key={i} className="flex items-center gap-2">
+            <span className="shrink-0 w-5 h-5 rounded-full bg-[color:var(--color-primary)] text-[color:var(--color-primary-ink)] text-[11px] font-bold flex items-center justify-center">{i + 1}</span>
+            <span className="shrink-0 font-semibold text-[color:var(--color-text-1)]">{where}:</span>
+            <span className="min-w-0">{what}</span>
+          </li>
+        ))}
+      </ol>
+      <p className="mt-2 text-[11px] text-[color:var(--color-text-3)]">{t('Not the plate, not the line.')}</p>
     </div>
   );
 }

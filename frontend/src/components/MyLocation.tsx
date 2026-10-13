@@ -3,6 +3,8 @@ import L from 'leaflet';
 import { useMap } from 'react-leaflet';
 import { BUCHAREST_CENTER, inServiceArea } from './mapConfig';
 import { isAndroidApp } from '../lib/androidApp';
+import { phoneOs } from '../lib/device';
+import { useT } from '../lib/i18n';
 
 // The phone's position on a map: the blue dot, the locate-me button's
 // icon, and the state behind them. Shared by the map and line pages.
@@ -43,14 +45,28 @@ export function useMyLocation({ centreOnOpen }: { centreOnOpen: boolean }) {
     setUserVersion((v) => v + 1);
   }, [centreOnOpen]);
   const [locating, setLocating] = useState(false);
-  // True once we know geolocation can't deliver — permission denied or
-  // the API exists but the platform has no location provider.
-  const [geoUnavailable, setGeoUnavailable] = useState(false);
+  // Why the last tap found nothing, shown for a while (LocateError).
+  const [locateError, setLocateError] = useState<LocateFailure | null>(null);
+  const errorTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const showError = (e: LocateFailure) => {
+    setLocateError(e);
+    if (errorTimer.current) clearTimeout(errorTimer.current);
+    errorTimer.current = setTimeout(() => setLocateError(null), 8_000);
+  };
   const geoSupported = typeof navigator !== 'undefined' && 'geolocation' in navigator;
+  // Browsers give a position only to https pages (and localhost): the
+  // home network's http address can't locate at all.
+  const secure = typeof window === 'undefined' || window.isSecureContext !== false;
+  // The latest attempt (locate); an older one's late reply only moves
+  // the dot.
+  const attemptRef = useRef(0);
+  const watchdogRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const watchIdRef = useRef<number | null>(null);
+  // False once the page is gone, so a fix arriving late starts no watch.
+  const aliveRef = useRef(true);
 
   const watch = () => {
-    if (watchIdRef.current != null) return;
+    if (watchIdRef.current != null || !aliveRef.current) return;
     watchIdRef.current = navigator.geolocation.watchPosition(
       (pp) => setUserLoc({ lat: pp.coords.latitude, lon: pp.coords.longitude }),
       () => undefined,
@@ -58,31 +74,66 @@ export function useMyLocation({ centreOnOpen }: { centreOnOpen: boolean }) {
     );
   };
 
-  // Clean up any watch on unmount.
-  useEffect(() => () => {
-    if (watchIdRef.current != null) {
-      navigator.geolocation.clearWatch(watchIdRef.current);
-      watchIdRef.current = null;
-    }
+  // Clean up any watch on unmount. React can run this cleanup and the
+  // setup again while the page stays (seen in WebKit), so the setup marks
+  // it alive afresh.
+  useEffect(() => {
+    aliveRef.current = true;
+    return () => {
+      aliveRef.current = false;
+      if (errorTimer.current) clearTimeout(errorTimer.current);
+      if (watchdogRef.current) clearTimeout(watchdogRef.current);
+      if (watchIdRef.current != null) {
+        navigator.geolocation.clearWatch(watchIdRef.current);
+        watchIdRef.current = null;
+      }
+    };
   }, []);
 
-  // `auto`: the on-open attempt in the app. Only a refusal hides the
-  // button then; GPS off or slow leaves it for a tap later.
+  // `auto`: the on-open attempt, which fails quietly. A tap that finds
+  // nothing says why (LocateError) and keeps the button for another try:
+  // on iPhones and Macs the site can be allowed while the system's own
+  // Location Services still refuse Safari, and a first fix can take
+  // longer than one try.
+  //
+  // Each tap starts afresh, even mid-attempt: Safari can leave a request
+  // unanswered (an on-open one whose question it never showed), and a
+  // tap is a request it does ask about. Whatever the browser does, the
+  // spinner stops after LOCATE_WATCHDOG_MS.
   function locate(auto = false) {
     if (!geoSupported) return;
+    if (!secure) {
+      if (!auto) showError('insecure');
+      return;
+    }
+    const id = ++attemptRef.current;
+    const current = () => id === attemptRef.current && aliveRef.current;
     setLocating(true);
+    if (!auto) setLocateError(null);
+    if (watchdogRef.current) clearTimeout(watchdogRef.current);
+    watchdogRef.current = setTimeout(() => {
+      if (!current()) return;
+      setLocating(false);
+      if (!auto) showError('failed');
+    }, LOCATE_WATCHDOG_MS);
+    const settle = () => {
+      if (watchdogRef.current) clearTimeout(watchdogRef.current);
+      setLocating(false);
+    };
 
     const onSuccess = (p: GeolocationPosition) => {
       setUserLoc({ lat: p.coords.latitude, lon: p.coords.longitude });
+      watch();
+      if (!current()) return;
+      settle();
       if (auto) centreOnFirstFix();
       else { autoCentredRef.current = true; setUserVersion((v) => v + 1); }
-      setLocating(false);
-      watch();
     };
 
-    const giveUp = () => {
-      setLocating(false);
-      if (!auto) setGeoUnavailable(true);
+    const giveUp = (err: GeolocationPositionError) => {
+      if (!current()) return;
+      settle();
+      if (!auto) showError(err.code === 1 ? 'denied' : 'failed');
     };
 
     // Try high-accuracy first; on non-permission failures retry coarse
@@ -91,80 +142,38 @@ export function useMyLocation({ centreOnOpen }: { centreOnOpen: boolean }) {
     navigator.geolocation.getCurrentPosition(
       onSuccess,
       (err) => {
-        if (err.code === 1) {
-          setLocating(false);
-          setGeoUnavailable(true);
-          return;
-        }
+        if (err.code === 1) { giveUp(err); return; }
         navigator.geolocation.getCurrentPosition(
           onSuccess,
           giveUp,
-          { enableHighAccuracy: false, timeout: 8_000, maximumAge: 60_000 },
+          { enableHighAccuracy: false, timeout: 15_000, maximumAge: 300_000 },
         );
       },
-      { enableHighAccuracy: true, timeout: 8_000, maximumAge: 30_000 },
+      { enableHighAccuracy: true, timeout: 10_000, maximumAge: 30_000 },
     );
   }
 
-  // Up-front: probe permissions to decide whether to show the locate-me
-  // button without prompting. We only fetch a position when permission
-  // is already `granted` (no OS prompt); `prompt` keeps the button alive
-  // so the user can grant permission via their first click. Also
-  // silently verify granted permissions actually deliver — some browsers
-  // expose the API without a provider and every call would otherwise
-  // just time out.
+  // On open, locate right away, as the Android app does: the phone's
+  // position is what the map is for. The browser asks first when it has
+  // no answer kept (Firefox keeps one only when "remember" was ticked, so
+  // waiting for `granted` left the button to tap on every visit). Only a
+  // permission already refused skips it. The button stays either way: a
+  // tap then says how to allow location (LocateError). Hiding it left
+  // iPhone users with a button that vanished when tapped, and no reason.
   useEffect(() => {
-    if (!geoSupported) return;
-    // The Android app asks for location on open: Android's own prompt
-    // guards it, and the phone's position is what the app is for. A
-    // plain browser only locates without a tap once already allowed.
+    if (!geoSupported || !secure) return;
     if (isAndroidApp()) { locate(true); return; }
     const perms = (navigator as Navigator & {
       permissions?: { query: (d: { name: PermissionName }) => Promise<PermissionStatus> }
     }).permissions;
-    if (!perms?.query) return;
+    if (!perms?.query) { locate(true); return; }
     let cancelled = false;
-    let status: PermissionStatus | null = null;
-    let detachListener: (() => void) | null = null;
-    perms.query({ name: 'geolocation' as PermissionName }).then((res) => {
-      if (cancelled) return;
-      status = res;
-      const onChange = () => {
-        if (cancelled) return;
-        if (res.state === 'denied') setGeoUnavailable(true);
-        else if (res.state === 'granted') setGeoUnavailable(false);
-      };
-      if (typeof res.addEventListener === 'function') {
-        res.addEventListener('change', onChange);
-        detachListener = () => res.removeEventListener('change', onChange);
-      }
-
-      if (res.state === 'denied') {
-        setGeoUnavailable(true);
-      } else if (res.state === 'granted') {
-        navigator.geolocation.getCurrentPosition(
-          (p) => {
-            if (cancelled) return;
-            setUserLoc({ lat: p.coords.latitude, lon: p.coords.longitude });
-            centreOnFirstFix();
-            watch();
-          },
-          () => {
-            if (cancelled) return;
-            setGeoUnavailable(true);
-          },
-          { enableHighAccuracy: false, timeout: 4_000, maximumAge: 60_000 },
-        );
-      }
-      // state === 'prompt' → leave button visible, await user click.
-    }).catch(() => undefined);
-    return () => {
-      cancelled = true;
-      if (detachListener) detachListener();
-      if (status) status.onchange = null;
-    };
+    perms.query({ name: 'geolocation' as PermissionName })
+      .then((res) => { if (!cancelled && res.state !== 'denied') locate(true); })
+      .catch(() => { if (!cancelled) locate(true); });
+    return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [geoSupported, centreOnFirstFix]);
+  }, [geoSupported, secure, centreOnFirstFix]);
 
   /** The locate-me button: fly to the fix we have, or get one. */
   const onLocateTap = () => {
@@ -176,9 +185,53 @@ export function useMyLocation({ centreOnOpen }: { centreOnOpen: boolean }) {
     userLoc,
     userVersion,
     locating,
-    canLocate: geoSupported && !geoUnavailable,
+    canLocate: geoSupported,
     onLocateTap,
+    locateError,
   };
+}
+
+export type LocateFailure = 'denied' | 'failed' | 'insecure';
+
+// Past this, a locate attempt with no answer counts as failed: both tries'
+// timeouts, plus time to answer the browser's question.
+const LOCATE_WATCHDOG_MS = 25_000;
+
+// What a tap on the locate button that found nothing says, at the top of
+// the screen. A refusal points at the setting that refuses: on Apple
+// devices that is mostly the system's Location Services for Safari, not
+// the site's permission.
+export function LocateError({ error }: { error: LocateFailure | null }) {
+  const t = useT();
+  if (!error) return null;
+  const ua = navigator.userAgent;
+  const apple = phoneOs() === 'ios' ? 'ios'
+    : /Macintosh/.test(ua) && /Safari/.test(ua) && !/Chrome|Chromium|Edg|Firefox/.test(ua) ? 'mac'
+      : null;
+  const text = error === 'insecure'
+    ? t('Location works only on the app’s https address.')
+    : error === 'failed'
+    ? t('Couldn’t find your location. Check that Location is on, then try again.')
+    : apple === 'ios'
+      ? t('Location is blocked. Turn on Settings › Privacy & Security › Location Services › Safari Websites, then allow this site.')
+      : apple === 'mac'
+        ? t('Location is blocked. Turn on Safari in System Settings › Privacy & Security › Location Services, then allow this site.')
+        : t('Location is blocked. Allow it for this site in the browser’s settings.');
+  return (
+    <div
+      role="alert"
+      className="
+        fixed left-1/2 -translate-x-1/2 top-[calc(env(safe-area-inset-top)+5rem)] z-[1100]
+        w-max max-w-[calc(100%-2rem)] rounded-2xl px-4 py-2.5
+        bg-[color:var(--color-surface)]
+        border border-[color:var(--color-line)]
+        shadow-[var(--shadow-pop)]
+        text-[13px] leading-snug text-[color:var(--color-text-1)]
+      "
+    >
+      {text}
+    </div>
+  );
 }
 
 export function UserMarker({ pos }: { pos: LatLon | null | undefined }) {

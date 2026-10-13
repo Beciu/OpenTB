@@ -186,6 +186,9 @@ export type StopArrivalsSource = 'live' | 'schedule' | 'both';
 export type StopArrivalsResponse = {
   stop: Pick<Stop, 'stop_id' | 'stop_name' | 'stop_desc' | 'stop_lat' | 'stop_lon'>;
   source: StopArrivalsSource;
+  // The live source (info.stb) gave nothing for this stop; its lines
+  // show the backup instead (BackupNotice).
+  primary_down?: { source: 'info_stb'; backup: 'timetable' } | null;
   lines: ArrivalLine[];
 };
 

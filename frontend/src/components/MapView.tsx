@@ -32,6 +32,12 @@ export type FocusTarget = {
 type Props = {
   stops: Stop[];
   selectedId: Stop['stop_id'] | null;
+  // Other stops open together with the selected one (MapPage): drawn as
+  // selected too.
+  groupIds?: Stop['stop_id'][];
+  // Waiting for a stop to add to the open ones: every stop stays on the
+  // map at any zoom, so there is one to tap.
+  pickingMore?: boolean;
   onSelect: (stop: Stop) => void;
   ticketOffices?: TicketOffice[];
   selectedOfficeId?: TicketOffice['id'] | null;
@@ -99,8 +105,8 @@ const PAN_REDRAW_MS = 120;
 type Place = { key: string; lat: number; lon: number; look: PlaceLook; onClick: () => void };
 
 function PlaceCluster({
-  stops, selectedId, onSelect, ticketOffices, selectedOfficeId, onSelectOffice, drawn,
-}: Pick<Props, 'stops' | 'selectedId' | 'onSelect' | 'ticketOffices' | 'selectedOfficeId' | 'onSelectOffice'> & {
+  stops, selectedId, groupIds, pickingMore = false, onSelect, ticketOffices, selectedOfficeId, onSelectOffice, drawn,
+}: Pick<Props, 'stops' | 'selectedId' | 'groupIds' | 'pickingMore' | 'onSelect' | 'ticketOffices' | 'selectedOfficeId' | 'onSelectOffice'> & {
   drawn: MutableRefObject<DrawnPlaces>;
 }) {
   const map = useMap();
@@ -117,9 +123,8 @@ function PlaceCluster({
   const lookByKey = useRef(new Map<string, PlaceLook>());
   // Keys currently in the group — diffs are O(delta), not O(total).
   const inGroup = useRef(new Set<string>());
-  // Stand-in for the selected place while the others are hidden.
-  const soloRef = useRef<L.CircleMarker | null>(null);
-  const soloKey = useRef<string | null>(null);
+  // Stand-ins for the selected places while the others are hidden.
+  const soloRef = useRef(new Map<string, L.CircleMarker>());
   // Drawing places one by one (CLUSTER_OFF_ZOOM and closer). Turns off
   // as a zoom-out past it starts, so no stop is left under the bubbles,
   // and on once a zoom-in to it has ended, when the bubbles are gone.
@@ -133,6 +138,13 @@ function PlaceCluster({
     selectedId != null ? `s:${selectedId}` :
     selectedOfficeId != null ? `o:${selectedOfficeId}` :
     null;
+  // The selected place and the other stops open with it, all drawn as
+  // selected.
+  const groupKey = (groupIds ?? []).join('|');
+  const selectedKeys = useMemo(
+    () => new Set([...(selectedKey ? [selectedKey] : []), ...(groupKey ? groupKey.split('|').map((id) => `s:${id}`) : [])]),
+    [selectedKey, groupKey],
+  );
 
   useEffect(() => {
     // Covers the view plus half a screen each side: enough for a pan to
@@ -201,8 +213,8 @@ function PlaceCluster({
       map.off('zoomend', onZoomEnd);
       map.removeLayer(group);
       map.removeLayer(clusters);
-      if (soloRef.current) map.removeLayer(soloRef.current);
-      soloRef.current = null;
+      for (const m of soloRef.current.values()) map.removeLayer(m);
+      soloRef.current.clear();
       groupRef.current = null;
       clustersRef.current = null;
       rendererRef.current = null;
@@ -245,7 +257,7 @@ function PlaceCluster({
     const wanted = new Map<string, Place>();
     for (const p of places) {
       const show = near
-        ? p.key === selectedKey || !area || area.contains([p.lat, p.lon])
+        ? selectedKeys.has(p.key) || !area || area.contains([p.lat, p.lon])
         : singles.has(p.key);
       if (show) wanted.set(p.key, p);
     }
@@ -259,7 +271,7 @@ function PlaceCluster({
       if (inGroup.current.has(key)) continue;
       let marker = markerPool.current.get(key);
       if (!marker) {
-        marker = placeMarker([p.lat, p.lon], p.look, key === selectedKey, {
+        marker = placeMarker([p.lat, p.lon], p.look, selectedKeys.has(key), {
           renderer,
           // Keep the click on the marker so it doesn't also reach the
           // map, where a click on empty space means "deselect".
@@ -275,7 +287,7 @@ function PlaceCluster({
       // one stays whole and is what a tap there picks.
       if (key.startsWith('o:') && key !== selectedKey) marker.bringToBack();
     }
-  }, [places, near, area, singles, selectedKey]);
+  }, [places, near, area, singles, selectedKey, selectedKeys]);
 
   // Highlight the selected marker via setStyle. We walk the pool (not
   // just markers currently drawn) so a marker filtered-out then re-added
@@ -283,7 +295,7 @@ function PlaceCluster({
   const lastSelected = useRef<string | null>(null);
   useEffect(() => {
     for (const [key, m] of markerPool.current) {
-      const isSel = key === selectedKey;
+      const isSel = selectedKeys.has(key);
       const look = lookByKey.current.get(key);
       if (look) m.setStyle(placeOptions(look, isSel));
       if (isSel && map.hasLayer(m)) m.bringToFront();
@@ -293,37 +305,41 @@ function PlaceCluster({
     const was = prev?.startsWith('o:') && prev !== selectedKey ? markerPool.current.get(prev) : undefined;
     if (was && map.hasLayer(was)) was.bringToBack();
     lastSelected.current = selectedKey;
-  }, [selectedKey, map]);
+  }, [selectedKey, selectedKeys, map]);
 
   // With a place selected, zoom levels that would cluster show only
-  // that place: the bubbles and the lone offices come off the map and a
-  // stand-in marker marks the selection. Zooming back in to
-  // CLUSTER_OFF_ZOOM restores every place. The stand-in is built from the
-  // place itself, not from its drawn marker: a stop picked from the
-  // favourites or the search while zoomed out has only ever been inside
-  // a bubble, so it has no marker yet, and the bubbles used to stay.
-  const selectedPlace = useMemo(
-    () => (selectedKey ? places.find((p) => p.key === selectedKey) ?? null : null),
-    [places, selectedKey],
+  // that place (and the other stops open with it): the bubbles and the
+  // lone offices come off the map and stand-in markers mark the
+  // selection. Zooming back in to CLUSTER_OFF_ZOOM restores every place.
+  // The stand-ins are built from the places themselves, not from their
+  // drawn markers: a stop picked from the favourites or the search while
+  // zoomed out has only ever been inside a bubble, so it has no marker
+  // yet, and the bubbles used to stay. A tap on one picks it, as on its
+  // own marker.
+  const selectedPlaces = useMemo(
+    () => places.filter((p) => selectedKeys.has(p.key)),
+    [places, selectedKeys],
   );
   useEffect(() => {
     const group = groupRef.current;
     const clusters = clustersRef.current;
     if (!group || !clusters) return;
-    const hideOthers = selectedPlace != null && !near;
-    if (soloRef.current && (!hideOthers || soloKey.current !== selectedPlace?.key)) {
-      map.removeLayer(soloRef.current);
-      soloRef.current = null;
+    const hideOthers = selectedPlaces.length > 0 && !near && !pickingMore;
+    const solo = new Set(hideOthers ? selectedPlaces.map((p) => p.key) : []);
+    for (const [key, m] of soloRef.current) {
+      if (!solo.has(key)) { map.removeLayer(m); soloRef.current.delete(key); }
     }
     if (hideOthers) {
       if (map.hasLayer(group)) map.removeLayer(group);
       if (map.hasLayer(clusters)) map.removeLayer(clusters);
-      if (!soloRef.current) {
-        soloRef.current = placeMarker([selectedPlace.lat, selectedPlace.lon], selectedPlace.look, true, {
+      for (const p of selectedPlaces) {
+        if (soloRef.current.has(p.key)) continue;
+        const m = placeMarker([p.lat, p.lon], p.look, true, {
           renderer: rendererRef.current ?? undefined,
           bubblingMouseEvents: false,
         }).addTo(map);
-        soloKey.current = selectedPlace.key;
+        m.on('click', (e) => tapThenAct(map, e, p.onClick));
+        soloRef.current.set(p.key, m);
       }
     } else {
       if (!map.hasLayer(group)) {
@@ -335,10 +351,11 @@ function PlaceCluster({
       }
       if (!map.hasLayer(clusters)) map.addLayer(clusters);
     }
-  }, [map, selectedPlace, near, selectedKey]);
+  }, [map, selectedPlaces, near, selectedKey, pickingMore]);
 
   useEffect(() => () => {
-    if (soloRef.current) { map.removeLayer(soloRef.current); soloRef.current = null; }
+    for (const m of soloRef.current.values()) map.removeLayer(m);
+    soloRef.current.clear();
   }, [map]);
 
   return null;
@@ -355,7 +372,7 @@ function PlaceCluster({
 // the camera to the user until another stop (or mode) is picked.
 const FOLLOW_MAX_ZOOM = 17;
 
-function FollowApproach({ stop, vehicles, getShape, shapesVersion, followKey, sheetFolded = false }: {
+function FollowApproach({ stop, vehicles, getShape, shapesVersion, followKey, sheetFolded = false, paused = false }: {
   stop: { lat: number; lon: number } | null | undefined;
   vehicles: ApproachingVehicle[];
   getShape?: (routeId: string) => RouteShapeResponse | null;
@@ -364,15 +381,17 @@ function FollowApproach({ stop, vehicles, getShape, shapesVersion, followKey, sh
   // selected, so picking it again takes the camera back.
   followKey: number;
   sheetFolded?: boolean;
+  // Waiting for a stop to add (MapPage): the camera is the user's.
+  paused?: boolean;
 }) {
   const map = useMap();
   const userMoved = useRef(false);
-  const latest = useRef({ stop, vehicles, getShape, sheetFolded });
-  latest.current = { stop, vehicles, getShape, sheetFolded };
+  const latest = useRef({ stop, vehicles, getShape, sheetFolded, paused });
+  latest.current = { stop, vehicles, getShape, sheetFolded, paused };
 
   const follow = useCallback(() => {
     const { stop: s, vehicles: vs, getShape: gs } = latest.current;
-    if (!s || userMoved.current || vs.length === 0) return;
+    if (!s || userMoved.current || latest.current.paused || vs.length === 0) return;
     const points: L.LatLngExpression[] = [[s.lat, s.lon], ...vs.map((v): L.LatLngExpression => [v.lat, v.lon])];
     if (gs) for (const { path } of approachSlices(s, vs, gs)) points.push(...path);
     const bounds = L.latLngBounds(points);
@@ -490,6 +509,8 @@ function FocusOn({ target }: { target: FocusTarget | null | undefined }) {
 export const MapView = memo(function MapView({
   stops,
   selectedId,
+  groupIds,
+  pickingMore = false,
   onSelect,
   ticketOffices,
   selectedOfficeId,
@@ -546,6 +567,8 @@ export const MapView = memo(function MapView({
       <PlaceCluster
         stops={stops}
         selectedId={selectedId}
+        groupIds={groupIds}
+        pickingMore={pickingMore}
         onSelect={onSelect}
         ticketOffices={ticketOffices}
         selectedOfficeId={selectedOfficeId}
@@ -582,6 +605,7 @@ export const MapView = memo(function MapView({
         shapesVersion={shapesVersion ?? 0}
         followKey={followKey}
         sheetFolded={sheetFolded}
+        paused={pickingMore}
       />
       {approachingVehicles && approachingVehicles.length > 0 && onApproachingVehicleSelect && getShape && (
         <ApproachingVehiclesLayer

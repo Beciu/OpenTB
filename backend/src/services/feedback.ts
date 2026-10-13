@@ -1,7 +1,10 @@
 // Bug reports and feedback sent from Settings, kept for the server's
 // owner in local-data/feedback.jsonl (one JSON line each), never in the
 // database or anything shared. Admin devices read them in Settings.
+// Files sent with one (screenshots, a screen recording) go next to it, in
+// local-data/feedback-files/<its id>/.
 
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { config } from '../config.js';
@@ -14,12 +17,21 @@ export type Feedback = {
   app: string | null;          // "web 0.2.11" or "android 0.2.11"
   page: string | null;         // where the app was when it was sent
   text: string;
+  // Older entries have neither.
+  id?: string;
+  files?: FeedbackFile[];
 };
+
+export type FeedbackFile = { id: string; name: string; size: number; type: string };
 
 export const MAX_TEXT = 4000;
 export const MAX_PER_DAY = 20;
+// Files sent with one message, all together.
+export const MAX_FILES = 10;
+export const MAX_FILES_BYTES = 10 * 1024 * 1024;
 
 const FILE = 'feedback.jsonl';
+const FILES_DIR = 'feedback-files';
 const items: Feedback[] = [];
 let file = '';
 let writable = false;
@@ -64,3 +76,29 @@ export function addFeedback(f: Feedback): void {
 
 /** Newest first. */
 export const allFeedback = (): Feedback[] => [...items].reverse();
+
+export const newFeedbackId = (): string => crypto.randomBytes(8).toString('hex');
+
+// A file's name as sent, kept short and free of path parts.
+const cleanName = (name: string) =>
+  (name.split(/[\\/]/).pop() ?? '').replace(/[\u0000-\u001f]/g, '').trim().slice(0, 120) || 'file';
+
+/** Stores the files sent with feedback `id`; what to record about them. */
+export async function saveFeedbackFiles(id: string, files: File[]): Promise<FeedbackFile[]> {
+  const dir = path.join(config.localDataDir, FILES_DIR, id);
+  await fs.promises.mkdir(dir, { recursive: true });
+  const out: FeedbackFile[] = [];
+  for (const f of files) {
+    const fileId = crypto.randomBytes(6).toString('hex');
+    await fs.promises.writeFile(path.join(dir, fileId), Buffer.from(await f.arrayBuffer()));
+    out.push({ id: fileId, name: cleanName(f.name), size: f.size, type: (f.type || 'application/octet-stream').slice(0, 100) });
+  }
+  return out;
+}
+
+/** One stored file, by the ids the admin list gives; null if unknown. */
+export function feedbackFile(id: string, fileId: string): { file: FeedbackFile; path: string } | null {
+  if (!/^[0-9a-f]{16}$/.test(id) || !/^[0-9a-f]{12}$/.test(fileId)) return null;
+  const f = items.find((x) => x.id === id)?.files?.find((x) => x.id === fileId);
+  return f ? { file: f, path: path.join(config.localDataDir, FILES_DIR, id, fileId) } : null;
+}

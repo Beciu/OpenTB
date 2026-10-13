@@ -33,17 +33,20 @@ class HttpError extends Error {
 // or upstream tying up an AbortController forever. Caller-supplied
 // signals are still respected and abort earlier if they fire.
 const REQUEST_TIMEOUT_MS = 30_000;
+// Sending feedback with files, or fetching one back, on a slow connection.
+const UPLOAD_TIMEOUT_MS = 180_000;
 
-function withTimeout(signal: AbortSignal | undefined): AbortSignal {
-  const t = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
+function withTimeout(signal: AbortSignal | undefined, ms = REQUEST_TIMEOUT_MS): AbortSignal {
+  const t = AbortSignal.timeout(ms);
   return signal ? AbortSignal.any([signal, t]) : t;
 }
 
-async function getJSON<T>(url: string, init?: RequestInit): Promise<T> {
+async function getJSON<T>(url: string, init?: RequestInit & { timeoutMs?: number }): Promise<T> {
+  const { timeoutMs, ...rest } = init ?? {};
   const res = await fetch(url, {
-    ...init,
-    signal: withTimeout(init?.signal ?? undefined),
-    headers: { Accept: 'application/json', [DEVICE_HEADER]: deviceId, ...(init?.headers || {}) },
+    ...rest,
+    signal: withTimeout(rest.signal ?? undefined, timeoutMs),
+    headers: { Accept: 'application/json', [DEVICE_HEADER]: deviceId, ...(rest.headers || {}) },
   });
   if (!res.ok) {
     let code: string | null = null;
@@ -230,23 +233,55 @@ export function fetchAdminMe(signal?: AbortSignal): Promise<{ admin: boolean; ow
   return getJSON<{ admin: boolean; own_network: boolean }>('/api/v1/admin/me', { signal });
 }
 
-// A bug report or feedback, kept on the server for its owner.
-export async function postFeedback(text: string, page: string): Promise<{ ok: boolean; code: string | null }> {
+// A bug report or feedback, kept on the server for its owner, with the
+// files picked for it (sent as form data then, given longer to upload).
+export async function postFeedback(text: string, page: string, files: File[] = []): Promise<{ ok: boolean; code: string | null }> {
   try {
-    await getJSON('/api/v1/feedback', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-OpenTB-Version': __APP_VERSION__ },
-      body: JSON.stringify({ text, page }),
-    });
+    if (files.length) {
+      const form = new FormData();
+      form.append('text', text);
+      form.append('page', page);
+      for (const f of files) form.append('files', f, f.name);
+      await getJSON('/api/v1/feedback', {
+        method: 'POST',
+        headers: { 'X-OpenTB-Version': __APP_VERSION__ },
+        body: form,
+        timeoutMs: UPLOAD_TIMEOUT_MS,
+      });
+    } else {
+      await getJSON('/api/v1/feedback', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-OpenTB-Version': __APP_VERSION__ },
+        body: JSON.stringify({ text, page }),
+      });
+    }
     return { ok: true, code: null };
   } catch (err) {
-    return { ok: false, code: (err as HttpError).code ?? null };
+    // A proxy in front (nginx) refuses a too-large body with a page of
+    // its own, not the backend's JSON.
+    const e = err as HttpError;
+    return { ok: false, code: e.code ?? (e.status === 413 ? 'PAYLOAD_TOO_LARGE' : null) };
   }
 }
 
-export type FeedbackItem = { at: string; device_id: string; device_name: string | null; app: string | null; page: string | null; text: string };
+export type FeedbackFile = { id: string; name: string; size: number; type: string };
+export type FeedbackItem = {
+  at: string; device_id: string; device_name: string | null; app: string | null; page: string | null; text: string;
+  id?: string; files?: FeedbackFile[];
+};
 export function fetchFeedback(signal?: AbortSignal): Promise<{ total: number; items: FeedbackItem[] }> {
   return getJSON<{ total: number; items: FeedbackItem[] }>('/api/v1/admin/feedback', { signal });
+}
+
+// One file sent with feedback (admin devices only: the request carries
+// this device's id, so a plain link can't fetch it).
+export async function fetchFeedbackFile(feedbackId: string, fileId: string): Promise<Blob> {
+  const res = await fetch(`/api/v1/admin/feedback/${feedbackId}/files/${fileId}`, {
+    headers: { [DEVICE_HEADER]: deviceId },
+    signal: AbortSignal.timeout(UPLOAD_TIMEOUT_MS),
+  });
+  if (!res.ok) throw new HttpError(res.status, null, `feedback file → HTTP ${res.status}`);
+  return res.blob();
 }
 
 // Every time info.stb throttled this server, for its owner: only

@@ -134,6 +134,21 @@ function sections(t: Translate): Section[] {
       ],
     },
     {
+      id: 'several',
+      title: t('Several stops at once'),
+      shot: 'several',
+      steps: [
+        t('Open a stop, then tap “Other stops here”: the rest of its station opens too, nearest first.'),
+        t('Or tap “Add stop”, then any other stop on the map.'),
+        t('Up to 4 stops show one under the other, each with its own arrivals. The map shows the vehicles of the one marked “On the map”; tap another stop’s name to switch.'),
+        t('Tap the star to save them together. The star at the top of the map opens them all again.'),
+      ],
+      tips: [
+        { icon: 'info', text: t('Handy when changing lines: see the stop you get off at and the one you change to.') },
+        { icon: 'info', text: t('The × beside a stop’s name closes only that stop.') },
+      ],
+    },
+    {
       id: 'room',
       title: t('More map, less panel'),
       shot: 'room',

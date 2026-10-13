@@ -172,6 +172,16 @@ const RO: Record<string, string> = {
   'Scroll through the filters': 'Derulează filtrele',
   'Find my location': 'Găsește-mi locația',
   'Centre map on my location': 'Centrează harta pe locația mea',
+  'Location works only on the app’s https address.':
+    'Localizarea merge doar pe adresa https a aplicației.',
+  'Couldn’t find your location. Check that Location is on, then try again.':
+    'Nu ți-am găsit locația. Verifică dacă Localizarea e pornită și încearcă din nou.',
+  'Location is blocked. Turn on Settings › Privacy & Security › Location Services › Safari Websites, then allow this site.':
+    'Localizarea e blocată. Pornește Configurări › Confidențialitate și securitate › Servicii de localizare › Site-uri web Safari, apoi permite acest site.',
+  'Location is blocked. Turn on Safari in System Settings › Privacy & Security › Location Services, then allow this site.':
+    'Localizarea e blocată. Pornește Safari în Configurări sistem › Confidențialitate și securitate › Servicii de localizare, apoi permite acest site.',
+  'Location is blocked. Allow it for this site in the browser’s settings.':
+    'Localizarea e blocată. Permite-o pentru acest site din setările browserului.',
 
   // --- Lines page
   'Rail': 'Tren',
@@ -279,16 +289,12 @@ const RO: Record<string, string> = {
   'Remind me in 24 hours': 'Amintește-mi peste 24 de ore',
   'Don’t show again': 'Nu mai arăta',
   'Where do I find this number?': 'Unde găsesc acest număr?',
-  'On board': 'La bord',
-  'Look above the driver\u2019s cab, or on the panel beside the front door. The fleet number is usually printed on a small plate there.':
-    'Uită-te deasupra cabinei șoferului sau pe panoul de lângă ușa din față. Acolo este trecut de obicei numărul de parc, pe o plăcuță mică.',
-  'Many vehicles repeat it on a sticker above the doors or next to the ticket validators.':
-    'Multe vehicule îl repetă pe un autocolant de deasupra ușilor sau de lângă validatoare.',
-  'From outside': 'De afară',
-  'It is painted beside the front door and on the back of the vehicle, so you can also read it before boarding.':
-    'Este scris lângă ușa din față și în spatele vehiculului, așa că îl poți citi și înainte de urcare.',
-  'Three to five digits, like 4521. It is not the registration plate, and not the line number on the front display.':
-    'Are între trei și cinci cifre, de exemplu 4521. Nu este numărul de înmatriculare și nici numărul liniei de pe afișaj.',
+  'next to the picture': 'lângă poză',
+  'Inside': 'Înăuntru',
+  'above the driver or by the doors': 'deasupra șoferului sau lângă uși',
+  'Outside': 'Afară',
+  'by the front door and on the back': 'lângă ușa din față și în spate',
+  'Not the plate, not the line.': 'Nu numărul de înmatriculare, nu linia.',
   'Vehicle ID': 'Număr vehicul',
   'e.g. 4521': 'ex. 4521',
   'Enter a vehicle ID first.': 'Introdu mai întâi numărul vehiculului.',
@@ -401,6 +407,37 @@ const RO: Record<string, string> = {
   'Open a stop and tap the star next to its name to save it here.': 'Deschide o stație și apasă steaua de lângă numele ei ca s-o salvezi aici.',
   'Add to favourites': 'Adaugă la favorite',
   'Remove from favourites': 'Scoate din favorite',
+  'Save these stops to favourites': 'Salvează aceste stații la favorite',
+  'Remove these stops from favourites': 'Scoate aceste stații din favorite',
+  'Stops open together': 'Stații deschise împreună',
+  '{n} stops open together': '{n} stații deschise împreună',
+  'info.stb is down. Showing timetables.': 'info.stb nu răspunde. Afișăm orarele.',
+  'Attach files': 'Atașează fișiere',
+  'Up to 10 MB': 'Până la 10 MB',
+  '{used} of 10 MB': '{used} din 10 MB',
+  'Files can be 10 MB in all.': 'Fișierele pot avea cel mult 10 MB în total.',
+  'Remove {name}': 'Elimină {name}',
+  'Couldn’t open': 'Nu s-a deschis',
+  'Add stop': 'Adaugă stație',
+  'Other stops here ({n})': 'Alte stații de aici ({n})',
+  'Up to {n} stops can be open at once.': 'Pot fi deschise cel mult {n} stații deodată.',
+  'On the map': 'Pe hartă',
+  'Show on map': 'Arată pe hartă',
+  'Close {name}': 'Închide {name}',
+  'Tap a stop to add it': 'Atinge o stație ca s-o adaugi',
+  'Several stops at once': 'Mai multe stații deodată',
+  'Open a stop, then tap “Other stops here”: the rest of its station opens too, nearest first.':
+    'Deschide o stație, apoi atinge „Alte stații de aici”: se deschid și celelalte stații de acolo, cele mai apropiate întâi.',
+  'Or tap “Add stop”, then any other stop on the map.':
+    'Sau atinge „Adaugă stație”, apoi orice altă stație de pe hartă.',
+  'Up to 4 stops show one under the other, each with its own arrivals. The map shows the vehicles of the one marked “On the map”; tap another stop’s name to switch.':
+    'Până la 4 stații apar una sub alta, fiecare cu sosirile ei. Harta arată vehiculele celei marcate „Pe hartă”; atinge numele altei stații ca să treci la ea.',
+  'Tap the star to save them together. The star at the top of the map opens them all again.':
+    'Atinge steaua ca să le salvezi împreună. Steaua din partea de sus a hărții le deschide pe toate din nou.',
+  'Handy when changing lines: see the stop you get off at and the one you change to.':
+    'Util când schimbi linia: vezi stația unde cobori și cea unde schimbi.',
+  'The × beside a stop’s name closes only that stop.':
+    '× de lângă numele unei stații închide doar acea stație.',
 
   // --- Stop arrivals panel
   'Operated by {name}': 'Operată de {name}',

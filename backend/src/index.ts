@@ -101,9 +101,11 @@ app.use('/api/*', rateLimit);
 // throttle log says which devices the calls before a throttle were for.
 app.use('/api/*', deviceContext);
 
-// Cap request bodies on mutating endpoints. The only payload we accept is
-// `{vehicleNumber: "1234", status: "broken"}`, so 4 KiB is generous.
-for (const [path, kib] of [['/api/v1/ac-reports*', 4], ['/api/v1/devices', 4], ['/api/v1/feedback', 24]] as const) {
+// Cap request bodies on mutating endpoints. An AC report is
+// `{vehicleNumber: "1234", status: "broken"}`, so 4 KiB is generous;
+// feedback can carry 10 MB of files (services/feedback), plus the form
+// around them.
+for (const [path, kib] of [['/api/v1/ac-reports*', 4], ['/api/v1/devices', 4], ['/api/v1/feedback', 10 * 1024 + 64]] as const) {
   app.use(
     path,
     bodyLimit({

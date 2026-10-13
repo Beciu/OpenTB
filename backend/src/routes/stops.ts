@@ -30,6 +30,7 @@ import {
   classifyInfoStbType,
   classifyRouteType,
   capabilitiesFor,
+  getPolicy,
   type VehicleClass,
   type Capabilities,
 } from '../services/dataPolicy.js';
@@ -798,6 +799,15 @@ stopsRouter.get('/stops/:stopId/arrivals', async (c) => {
     now_unix: nowUnix,
     from_unix: windowMin,
     to_unix: windowMax,
+    // info.stb, the live source for trams, trolleybuses and buses, gave
+    // nothing for this stop: skipped while marked down, or every call
+    // failed. Its lines then show only their timetable, and the app says
+    // so. null when it answered, or nothing here depends on it.
+    primary_down: wantsInfoStb && anyStbKnownStop
+      && lines.some((l) => getPolicy(l.class).stopArrivals === 'info_stb')
+      && (!infoStbHealthy || (stbPerChild.length > 0 && stbPerChild.every((x) => x.raw == null)))
+      ? { source: 'info_stb', backup: 'timetable' }
+      : null,
     lines: lines.map((l) => ({ ...l, group: groupOfRoute(l.id) })),
   });
 });

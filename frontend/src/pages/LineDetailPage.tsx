@@ -42,7 +42,7 @@ import { OneFingerZoom } from '../components/OneFingerZoom';
 import { MapAutoInvalidate } from '../components/MapAutoInvalidate';
 import { DebugIsland, type DebugFact } from '../components/DebugIsland';
 import { DataSourceAttribution, type TransitSource } from '../components/DataSourceAttribution';
-import { CrosshairIcon, FlyToUser, UserMarker, useMyLocation } from '../components/MyLocation';
+import { CrosshairIcon, FlyToUser, LocateError, UserMarker, useMyLocation } from '../components/MyLocation';
 
 // Map vehicles and the stop panel refresh together, every 10 s.
 const REFRESH_MS = 10_000;
@@ -114,7 +114,7 @@ export function LineDetailPage() {
   // Right-panel state — only one open at a time
   // The phone's position: the dot shows once location is allowed; the
   // view stays on the route until the locate button is tapped.
-  const { userLoc, userVersion, locating, canLocate, onLocateTap } = useMyLocation({ centreOnOpen: false });
+  const { userLoc, userVersion, locating, canLocate, onLocateTap, locateError } = useMyLocation({ centreOnOpen: false });
   const [selectedStop, setSelectedStop] = useState<Stop | null>(null);
   const [selectedVehicle, setSelectedVehicle] = useState<RouteVehicle | null>(null);
   const [arrivals, setArrivals] = useState<StopArrivalsResponse | null>(null);
@@ -594,7 +594,7 @@ export function LineDetailPage() {
           {canLocate && (
             <button
               onClick={onLocateTap}
-              disabled={locating}
+              aria-busy={locating || undefined}
               aria-label={userLoc ? t('Centre map on my location') : t('Find my location')}
               // Bottom-left like on the map page; an open stop or
               // vehicle panel covers it on phones.
@@ -606,7 +606,7 @@ export function LineDetailPage() {
                 border border-[color:var(--color-line)]
                 text-[color:var(--color-primary)]
                 hover:bg-[color:var(--color-surface-2)]
-                disabled:opacity-60 disabled:cursor-progress
+                aria-busy:cursor-progress
                 shadow-[var(--shadow-pop)]
                 flex items-center justify-center
                 transition-colors
@@ -615,6 +615,7 @@ export function LineDetailPage() {
               <CrosshairIcon spinning={locating} />
             </button>
           )}
+          <LocateError error={locateError} />
 
         </div>
 

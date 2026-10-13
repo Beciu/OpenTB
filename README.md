@@ -103,6 +103,16 @@ follows *Settings → App logo*. Building it yourself:
 
   <img src="docs/screenshots/arrivals.webp" alt="Stop arrivals" width="100%">
 
+- **Several stops at once** — for a change between lines: "Other stops
+  here" opens the rest of a stop's station in one tap, nearest first, and
+  "Add stop" any other stop tapped on the map. Up to 4 stops are listed one
+  under the other, each with its own arrivals; the map shows the vehicles
+  of the one marked "On the map", and tapping another stop's name switches
+  it. The star saves the open stops as one favourite, which opens them all
+  again.
+
+  <img src="docs/screenshots/several-stops.webp" alt="Several stops open at once" width="100%">
+
 - **Approaching-vehicle overlay** — when a stop is selected, live vehicles
   heading towards it are drawn on the map with their model photo and an
   orange polyline tracing back along each line. Configurable cap per

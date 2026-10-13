@@ -3,10 +3,11 @@ import { MapView, type FocusTarget } from '../components/MapView';
 import {
   MODE_COLOR, PLACE_COLOR, isMetroLine, lineModeColor, metroLineOf, type StopMode,
 } from '../components/mapConfig';
-import { modeColor } from '../components/stopMarkers';
+import { isMapPlace, modeColor } from '../components/stopMarkers';
 import { StopSearch } from '../components/StopSearch';
 import { FavouritesButton } from '../components/FavouriteStops';
-import type { Station } from '../lib/stopSearch';
+import { buildStations, type Station } from '../lib/stopSearch';
+import { EMPTY_ARRIVALS, useStopsArrivals, type StopArrivalsState } from '../lib/stopsArrivals';
 import type { TransitSource } from '../components/DataSourceAttribution';
 import { approachingVehicleKey, type ApproachingVehicle } from '../components/ApproachingVehiclesLayer';
 import { ArrivalsPanel } from '../components/ArrivalsPanel';
@@ -17,13 +18,13 @@ import { Wordmark } from '../components/Wordmark';
 import { WeatherStrip } from '../components/WeatherStrip';
 import { useMeasureTopBar, useWeatherFit } from '../lib/weatherFit';
 import { saveLastWatch } from '../lib/acGuess';
-import { CrosshairIcon, useMyLocation } from '../components/MyLocation';
+import { CrosshairIcon, LocateError, useMyLocation } from '../components/MyLocation';
 import { useBackCloses } from '../lib/backCloses';
-import { fetchRouteShape, fetchStopArrivals, fetchStops, fetchTicketOffices } from '../api';
+import { fetchRouteShape, fetchStops, fetchTicketOffices } from '../api';
 import { hasEta, visibleLines } from '../lib/arrivals';
 import { useT, type Translate } from '../lib/i18n';
 import { useSettings } from '../store';
-import type { RouteShapeResponse, Stop, StopArrivalsResponse, TicketOffice, VehicleClass } from '../types';
+import type { RouteShapeResponse, Stop, TicketOffice, VehicleClass } from '../types';
 
 // 'tickets' shows only ticket offices / machines; 'all' shows them too.
 type VehicleFilter = 'all' | VehicleClass | 'tickets';
@@ -44,6 +45,13 @@ function modeClass(mode: StopMode): VehicleClass {
 // Polls match info.stb's AVL cadence; the per-line vehicle fetch is
 // the only thing that actually leaves the backend.
 const ARRIVALS_REFRESH_MS = 10_000;
+
+// Stops open together at most: each asks info.stb for its arrivals
+// every ARRIVALS_REFRESH_MS.
+const MAX_OPEN_STOPS = 4;
+// A stop just opened, before its first reply.
+const LOADING_ARRIVALS: StopArrivalsState = { ...EMPTY_ARRIVALS, loading: true };
+const isPhone = () => window.innerWidth < 768;
 
 // The backend loads ticket offices from info.stb after it starts; until
 // then the request can fail or time out, so retry a few times.
@@ -113,14 +121,24 @@ export function MapPage() {
   // The ways to buy a ticket (TicketsPanel), from the ticket button on the
   // map or from a ticket office's panel; over an office it steps back to it.
   const [ticketsOpen, setTicketsOpen] = useState(false);
-  const [arrivals, setArrivals] = useState<StopArrivalsResponse | null>(null);
-  // True while `arrivals` is only the stop's timetable, shown while the
-  // live times load (see the arrivals effect).
-  const [timetableOnly, setTimetableOnly] = useState(false);
-  const [loading, setLoading] = useState(false);
-  const [arrivalsError, setArrivalsError] = useState<string | null>(null);
-  const [dataUpdatedAt, setDataUpdatedAt] = useState<number | null>(null);
-  const { userLoc, userVersion, locating, canLocate, onLocateTap } = useMyLocation({ centreOnOpen: true });
+  // The stops open together (ArrivalsPanel), `selected` among them: the
+  // one whose vehicles the map shows. Picking a stop that isn't open
+  // starts over with that stop alone.
+  const [openStops, setOpenStops] = useState<Stop[]>([]);
+  const openList = useMemo(
+    () => (!selected ? [] : openStops.some((s) => s.stop_id === selected.stop_id) ? openStops : [selected]),
+    [selected, openStops],
+  );
+  const openListRef = useRef(openList);
+  openListRef.current = openList;
+  useEffect(() => {
+    if (openList.length !== openStops.length || openList.some((s, i) => s !== openStops[i])) setOpenStops(openList);
+  }, [openList, openStops]);
+  // Waiting for a tap on the map (or a search pick) to open one more stop.
+  const [adding, setAdding] = useState(false);
+  const addingRef = useRef(false);
+  addingRef.current = adding;
+  const { userLoc, userVersion, locating, canLocate, onLocateTap, locateError } = useMyLocation({ centreOnOpen: true });
   const [focusTarget, setFocusTarget] = useState<FocusTarget | null>(null);
   // Every pick of a stop or mode, even the one already selected, puts the
   // map back to following its approaching vehicles (MapView).
@@ -166,86 +184,25 @@ export function MapPage() {
     [ticketOffices, vehicleFilter],
   );
 
-  const controllerRef = useRef<AbortController | null>(null);
-  useEffect(() => {
-    controllerRef.current?.abort();
-    if (!selected) {
-      setArrivals(null); setArrivalsError(null); setLoading(false);
-      setDataUpdatedAt(null); setTimetableOnly(false);
-      return;
-    }
-    // Drop stale data so the panel skeletons rather than showing the
-    // previous stop's arrivals during the in-flight fetch.
-    setArrivals(null);
-    setTimetableOnly(false);
-    setArrivalsError(null);
-    setDataUpdatedAt(null);
-
-    // setTimeout chain anchored to response time, so the bar's full
-    // drain is honoured before the next tick fires. The next tick
-    // fires the moment the bar empties (refresh = bar end).
-    let cancelled = false;
-    let timer: ReturnType<typeof setTimeout> | null = null;
-    let first = true;
-    const tick = async () => {
-      if (cancelled) return;
-      const c = new AbortController();
-      controllerRef.current = c;
-      setLoading(true); setArrivalsError(null);
-      // The live times take the backend seconds at a busy stop (one
-      // info.stb call per line), the timetable a few milliseconds. So on
-      // opening a stop the timetable is asked for too and shown until
-      // the live reply lands, with the lines' routes loading behind it.
-      let liveIn = false;
-      if (first && arrivalsSource === 'both') {
-        fetchStopArrivals(String(selected.stop_id), {
-          source: 'schedule',
-          horizonSec: arrivalsHorizonSec,
-          classes: vehicleFilter === 'all' || vehicleFilter === 'tickets' ? undefined : [vehicleFilter],
-          signal: c.signal,
-        })
-          .then((data) => {
-            if (liveIn || c.signal.aborted || cancelled) return;
-            setArrivals(data);
-            setTimetableOnly(true);
-          })
-          .catch(() => { /* the live reply still comes */ });
-      }
-      first = false;
-      try {
-        const data = await fetchStopArrivals(String(selected.stop_id), {
-          source: arrivalsSource,
-          horizonSec: arrivalsHorizonSec,
-          // Live entries get lat/lon so we can render approaching
-          // vehicles on the map. The side panel ignores them.
-          withPositions: true,
-          // 'all' = no filter; anything else restricts both the panel
-          // and the per-line upstream vehicle fetches server-side.
-          classes: vehicleFilter === 'all' || vehicleFilter === 'tickets' ? undefined : [vehicleFilter],
-          signal: c.signal,
-        });
-        liveIn = true;
-        if (!c.signal.aborted && !cancelled) {
-          setArrivals(data);
-          setTimetableOnly(false);
-          setDataUpdatedAt(Date.now());
-        }
-      } catch (err) {
-        if (!c.signal.aborted && !cancelled) setArrivalsError((err as Error).message);
-      } finally {
-        if (!c.signal.aborted && !cancelled) {
-          setLoading(false);
-          timer = setTimeout(tick, ARRIVALS_REFRESH_MS);
-        }
-      }
-    };
-    tick();
-    return () => {
-      cancelled = true;
-      if (timer) clearTimeout(timer);
-      controllerRef.current?.abort();
-    };
-  }, [selected, arrivalsSource, arrivalsHorizonSec, vehicleFilter]);
+  // Every open stop's arrivals, each refreshed on its own; the panel
+  // and the map use the selected stop's.
+  const openIds = useMemo(() => openList.map((s) => s.stop_id), [openList]);
+  const arrivalsByStop = useStopsArrivals(openIds, {
+    source: arrivalsSource,
+    horizonSec: arrivalsHorizonSec,
+    // 'all' = no filter; anything else restricts both the panel and the
+    // per-line upstream vehicle fetches server-side.
+    classes: vehicleFilter === 'all' || vehicleFilter === 'tickets' ? undefined : [vehicleFilter],
+    refreshMs: ARRIVALS_REFRESH_MS,
+  });
+  const activeArrivals = selected ? arrivalsByStop[selected.stop_id] ?? LOADING_ARRIVALS : EMPTY_ARRIVALS;
+  const arrivals = activeArrivals.data;
+  // True while `arrivals` is only the stop's timetable, shown while the
+  // live times load (lib/stopsArrivals).
+  const timetableOnly = activeArrivals.timetableOnly;
+  const loading = activeArrivals.loading;
+  const arrivalsError = activeArrivals.error;
+  const dataUpdatedAt = activeArrivals.updatedAt;
 
   // What the panel shows: everything, or only the mode picked from the
   // stop's badges (filtered here rather than refetched, so switching
@@ -401,16 +358,48 @@ export function MapPage() {
     if (selectedMode && vehicleFilter !== modeClass(selectedMode)) setSelectedMode(null);
   }, [vehicleFilter, selected, selectedOffice, selectedMode]);
 
-  useEffect(() => { if (!selected) setSelectedMode(null); }, [selected]);
+  useEffect(() => { if (!selected) { setSelectedMode(null); setAdding(false); } }, [selected]);
+
+  // More stops opened next to the open ones, up to MAX_OPEN_STOPS.
+  const addStops = useCallback((more: Stop[]) => {
+    const cur = openListRef.current;
+    const have = new Set(cur.map((s) => s.stop_id));
+    setOpenStops([...cur, ...more.filter((s) => !have.has(s.stop_id))].slice(0, MAX_OPEN_STOPS));
+  }, []);
+  // "Add stop": the next stop tapped on the map is opened as well. The
+  // map shows the open stops close up, where the stops around them are
+  // drawn one by one; on phones the sheet folds out of the way meanwhile.
+  const startAdding = useCallback(() => {
+    setAdding(true);
+    if (isPhone()) setSheetMin(true);
+    const open = openListRef.current;
+    if (open.length === 0) return;
+    const lats = open.map((s) => s.stop_lat);
+    const lons = open.map((s) => s.stop_lon);
+    setFocusTarget({
+      key: Date.now(),
+      bounds: [[Math.min(...lats), Math.min(...lons)], [Math.max(...lats), Math.max(...lons)]],
+      clear: 'panel',
+    });
+  }, []);
+  const stopAdding = useCallback(() => {
+    setAdding(false);
+    setSheetMin(false);
+  }, []);
 
   const handleStopSelect = useCallback((stop: Stop) => {
+    if (addingRef.current) {
+      addStops([stop]);
+      stopAdding();
+      return;
+    }
     setTicketsOpen(false);
     setSelected(stop);
     setFollowKey((k) => k + 1);
     setSelectedMode(null);
     setSelectedVehicle(null);
     setSelectedOffice(null);
-  }, []);
+  }, [addStops, stopAdding]);
 
   // A badge tapped on the map: that stop, only that mode. Tapping the
   // picked badge again shows every mode.
@@ -441,6 +430,58 @@ export function MapPage() {
     });
   }, [handleStopSelect]);
 
+  // A saved group of stops (FavouritesButton): all of them open, the
+  // first one on the map, framed together.
+  const handleGroupPick = useCallback((group: Stop[]) => {
+    const members = group.slice(0, MAX_OPEN_STOPS);
+    if (members.length === 0) return;
+    addingRef.current = false;
+    setAdding(false);
+    setVehicleFilter((f) => (f === 'all' || members.every((s) => f !== 'tickets' && s.classes?.includes(f)) ? f : 'all'));
+    handleStopSelect(members[0]);
+    setOpenStops(members);
+    const lats = members.map((s) => s.stop_lat);
+    const lons = members.map((s) => s.stop_lon);
+    setFocusTarget({
+      key: Date.now(),
+      bounds: [[Math.min(...lats), Math.min(...lons)], [Math.max(...lats), Math.max(...lons)]],
+      clear: 'panel',
+    });
+  }, [handleStopSelect]);
+
+  // One open stop closed from its own header; the next one takes the
+  // map if it was the selected one.
+  const removeStop = useCallback((stopId: string) => {
+    const rest = openListRef.current.filter((s) => s.stop_id !== stopId);
+    setOpenStops(rest);
+    if (selectedRef.current?.stop_id === stopId) {
+      if (rest[0]) handleStopSelect(rest[0]);
+      else setSelected(null);
+    }
+  }, [handleStopSelect]);
+
+  // The rest of the selected stop's station (same name, walking
+  // distance; lib/stopSearch), nearest first, for "Other stops here".
+  const stations = useMemo(() => buildStations(stops), [stops]);
+  const room = MAX_OPEN_STOPS - openList.length;
+  const siblingsToAdd = useMemo(() => {
+    if (!selected || room <= 0) return [];
+    const station = stations.find((st) => st.stops.some((s) => s.stop_id === selected.stop_id));
+    if (!station) return [];
+    const open = new Set(openList.map((s) => s.stop_id));
+    const k = Math.cos((selected.stop_lat * Math.PI) / 180);
+    const d2 = (s: Stop) => (s.stop_lat - selected.stop_lat) ** 2 + ((s.stop_lon - selected.stop_lon) * k) ** 2;
+    return station.stops
+      .filter((s) => !open.has(s.stop_id) && isMapPlace(s))
+      .filter((s) => vehicleFilter === 'all' || (vehicleFilter !== 'tickets' && s.classes?.includes(vehicleFilter)))
+      .sort((a, b) => d2(a) - d2(b))
+      .slice(0, room);
+  }, [stations, selected, openList, room, vehicleFilter]);
+  const groupIds = useMemo(
+    () => openList.filter((s) => s.stop_id !== selected?.stop_id).map((s) => s.stop_id),
+    [openList, selected],
+  );
+
   // /?stop=<id> opens that stop, once the stops have loaded: where a
   // favourite-stop notification takes you (lib/push, public/opentb-worker.js).
   useEffect(() => {
@@ -467,15 +508,16 @@ export function MapPage() {
   // vehicle panel steps back to the stop's arrivals, anything else
   // deselects (which brings the locate button back).
   const handleMapClick = useCallback(() => {
-    if (ticketsOpen) setTicketsOpen(false);
+    if (adding) stopAdding();
+    else if (ticketsOpen) setTicketsOpen(false);
     else if (selectedVehicle) setSelectedVehicle(null);
     else if (selected) setSelected(null);
     else if (selectedOffice) setSelectedOffice(null);
-  }, [ticketsOpen, selectedVehicle, selected, selectedOffice]);
+  }, [adding, stopAdding, ticketsOpen, selectedVehicle, selected, selectedOffice]);
   // The phone's back button does the same, and only leaves (or closes
   // the app) once nothing is open.
   useBackCloses(
-    selected != null || selectedVehicle != null || selectedOffice != null || ticketsOpen,
+    adding || selected != null || selectedVehicle != null || selectedOffice != null || ticketsOpen,
     handleMapClick,
   );
 
@@ -533,6 +575,8 @@ export function MapPage() {
         <MapView
           stops={visibleStops}
           selectedId={selected?.stop_id ?? null}
+          groupIds={groupIds}
+          pickingMore={adding}
           onSelect={handleStopSelect}
           ticketOffices={visibleOffices}
           selectedOfficeId={selectedOffice?.id ?? null}
@@ -570,13 +614,36 @@ export function MapPage() {
               to full width over nothing. Positioned, so the favourites
               menu hangs from its right edge. */}
           <div className={`relative ml-auto shrink-0 ${searchOpen ? (searchCompact ? 'hidden' : 'hidden md:flex') : 'flex'} items-start gap-2`}>
-            <FavouritesButton stops={stops} selectedId={selected?.stop_id ?? null} onPick={handleSearchPick} />
+            <FavouritesButton stops={stops} selectedId={selected?.stop_id ?? null} onPick={handleSearchPick} onPickGroup={handleGroupPick} />
             {/* Off at 0 hours: not even the forecast is fetched. */}
             {weatherHours > 0 && (
               <WeatherStrip count={weatherHours} visible={weatherFit ?? weatherHours} />
             )}
           </div>
         </TopBar>
+        {adding && (
+          // "Add stop" waiting for a stop: tap one, or cancel.
+          <div
+            role="status"
+            className="
+              absolute top-20 left-1/2 -translate-x-1/2 z-20
+              flex items-center gap-2 max-w-[calc(100%-2rem)]
+              rounded-full pl-4 pr-1.5 py-1.5
+              bg-[color:var(--color-surface)]
+              border border-[color:var(--color-primary)]
+              shadow-[var(--shadow-pop)]
+            "
+          >
+            <span className="text-[13px] font-semibold text-[color:var(--color-text-1)] truncate">{t('Tap a stop to add it')}</span>
+            <button
+              type="button"
+              onClick={stopAdding}
+              className="shrink-0 rounded-full px-3 py-1 text-[13px] font-semibold text-[color:var(--color-text-2)] hover:bg-[color:var(--color-surface-2)]"
+            >
+              {t('Cancel')}
+            </button>
+          </div>
+        )}
         <VehicleFilterBar
           value={vehicleFilter}
           onChange={setVehicleFilter}
@@ -611,7 +678,7 @@ export function MapPage() {
         {canLocate && (
           <button
             onClick={onLocateTap}
-            disabled={locating}
+            aria-busy={locating || undefined}
             aria-label={userLoc ? t('Centre map on my location') : t('Find my location')}
             // Bottom-right, under the thumb of the hand holding the phone.
             // While a panel is open it rides above the mobile bottom
@@ -624,7 +691,7 @@ export function MapPage() {
               border border-[color:var(--color-line)]
               text-[color:var(--color-primary)]
               hover:bg-[color:var(--color-surface-2)]
-              disabled:opacity-60 disabled:cursor-progress
+              aria-busy:cursor-progress
               shadow-[var(--shadow-pop)]
               flex items-center justify-center
               transition-colors
@@ -636,6 +703,7 @@ export function MapPage() {
             <CrosshairIcon spinning={locating} />
           </button>
         )}
+        <LocateError error={locateError} />
       </main>
 
       {(selected || loading || selectedVehicle || selectedOffice || ticketsOpen) && (
@@ -688,6 +756,17 @@ export function MapPage() {
               onClose={() => setSelected(null)}
               dataUpdatedAt={dataUpdatedAt}
               refreshMs={ARRIVALS_REFRESH_MS}
+              sections={openList.length >= 2
+                ? openList.map((stop) => ({ stop, state: arrivalsByStop[stop.stop_id] ?? LOADING_ARRIVALS }))
+                : undefined}
+              activeId={selected?.stop_id ?? null}
+              onActivate={handleStopSelect}
+              onRemove={removeStop}
+              onAddStop={room > 0 ? startAdding : undefined}
+              siblings={siblingsToAdd.length}
+              onAddSiblings={siblingsToAdd.length > 0 ? () => addStops(siblingsToAdd) : undefined}
+              full={room <= 0}
+              maxStops={MAX_OPEN_STOPS}
             />
           )}
         </div>

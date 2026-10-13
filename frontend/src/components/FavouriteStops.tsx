@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { useFavourites } from '../lib/favourites';
+import { findGroup, useFavourites, type StopGroup } from '../lib/favourites';
 import { streetOf } from '../lib/stopSearch';
 import { useLang, useT, vehicleClassLabel } from '../lib/i18n';
 import type { Stop } from '../types';
@@ -9,7 +9,9 @@ import { PinIcon } from './StopSearch';
 // saved stop straight away (flies there and selects it, as a search pick
 // does); with several saved it lists them, and picking one does the
 // same. Stops are starred from their arrivals panel (FavouriteToggle).
-// With none saved, the star sends out a short hint instead (EmptyHint).
+// Stops open together are starred there as one group, listed after the
+// single stops; picking a group opens all its stops. With nothing saved,
+// the star sends out a short hint instead (EmptyHint).
 
 const STAR_GOLD = '#F5B400';
 // How long the no-favourites hint stays out.
@@ -21,14 +23,31 @@ const HINT_RETRACT_MS = 140;
 const HINT_GAP_PX = 10;
 const HINT_EDGE_PX = 12;
 
-export function FavouritesButton({ stops, selectedId, onPick }: {
+// A group's name: its stops' name when they share one ("Ghencea"), else
+// the names joined ("Ghencea + Piața Presei"), the first three at most.
+// Names differing only in diacritics are one name, spelt with them.
+export function stopGroupTitle(names: string[]): string {
+  const byKey = new Map<string, string>();
+  for (const n of names) {
+    if (!n) continue;
+    const key = n.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+    const had = byKey.get(key);
+    if (!had || n.normalize('NFD').length > had.normalize('NFD').length) byKey.set(key, n);
+  }
+  const unique = [...byKey.values()];
+  return unique.length > 3 ? `${unique.slice(0, 3).join(' + ')} + …` : unique.join(' + ');
+}
+
+export function FavouritesButton({ stops, selectedId, onPick, onPickGroup }: {
   stops: Stop[];
   selectedId: string | null;
   onPick: (stop: Stop) => void;
+  onPickGroup: (stops: Stop[]) => void;
 }) {
   const t = useT();
   const lang = useLang();
   const ids = useFavourites((s) => s.ids);
+  const groups = useFavourites((s) => s.groups);
   const [open, setOpen] = useState(false);
   // Bumped by each tap on the star with nothing saved; 0 = no hint.
   const [hint, setHint] = useState(0);
@@ -43,6 +62,14 @@ export function FavouritesButton({ stops, selectedId, onPick }: {
     () => (stops.length ? ids.filter((id) => stopById.has(id)) : ids),
     [ids, stops.length, stopById],
   );
+  // Groups keep the stops the feed still has; one left is no group.
+  const savedGroups = useMemo(
+    () => groups
+      .map((g) => ({ g, members: g.stopIds.flatMap((id) => stopById.get(id) ?? []) }))
+      .filter(({ members }) => !stops.length || members.length >= 2),
+    [groups, stops.length, stopById],
+  );
+  const total = saved.length + savedGroups.length;
 
   useEffect(() => {
     if (!pending) return;
@@ -71,20 +98,29 @@ export function FavouritesButton({ stops, selectedId, onPick }: {
     else setPending(id);
   };
 
+  const pickGroup = (members: Stop[]) => {
+    setOpen(false);
+    if (members.length) onPickGroup(members);
+  };
+
   const onStar = () => {
     // Another tap sends the hint out afresh.
-    if (saved.length === 0) setHint(Date.now());
-    else if (saved.length === 1) pick(saved[0]);
+    if (total === 0) setHint(Date.now());
+    else if (total === 1 && saved.length === 1) pick(saved[0]);
+    else if (total === 1) pickGroup(savedGroups[0].members);
     else setOpen((o) => !o);
   };
 
   // Saving a stop from elsewhere makes the hint moot.
-  useEffect(() => { if (saved.length > 0) setHint(0); }, [saved.length]);
+  useEffect(() => { if (total > 0) setHint(0); }, [total]);
 
-  const only = saved.length === 1 ? stopById.get(saved[0]) : undefined;
+  const only = total === 1 && saved.length === 1 ? stopById.get(saved[0]) : undefined;
+  const onlyGroup = total === 1 && savedGroups.length === 1 ? savedGroups[0] : undefined;
   const label = only
     ? t('Go to {name}', { name: only.stop_name })
-    : t('Favourite stops');
+    : onlyGroup && onlyGroup.members.length
+      ? t('Go to {name}', { name: stopGroupTitle(onlyGroup.members.map((m) => m.stop_name)) })
+      : t('Favourite stops');
 
   return (
     <div ref={boxRef} className="pointer-events-auto shrink-0">
@@ -94,8 +130,8 @@ export function FavouritesButton({ stops, selectedId, onPick }: {
         onClick={onStar}
         aria-label={label}
         title={label}
-        aria-haspopup={saved.length > 1 ? 'menu' : undefined}
-        aria-expanded={saved.length > 1 ? open : undefined}
+        aria-haspopup={total > 1 ? 'menu' : undefined}
+        aria-expanded={total > 1 ? open : undefined}
         className="
           relative w-10 h-10 rounded-full
           bg-[color:var(--color-canvas-2)]
@@ -107,19 +143,19 @@ export function FavouritesButton({ stops, selectedId, onPick }: {
         "
       >
         {/* Gold once any stop is saved; hollow with none. */}
-        <StarIcon filled={saved.length > 0} size={20} />
-        {saved.length > 1 && (
+        <StarIcon filled={total > 0} size={20} />
+        {total > 1 && (
           <span className="
             absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full
             bg-[color:var(--color-primary)] text-[color:var(--color-primary-ink)]
             text-[10px] font-bold leading-[18px] text-center
           ">
-            {saved.length}
+            {total}
           </span>
         )}
       </button>
 
-      {open && saved.length > 0 && (
+      {open && total > 0 && (
         <div
           role="menu"
           aria-label={t('Favourite stops')}
@@ -172,6 +208,16 @@ export function FavouritesButton({ stops, selectedId, onPick }: {
                 </li>
               );
             })}
+            {savedGroups.length > 0 && (
+              <li aria-hidden className="px-4 pt-2.5 pb-1 text-[11px] font-semibold uppercase tracking-wide text-[color:var(--color-text-3)]">
+                {t('Stops open together')}
+              </li>
+            )}
+            {savedGroups.map(({ g, members }) => (
+              <li key={g.id}>
+                <GroupItem group={g} members={members} current={selectedId != null && g.stopIds.includes(selectedId)} onPick={() => pickGroup(members)} />
+              </li>
+            ))}
           </ul>
         </div>
       )}
@@ -251,16 +297,62 @@ function EmptyHint({ star, onDone }: { star: React.RefObject<HTMLButtonElement |
   );
 }
 
-// The star beside a stop's name in its arrivals panel: saves or removes it.
-export function FavouriteToggle({ stopId }: { stopId: string }) {
+// A saved group in the favourites menu: its name, and its stops' streets.
+function GroupItem({ group, members, current, onPick }: {
+  group: StopGroup; members: Stop[]; current: boolean; onPick: () => void;
+}) {
   const t = useT();
-  const saved = useFavourites((s) => s.ids.includes(stopId));
-  const toggle = useFavourites((s) => s.toggle);
-  const label = saved ? t('Remove from favourites') : t('Add to favourites');
+  const streets = [...new Set(members.map(streetOf).filter(Boolean))];
   return (
     <button
       type="button"
-      onClick={() => toggle(stopId)}
+      role="menuitem"
+      onClick={onPick}
+      aria-current={current || undefined}
+      className={`
+        w-full text-left flex items-center gap-3 px-4 py-2.5
+        hover:bg-[color:var(--color-surface-2)]
+        ${current ? 'bg-[color:var(--color-surface-2)]' : ''}
+      `}
+    >
+      <StackIcon />
+      <span className="min-w-0 flex-1">
+        <span className="block text-[14px] text-[color:var(--color-text-1)] truncate">
+          {members.length ? stopGroupTitle(members.map((m) => m.stop_name)) : t('Loading…')}
+        </span>
+        <span className="block text-[12px] text-[color:var(--color-text-3)] truncate">
+          {[t('{n} stops', { n: members.length || group.stopIds.length }), streets.join(', ')].filter(Boolean).join(' · ')}
+        </span>
+      </span>
+    </button>
+  );
+}
+
+// Two stop rings, one over the other: several stops.
+export function StackIcon() {
+  return (
+    <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden className="shrink-0">
+      <circle cx="15" cy="9" r="6" fill="none" stroke="var(--color-text-3)" strokeWidth="2.2" />
+      <circle cx="9" cy="15" r="6" fill="var(--color-canvas-2)" stroke="var(--color-primary)" strokeWidth="2.6" />
+    </svg>
+  );
+}
+
+// The star beside a stop's name in its arrivals panel: saves or removes
+// it. With several stops open (`stopIds`), it saves them as one group.
+export function FavouriteToggle({ stopId, stopIds }: { stopId: string; stopIds?: string[] }) {
+  const t = useT();
+  const many = stopIds && stopIds.length >= 2 ? stopIds : null;
+  const saved = useFavourites((s) => (many ? findGroup(s.groups, many) != null : s.ids.includes(stopId)));
+  const toggle = useFavourites((s) => s.toggle);
+  const toggleGroup = useFavourites((s) => s.toggleGroup);
+  const label = many
+    ? (saved ? t('Remove these stops from favourites') : t('Save these stops to favourites'))
+    : (saved ? t('Remove from favourites') : t('Add to favourites'));
+  return (
+    <button
+      type="button"
+      onClick={() => (many ? toggleGroup(many) : toggle(stopId))}
       aria-label={label}
       aria-pressed={saved}
       title={label}
