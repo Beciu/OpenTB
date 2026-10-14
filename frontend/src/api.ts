@@ -69,6 +69,11 @@ export function fetchStops(signal?: AbortSignal): Promise<Stop[]> {
   return getJSON<Stop[]>('/api/v1/stops', { signal });
 }
 
+// Old GTFS stop ids → the info.stb stop that replaced each (lib/stopMoves).
+export function fetchMovedStops(signal?: AbortSignal): Promise<Record<string, string>> {
+  return getJSON<Record<string, string>>('/api/v1/stops/moved', { signal });
+}
+
 export function fetchStop(stopId: string, signal?: AbortSignal): Promise<Stop> {
   return getJSON<Stop>(`/api/v1/stops/${encodeURIComponent(stopId)}`, { signal });
 }
@@ -125,6 +130,30 @@ export function fetchRouteStopsByDirection(
 ): Promise<{ source: 'gtfs' | 'info_stb'; tour: Stop[]; retour: Stop[] }> {
   return getJSON<{ source: 'gtfs' | 'info_stb'; tour: Stop[]; retour: Stop[] }>(
     `/api/v1/routes/${encodeURIComponent(routeId)}/stops`,
+    { signal },
+  );
+}
+
+// Today's departures of a line at one stop, by hour (service-day order:
+// a night line's 23 comes before its 0).
+export type RouteTimetable = {
+  route_id: string;
+  stop_id: string;
+  direction: 0 | 1;
+  date: string;
+  source: 'info_stb' | 'gtfs';
+  degraded: boolean;
+  hours: Array<{ hour: number; minutes: number[] }>;
+};
+
+export function fetchRouteTimetable(
+  routeId: string,
+  stopId: string,
+  dir: 0 | 1,
+  signal?: AbortSignal,
+): Promise<RouteTimetable> {
+  return getJSON<RouteTimetable>(
+    `/api/v1/routes/${encodeURIComponent(routeId)}/timetable?stop=${encodeURIComponent(stopId)}&dir=${dir}`,
     { signal },
   );
 }

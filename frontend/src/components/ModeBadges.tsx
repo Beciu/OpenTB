@@ -2,7 +2,7 @@ import { useEffect, useRef, type MutableRefObject } from 'react';
 import L from 'leaflet';
 import { useMap } from 'react-leaflet';
 import type { Stop } from '../types';
-import { isMetroLine, type StopMode } from './mapConfig';
+import { BIG_HIT_SCALE, bigHitsAt, isMetroLine, type StopMode } from './mapConfig';
 import { modeIconSvg } from './modeIcons';
 import { tapThenAct } from '../lib/mapTap';
 import {
@@ -244,7 +244,7 @@ export function ModeBadges({ stops, selectedId, selectedMode, onPickMode, drawn 
       const p = map.mouseEventToContainerPoint(e as unknown as MouseEvent);
       const keep = idle.find((b) => {
         const c = map.latLngToContainerPoint([b.stop.stop_lat, b.stop.stop_lon]);
-        return Math.hypot(c.x - p.x, c.y - p.y) <= dotOf(b.stop) + TAP_SLOP;
+        return Math.hypot(c.x - p.x, c.y - p.y) <= dotOf(b.stop) * (bigHitsAt(map.getZoom()) ? BIG_HIT_SCALE : 1) + TAP_SLOP;
       });
       hideIdle(true, keep);
       wait();

@@ -1,6 +1,7 @@
 import { NavLink, Outlet } from 'react-router-dom';
 import { useT } from '../lib/i18n';
 import { DeviceNameGate } from './DeviceNameDialog';
+import { WhatsNew } from './WhatsNew';
 
 type TabDef = {
   to: string;
@@ -25,6 +26,8 @@ export function Layout() {
       </main>
       {/* A device with no name yet is asked for one first. */}
       <DeviceNameGate />
+      {/* Once after an update: what changed. */}
+      <WhatsNew />
       <nav
         aria-label={t('Primary navigation')}
         className="

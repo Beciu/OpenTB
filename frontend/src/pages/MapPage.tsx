@@ -18,9 +18,10 @@ import { Wordmark } from '../components/Wordmark';
 import { WeatherStrip } from '../components/WeatherStrip';
 import { useMeasureTopBar, useWeatherFit } from '../lib/weatherFit';
 import { saveLastWatch } from '../lib/acGuess';
+import { moveSavedStops } from '../lib/stopMoves';
 import { CrosshairIcon, LocateError, useMyLocation } from '../components/MyLocation';
 import { useBackCloses } from '../lib/backCloses';
-import { fetchRouteShape, fetchStops, fetchTicketOffices } from '../api';
+import { fetchRouteShape, fetchStop, fetchStops, fetchTicketOffices } from '../api';
 import { hasEta, visibleLines } from '../lib/arrivals';
 import { useT, type Translate } from '../lib/i18n';
 import { useSettings } from '../store';
@@ -191,7 +192,11 @@ export function MapPage() {
   useEffect(() => {
     let cancelled = false;
     fetchStops()
-      .then((d) => !cancelled && setStops(d))
+      .then((d) => {
+        if (cancelled) return;
+        setStops(d);
+        void moveSavedStops(d);
+      })
       .catch(() => undefined);
     return () => { cancelled = true; };
   }, []);
@@ -534,12 +539,21 @@ export function MapPage() {
 
   // /?stop=<id> opens that stop, once the stops have loaded: where a
   // favourite-stop notification takes you (lib/push, public/opentb-worker.js).
+  // An old GTFS id opens the stop that replaced it (lib/stopMoves).
   useEffect(() => {
     const id = new URLSearchParams(window.location.search).get('stop');
     if (!id || stops.length === 0) return;
     const stop = stops.find((s) => s.stop_id === id);
     window.history.replaceState(null, '', window.location.pathname);
     if (stop) handleSearchPick(stop);
+    else {
+      fetchStop(id)
+        .then((found) => {
+          const moved = stops.find((s) => s.stop_id === found.stop_id);
+          if (moved) handleSearchPick(moved);
+        })
+        .catch(() => undefined);
+    }
   }, [stops, handleSearchPick]);
 
   // A station with several stops: show them all while one is chosen.

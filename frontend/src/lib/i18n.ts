@@ -22,6 +22,46 @@ export const LANGUAGE_OPTIONS: Array<{ value: Lang; label: string }> = [
 export const LOCALE: Record<Lang, string> = { en: 'en-GB', ro: 'ro-RO' };
 
 const RO: Record<string, string> = {
+  // --- Line timetable (components/LineTimetable)
+  'Timetable': 'Program',
+  'Line {name} timetable': 'Programul liniei {name}',
+  'Stop': 'Stația',
+  'Next departure': 'Următoarea plecare',
+  'now': 'acum',
+  'in {n} min': 'în {n} min',
+  'at {time}': 'la {time}',
+  'then {times}': 'apoi {times}',
+  'today': 'azi',
+  'No more departures today': 'Nu mai sunt plecări azi',
+  'Today it ran {first}–{last}': 'Azi a circulat {first}–{last}',
+  'No timetable for this stop today': 'Niciun program azi pentru această stație',
+  'Couldn’t load the timetable': 'Programul nu s-a putut încărca',
+  'Try again': 'Încearcă din nou',
+  'Morning': 'Dimineața',
+  'Daytime': 'Ziua',
+  'Evening': 'Seara',
+  'Night': 'Noaptea',
+  'every ~{n} min': 'la ~{n} min',
+  'Timetable from info.stb': 'Program de la info.stb',
+  'Official timetable (GTFS)': 'Program oficial (GTFS)',
+  'from an earlier day: info.stb isn’t answering': 'dintr-o zi anterioară: info.stb nu răspunde',
+  // --- What's new (components/WhatsNew)
+  'Updated': 'Actualizat',
+  'What’s new in OpenTB': 'Ce e nou în OpenTB',
+  'Here’s what got better since your last visit.': 'Iată ce s-a îmbunătățit de la ultima vizită.',
+  'Great, got it': 'Super, am înțeles',
+  'Bus, tram and trolleybus stops now come straight from info.stb, so stops that showed nothing, like Intrarea Diamantului (482), show their times.':
+    'Stațiile de autobuz, tramvai și troleibuz vin acum direct de la info.stb, așa că stațiile care nu arătau nimic, ca Intrarea Diamantului (482), își arată orele.',
+  'Every line has a Timetable button: today’s departures at any stop, with the next one highlighted.':
+    'Fiecare linie are un buton Program: plecările de azi din orice stație, cu următoarea evidențiată.',
+  'The AC tab fills in the vehicle number from the line you were following in the Lines tab too.':
+    'Fila AC completează numărul vehiculului și după linia pe care o urmăreai în fila Linii.',
+  'With several stops open, the map shows the vehicles coming to each of them.':
+    'Cu mai multe stații deschise, harta arată vehiculele care vin spre fiecare dintre ele.',
+  'Your dot follows you as you move, and live vehicles come back by themselves after info.stb was down.':
+    'Punctul tău te urmează când te miști, iar vehiculele live revin singure după ce info.stb a căzut.',
+  'In the app: Attach files opens your files, and the app offers to turn Location on.':
+    'În aplicație: Atașează fișiere îți deschide fișierele, iar aplicația se oferă să pornească Locația.',
   // --- Navigation / page titles
   'Map': 'Hartă',
   'Lines': 'Linii',
@@ -458,6 +498,8 @@ const RO: Record<string, string> = {
     'Completat pentru tine: {line} #{fleet} e chiar lângă tine. Verifică dacă e numărul din interiorul vehiculului.',
   'Filled in for you: {line} #{fleet} was arriving at the stop you were watching. Check it matches the number inside the vehicle.':
     'Completat pentru tine: {line} #{fleet} sosea în stația pe care o urmăreai. Verifică dacă e numărul din interiorul vehiculului.',
+  'Filled in for you: {line} #{fleet} was right next to you on the line you were following. Check it matches the number inside the vehicle.':
+    'Completat pentru tine: {line} #{fleet} era chiar lângă tine pe linia pe care o urmăreai. Verifică dacă e numărul din interiorul vehiculului.',
   'Not this one': 'Nu e acesta',
   'Is this the right vehicle number?': 'E acesta numărul corect al vehiculului?',
   'Beyond InfoTB':

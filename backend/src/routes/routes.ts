@@ -8,7 +8,12 @@ import {
   getDirectionShapesForRoute,
   getShape,
   getStopsByShapeId,
+  getStop,
+  getChildPlatformStopIds,
 } from '../services/gtfs.js';
+import { getTimetable, localMidnightUnixForYmd, todayLocalYmd } from '../services/istbTimetableSync.js';
+import { gtfsStandIns } from '../services/stopCatalog.js';
+import { getGtfsScheduleTimes } from '../services/gtfsArrivals.js';
 import { db } from '../db/client.js';
 import { routes as routesTable, routePolyline as routePolylineTable } from '../db/schema.js';
 import {
@@ -674,3 +679,94 @@ routesRouter.get('/routes/:routeId/full', async (c) => {
     vehicles,
   });
 });
+
+/* ----------------------- /api/routes/:id/timetable ------------------------ */
+
+// Today's departures of one line in one direction at one stop, by hour:
+// the line page's timetable. info.stb's own timetable for its lines, at
+// its own stops, read through the same daily cache the arrivals use (one
+// request per line, stop and direction a day). GTFS when info.stb has
+// none for it (at the same stop, or the GTFS stops that moved to it), and
+// for the metro and the lines info.stb doesn't carry.
+const HOUR_FMT = new Intl.DateTimeFormat('en-GB', {
+  timeZone: 'Europe/Bucharest', hour: '2-digit', minute: '2-digit', hour12: false,
+});
+
+routesRouter.get('/routes/:routeId/timetable', async (c) => {
+  await ensureGtfs();
+  const r = await getRoute(c.req.param('routeId'));
+  if (!r) return c.json({ error: 'ROUTE_NOT_FOUND' }, 404);
+  const stopParam = c.req.query('stop') ?? '';
+  const dirQ = c.req.query('dir');
+  if (!stopParam || (dirQ !== '0' && dirQ !== '1')) return c.json({ error: 'INVALID_QUERY' }, 400);
+  const dir = dirQ === '0' ? 0 : 1;
+  const cls = classifyRouteType(r.routeType);
+  const date = todayLocalYmd();
+
+  // Service-day order: hours as the line runs them, so a night past
+  // midnight follows 23.
+  let hours: Array<{ hour: number; minutes: number[] }> = [];
+  let source: 'info_stb' | 'gtfs' = 'gtfs';
+  let degraded = false;
+
+  // An old GTFS id stands for the info.stb stop that replaced it.
+  const stop = await getStop(stopParam);
+  const stopId = stop?.stop_id ?? stopParam;
+  const onInfoStb = r.infoStbLineId != null && getPolicy(cls).stopArrivals === 'info_stb';
+
+  if (onInfoStb) {
+    source = 'info_stb';
+    const tt = await getTimetable(r.infoStbLineId!, stopId, dir);
+    if (tt && tt.payload.hours.length > 0) {
+      hours = tt.payload.hours
+        .map((h) => ({
+          hour: parseInt(h.hour, 10),
+          minutes: [...new Set(h.minutes.map((m) => parseInt(m, 10)).filter((m) => m >= 0 && m < 60))].sort((a, b) => a - b),
+        }))
+        .filter((h) => Number.isFinite(h.hour) && h.minutes.length > 0);
+      degraded = tt.degraded;
+    }
+  }
+  if (hours.length === 0 && stop) {
+    const children = onInfoStb ? await gtfsStandIns(stop.stop_id) : await getChildPlatformStopIds(stop.stop_id);
+    // 03:00 to 03:00: tonight's run past midnight is today's, last
+    // night's is not.
+    const dayStart = localMidnightUnixForYmd(date) + 3 * 3600;
+    const times = new Set<number>();
+    for (const id of children.length > 0 ? children : [stop.stop_id]) {
+      for (const t of await getGtfsScheduleTimes(id, r.routeId, dir, dayStart, dayStart + 86_400 - 1)) times.add(t);
+    }
+    for (const t of [...times].sort((a, b) => a - b)) {
+      const [hh, mm] = HOUR_FMT.format(new Date(t * 1000)).split(':').map((x) => parseInt(x, 10));
+      const last = hours.at(-1);
+      if (last && last.hour === hh) { if (!last.minutes.includes(mm)) last.minutes.push(mm); }
+      else hours.push({ hour: hh, minutes: [mm] });
+    }
+    if (hours.length > 0) source = 'gtfs';
+  }
+
+  c.header('Cache-Control', 'public, max-age=300');
+  return c.json({ route_id: r.routeId, stop_id: stopParam, direction: dir, date, source, degraded, hours: serviceOrder(hours) });
+});
+
+// One row per hour, in the order the line runs them: it starts after its
+// longest pause, so a night line reads 23, 0, 1 … 5 and a day line 5 … 23.
+function serviceOrder(hours: Array<{ hour: number; minutes: number[] }>) {
+  const byHour = new Map<number, Set<number>>();
+  for (const h of hours) {
+    const set = byHour.get(h.hour) ?? new Set<number>();
+    for (const m of h.minutes) set.add(m);
+    byHour.set(h.hour, set);
+  }
+  const sorted = [...byHour.keys()].sort((a, b) => a - b);
+  if (sorted.length === 0) return [];
+  let start = 0;
+  let longest = -1;
+  sorted.forEach((h, i) => {
+    const next = sorted[(i + 1) % sorted.length];
+    const gap = (next - h + 24) % 24 || 24;
+    if (gap > longest) { longest = gap; start = (i + 1) % sorted.length; }
+  });
+  return [...sorted.slice(start), ...sorted.slice(0, start)]
+    .map((hour) => ({ hour, minutes: [...byHour.get(hour)!].sort((a, b) => a - b) }));
+}

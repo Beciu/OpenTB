@@ -1,5 +1,6 @@
 import { tapThenAct } from '../lib/mapTap';
 import { useBackCloses } from '../lib/backCloses';
+import { saveLastLine, saveLastWatch } from '../lib/acGuess';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import L from 'leaflet';
@@ -36,13 +37,14 @@ import { Wordmark } from '../components/Wordmark';
 import { LineTag } from '../components/LineTag';
 import { DeviationTag } from '../components/DeviationTag';
 import { VehicleInfoPanel } from '../components/VehicleInfoPanel';
-import { BUCHAREST_CENTER, BUCHAREST_MAX_BOUNDS, MAP_TILE, PLACE_COLOR, lineModeColor } from '../components/mapConfig';
+import { BUCHAREST_CENTER, BUCHAREST_MAX_BOUNDS, MAP_TILE, METRO_LINE_COLOR, PLACE_COLOR, lineModeColor } from '../components/mapConfig';
 import { FastZoom } from '../components/FastZoom';
 import { OneFingerZoom } from '../components/OneFingerZoom';
 import { MapAutoInvalidate } from '../components/MapAutoInvalidate';
 import { DebugIsland, type DebugFact } from '../components/DebugIsland';
 import { DataSourceAttribution, type TransitSource } from '../components/DataSourceAttribution';
 import { CrosshairIcon, FlyToUser, LocateError, UserMarker, useMyLocation } from '../components/MyLocation';
+import { LineTimetable, type TimetableDirection } from '../components/LineTimetable';
 
 // Map vehicles and the stop panel refresh together, every 10 s.
 const REFRESH_MS = 10_000;
@@ -276,6 +278,28 @@ export function LineDetailPage() {
     };
   }, [routeId, route, selectedStop, arrivalsSource, arrivalsHorizonSec]);
 
+  // What the AC tab uses to guess which vehicle you boarded (lib/acGuess),
+  // as on the map: the live vehicles coming to the open stop, and this
+  // line with its vehicle right next to you, when your position is known.
+  useEffect(() => {
+    if (!arrivals) return;
+    saveLastWatch({
+      at: Date.now(),
+      stopId: arrivals.stop.stop_id,
+      vehicles: arrivals.lines.flatMap((L) => L.vehicles_upcoming
+        .filter((e) => e.is_live && e.fleet && e.arriving_time != null)
+        .map((e) => ({ fleet: e.fleet!, routeId: String(L.id), routeName: L.name, cls: L.class, eta: e.arriving_time! }))),
+    });
+  }, [arrivals]);
+  useEffect(() => {
+    if (!route || !route.capabilities.live_vehicles || route.group?.members) return;
+    saveLastLine(
+      { routeId: route.route_id, routeName: route.route_short_name, cls: route.class },
+      vehicles ?? [],
+      userLoc,
+    );
+  }, [route, vehicles, userLoc]);
+
   // Shape per direction. Both are still passed to the map in `both`
   // mode — the JSX below conditionally renders each one's static and
   // animated polylines.
@@ -412,6 +436,35 @@ export function LineDetailPage() {
   // The phone's back button closes the panel before it leaves the line.
   useBackCloses(selectedStop != null || selectedVehicle != null, closePanel);
 
+  // The Timetable button's sheet: every direction of the line (a split
+  // line's branches each on their own), opened on the direction shown
+  // and the open stop, if any.
+  const [timetableOpen, setTimetableOpen] = useState(false);
+  const timetableDirections = useMemo<TimetableDirection[]>(() => {
+    if (!route) return [];
+    if (group && branches) {
+      return branches.filter((b) => b.stops.length > 0).map((b) => ({
+        routeId: b.routeId,
+        dir: b.dir,
+        terminus: b.dir === group.hub_direction ? group.hub : b.terminus,
+        stops: b.stops,
+      }));
+    }
+    if (!routeStopsByDir) return [];
+    return ([0, 1] as const)
+      .map((dir) => ({ routeId: route.route_id, dir, stops: dir === 0 ? routeStopsByDir.tour : routeStopsByDir.retour }))
+      .filter((d) => d.stops.length > 0)
+      .map((d) => ({ ...d, terminus: d.stops.at(-1)!.stop_name }));
+  }, [route, group, branches, routeStopsByDir]);
+  const timetableStart = useMemo(() => {
+    const has = (d: TimetableDirection) => selectedStop != null && d.stops.some((s) => s.stop_id === selectedStop.stop_id);
+    const shown = (d: TimetableDirection) => direction === 'retour' ? d.dir === 1 : direction === 'tour' ? d.dir === 0 : true;
+    const i = timetableDirections.findIndex((d) => has(d) && shown(d));
+    const j = i >= 0 ? i : timetableDirections.findIndex(has);
+    const k = j >= 0 ? j : Math.max(0, timetableDirections.findIndex(shown));
+    return { dir: k, stopId: selectedStop?.stop_id ?? null };
+  }, [timetableDirections, selectedStop, direction]);
+
   const liveCapable = !group && (route?.capabilities.live_vehicles ?? false);
   const ready = group ? branches != null : shape != null;
   const subtitle = route
@@ -450,6 +503,25 @@ export function LineDetailPage() {
             >
               <BackIcon /> {t('Lines')}
             </Link>
+            {route && timetableDirections.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setTimetableOpen(true)}
+                aria-label={t('Timetable')}
+                className="
+                  flex items-center gap-1.5
+                  min-h-[36px]
+                  text-[12px] font-semibold
+                  text-[color:var(--color-primary-ink)]
+                  bg-[color:var(--color-primary)] hover:brightness-110
+                  rounded-full
+                  px-2.5 sm:pl-2.5 sm:pr-3 py-1.5
+                  transition
+                "
+              >
+                <TimetableIcon /> <span className="hidden min-[400px]:inline">{t('Timetable')}</span>
+              </button>
+            )}
             {route && (
               <LineBell routeId={route.route_id} name={route.route_short_name} onBlocked={setBellNote} variant="header" alsoIds={group?.members?.map((m) => m.route_id)} />
             )}
@@ -627,6 +699,17 @@ export function LineDetailPage() {
           locale={locale}
         />
       </main>
+
+      {timetableOpen && route && timetableDirections.length > 0 && (
+        <LineTimetable
+          name={route.route_short_name}
+          accent={timetableAccent(route)}
+          directions={timetableDirections}
+          initialDir={timetableStart.dir}
+          initialStopId={timetableStart.stopId}
+          onClose={() => setTimetableOpen(false)}
+        />
+      )}
 
       {(selectedStop || selectedVehicle) && (
         <div
@@ -1077,6 +1160,17 @@ function ensureStopsPane(map: L.Map) {
 // canvas circleMarker version look clunky against the vehicles).
 // The route's mode colour, as on the catalog map's stop outlines;
 // regional (purple) bus lines keep their purple.
+// The timetable wears the line's own colour, as its badge does (the
+// regional buses' purple, M1's yellow), else its mode's.
+function timetableAccent(route: Route): string {
+  if (route.class === 'metro') {
+    const m = /^M\d+/i.exec(route.route_short_name)?.[0].toUpperCase();
+    if (m && m in METRO_LINE_COLOR) return METRO_LINE_COLOR[m as keyof typeof METRO_LINE_COLOR];
+  }
+  const own = route.route_color?.replace('#', '') ?? '';
+  return /^[0-9a-f]{6}$/i.test(own) ? `#${own}` : lineStopColor(route.class, route.route_color);
+}
+
 function lineStopColor(cls: string | undefined, routeColor: string | undefined): string {
   return lineModeColor(cls, routeColor) ?? PLACE_COLOR.surface;
 }
@@ -1319,6 +1413,16 @@ function BothDirectionsIcon() {
     <svg width="16" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
       strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
       <path d="M3 12h18M7 6l-4 6 4 6M17 6l4 6-4 6" />
+    </svg>
+  );
+}
+
+function TimetableIcon() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <rect x="3" y="4.5" width="18" height="16" rx="3" />
+      <path d="M3 9.5h18M8 2.5v4M16 2.5v4M7.5 13.5h2M11 13.5h2M14.5 13.5h2M7.5 17h2M11 17h2" />
     </svg>
   );
 }

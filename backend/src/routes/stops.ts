@@ -36,6 +36,7 @@ import {
 } from '../services/dataPolicy.js';
 import { log } from '../log.js';
 import { groupOfRoute, type RouteGroupInfo } from '../services/routeOverrides.js';
+import { gtfsStandIns, isInfoStbStop, movedStops } from '../services/stopCatalog.js';
 
 export const stopsRouter = new Hono();
 
@@ -165,6 +166,13 @@ function haversineM(lat1: number, lon1: number, lat2: number, lon2: number): num
     + Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) * Math.sin(dLon / 2) ** 2;
   return 2 * R * Math.asin(Math.sqrt(a));
 }
+
+// Old GTFS stop ids → the info.stb stop that replaced each, so the app
+// can move favourites saved under them (services/stopCatalog).
+stopsRouter.get('/stops/moved', async (c) => {
+  c.header('Cache-Control', 'public, max-age=300');
+  return c.json(await movedStops());
+});
 
 stopsRouter.get('/stops/:stopId', async (c) => {
   await ensureGtfs();
@@ -338,6 +346,8 @@ stopsRouter.get('/stops/:stopId/arrivals', async (c) => {
   const windowMin = tm.mode === 'window' ? tm.fromUnix : nowUnix;
   const windowMax = tm.mode === 'window' ? tm.toUnix : nowUnix + tm.horizonSeconds;
 
+  // An old GTFS id comes back as the info.stb stop that replaced it
+  // (services/stopCatalog).
   const stop = await getStop(stopId);
   if (!stop) return c.json({ error: 'STOP_NOT_FOUND' }, 404);
 
@@ -354,19 +364,22 @@ stopsRouter.get('/stops/:stopId/arrivals', async (c) => {
   // children, not the station itself. info.stb's per-stop endpoint
   // accepts the same ids.
   const childStopIds = stop.location_type === '1'
-    ? await getChildPlatformStopIds(stopId)
+    ? await getChildPlatformStopIds(stop.stop_id)
     : [];
-  const gtfsStopIds = childStopIds.length > 0 ? childStopIds : [stopId];
-  const stbStopIdList = gtfsStopIds;
+  const gtfsStopIds = childStopIds.length > 0 ? childStopIds : [stop.stop_id];
 
   const infoStbHealthy = upstreamHealth.isHealthy('info_stb');
-  // GTFS-introduced ids (PV1_*, etc.) aren't in info.stb's namespace —
-  // it returns 400 on them. Skip those stops on the info.stb side.
-  const stbKnowsStop = (id: string) => /^\d+$/.test(id);
-  const anyStbKnownStop = gtfsStopIds.some(stbKnowsStop);
+  // info.stb's stops are asked as they are. Before the first sweep left
+  // them in the database, GTFS's all-digit ids are its own; the
+  // GTFS-introduced ones (PV1_*, etc.) return 400 there.
+  const onInfoStb = await isInfoStbStop(stop.stop_id);
+  const stbStopIdList = onInfoStb
+    ? [stop.stop_id]
+    : gtfsStopIds.filter((id) => /^\d+$/.test(id));
+  const anyStbKnownStop = stbStopIdList.length > 0;
   const [stbAggregate, datasetResult, gtfsArrivals] = await Promise.allSettled([
     wantsInfoStb && infoStbHealthy && anyStbKnownStop
-      ? Promise.all(stbStopIdList.filter(stbKnowsStop).map(async (id) => {
+      ? Promise.all(stbStopIdList.map(async (id) => {
           try {
             return { stopId: id, raw: await fetchStopArrivals(id) };
           } catch (err) {
@@ -392,7 +405,7 @@ stopsRouter.get('/stops/:stopId/arrivals', async (c) => {
   const stbPerChild = stbAggregate.status === 'fulfilled' ? stbAggregate.value : [];
   const dataset = datasetResult.status === 'fulfilled' ? datasetResult.value : [];
   const gtfsLines = gtfsArrivals.status === 'fulfilled' ? gtfsArrivals.value : [];
-  const stbKnownGtfsStopIds = gtfsStopIds.filter(stbKnowsStop);
+  const stbKnownGtfsStopIds = stbStopIdList;
 
   const datasetByThId = indexDatasetByThId(dataset);
   const stopPos: [number, number] = [stop.stop_lat, stop.stop_lon];
@@ -671,9 +684,10 @@ stopsRouter.get('/stops/:stopId/arrivals', async (c) => {
       const allTimes: number[] = [];
       // Empty grid on every platform = info.stb has no schedule to give
       // for a stop its own route_stops list says this line serves. Only
-      // then does the local GTFS timetable stand in.
+      // then does the local GTFS timetable stand in: at the same stop, or
+      // the GTFS stops that moved to it (services/stopCatalog).
       let gridPresent = false;
-      for (const psid of gtfsStopIds) {
+      for (const psid of stbStopIdList) {
         const tt = await getTimetable(g.info_stb_line_id, psid, g.direction_id);
         if (!tt) continue;
         if (tt.payload.hours.length > 0) gridPresent = true;
@@ -681,7 +695,7 @@ stopsRouter.get('/stops/:stopId/arrivals', async (c) => {
         allTimes.push(...projectTimetableToWindow(tt.payload, anchor, windowMin, windowMax));
       }
       if (!gridPresent) {
-        for (const psid of gtfsStopIds) {
+        for (const psid of onInfoStb ? await gtfsStandIns(stop.stop_id) : gtfsStopIds) {
           allTimes.push(
             ...await getGtfsScheduleTimes(psid, g.route_id, g.direction_id, windowMin, windowMax),
           );
@@ -786,7 +800,7 @@ stopsRouter.get('/stops/:stopId/arrivals', async (c) => {
 
   return c.json({
     stop: {
-      stop_id: stop.stop_id,
+      stop_id: stopId,
       stop_name: stop.stop_name,
       stop_desc: stop.stop_desc,
       stop_lat: stop.stop_lat,

@@ -171,7 +171,7 @@ const _hmsFmt = new Intl.DateTimeFormat('en-CA', {
   hour: '2-digit', minute: '2-digit', second: '2-digit',
   hour12: false,
 });
-function localMidnightUnixForYmd(ymd: string): number {
+export function localMidnightUnixForYmd(ymd: string): number {
   const year = parseInt(ymd.slice(0, 4), 10);
   const month = parseInt(ymd.slice(4, 6), 10) - 1;
   const day = parseInt(ymd.slice(6, 8), 10);

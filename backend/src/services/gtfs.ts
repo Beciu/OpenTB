@@ -9,6 +9,8 @@ import { db } from '../db/client.js';
 import * as upstreamHealth from './upstreamHealth.js';
 import {
   stops as stopsTable,
+  infoStbStops as infoStbStopsTable,
+  stopMoves as stopMovesTable,
   routes as routesTable,
   trips as tripsTable,
   stopTimes as stopTimesTable,
@@ -383,35 +385,7 @@ export function startGtfsSync(onAfterRefresh?: () => Promise<void>): void {
 // All the route handlers used to read in-memory maps. Now they read from
 // the DB through these helpers; the surface-level shape stays the same.
 
-export async function getStop(stopId: string): Promise<{
-  stop_id: string;
-  stop_name: string;
-  stop_desc: string;
-  stop_lat: number;
-  stop_lon: number;
-  location_type: string;
-  parent_station: string;
-  platform_code: string;
-  level_id: string;
-} | null> {
-  const rows = await db.select().from(stopsTable).where(eq(stopsTable.stopId, stopId)).limit(1);
-  const row = rows[0];
-  if (!row) return null;
-  if (row.stopLat == null || row.stopLon == null) return null;
-  return {
-    stop_id: row.stopId,
-    stop_name: row.stopName,
-    stop_desc: row.stopDesc,
-    stop_lat: row.stopLat,
-    stop_lon: row.stopLon,
-    location_type: row.locationType,
-    parent_station: row.parentStation,
-    platform_code: row.platformCode ?? '',
-    level_id: row.levelId ?? '',
-  };
-}
-
-export async function getAllStops(): Promise<Array<{
+type StopRow = {
   stop_id: string;
   stop_name: string;
   stop_desc: string;
@@ -421,9 +395,10 @@ export async function getAllStops(): Promise<Array<{
   parent_station: string;
   platform_code: string;
   level_id: string;
-}>> {
-  const rows = await db.select().from(stopsTable);
-  return rows.map((r) => ({
+};
+
+function gtfsStopRow(r: typeof stopsTable.$inferSelect): StopRow {
+  return {
     stop_id: r.stopId,
     stop_name: r.stopName,
     stop_desc: r.stopDesc,
@@ -433,7 +408,74 @@ export async function getAllStops(): Promise<Array<{
     parent_station: r.parentStation,
     platform_code: r.platformCode ?? '',
     level_id: r.levelId ?? '',
-  }));
+  };
+}
+
+// info.stb's stops (services/stopCatalog), shown like any platform.
+function infoStbStopRow(r: typeof infoStbStopsTable.$inferSelect): StopRow {
+  return {
+    stop_id: r.stopId,
+    stop_name: r.stopName,
+    stop_desc: r.stopDesc,
+    stop_lat: r.stopLat,
+    stop_lon: r.stopLon,
+    location_type: '0',
+    parent_station: '',
+    platform_code: '',
+    level_id: '',
+  };
+}
+
+// One stop: info.stb's when it is one of its lines' stops, the info.stb
+// stop that replaced an old GTFS id, else GTFS's (the metro). A GTFS
+// surface stop info.stb's lines don't list is gone. Before the first
+// sweep left info.stb's stops in the database, GTFS's as they are.
+export async function getStop(stopId: string): Promise<(StopRow & { stop_lat: number; stop_lon: number }) | null> {
+  const own = await db.select().from(infoStbStopsTable).where(eq(infoStbStopsTable.stopId, stopId)).limit(1);
+  if (own[0]) return infoStbStopRow(own[0]) as StopRow & { stop_lat: number; stop_lon: number };
+  const moved = await db.select({ to: stopMovesTable.infoStbStopId }).from(stopMovesTable).where(eq(stopMovesTable.gtfsStopId, stopId)).limit(1);
+  if (moved[0]) return getStop(moved[0].to);
+  const rows = await db.select().from(stopsTable).where(eq(stopsTable.stopId, stopId)).limit(1);
+  const row = rows[0];
+  if (!row || row.stopLat == null || row.stopLon == null) return null;
+  if (!(await gtfsStopShown(row))) return null;
+  return gtfsStopRow(row) as StopRow & { stop_lat: number; stop_lon: number };
+}
+
+// The map's stops: info.stb's for its lines, GTFS's for the rest.
+export async function getAllStops(): Promise<StopRow[]> {
+  const [rows, own] = await Promise.all([db.select().from(stopsTable), db.select().from(infoStbStopsTable)]);
+  if (own.length === 0) return rows.map(gtfsStopRow);
+  const keep = await getGtfsOnlyStopIds();
+  const ownIds = new Set(own.map((r) => r.stopId));
+  return [
+    ...rows.filter((r) => keep.has(r.stopId) && !ownIds.has(r.stopId)).map(gtfsStopRow),
+    ...own.map(infoStbStopRow),
+  ];
+}
+
+// GTFS stops still shown once info.stb's are in: stations and their
+// entrances, and the platforms a line info.stb doesn't carry calls at.
+// Cached with the classes map.
+let gtfsOnlyCache: Set<string> | null = null;
+async function getGtfsOnlyStopIds(): Promise<Set<string>> {
+  if (gtfsOnlyCache) return gtfsOnlyCache;
+  const rows = await db.execute<{ stop_id: string }>(sql`
+    SELECT s.stop_id FROM ${stopsTable} s WHERE s.location_type NOT IN ('', '0')
+    UNION
+    SELECT DISTINCT st.stop_id
+    FROM ${stopTimesTable} st
+    JOIN ${tripsTable} t ON t.trip_id = st.trip_id
+    JOIN ${routesTable} r ON r.route_id = t.route_id
+    WHERE r.info_stb_line_id IS NULL
+  `);
+  gtfsOnlyCache = new Set(rows.rows.map((r) => r.stop_id));
+  return gtfsOnlyCache;
+}
+
+async function gtfsStopShown(row: typeof stopsTable.$inferSelect): Promise<boolean> {
+  const any = await db.select({ id: infoStbStopsTable.stopId }).from(infoStbStopsTable).limit(1);
+  return any.length === 0 || (await getGtfsOnlyStopIds()).has(row.stopId);
 }
 
 export async function getAllRoutes(): Promise<Array<{
@@ -524,6 +566,7 @@ let metroLinesCache: Map<string, string[]> | null = null;
 
 export function invalidateStopClassesCache(): void {
   stopClassesCache = null;
+  gtfsOnlyCache = null;
   regionalBusOnlyCache = null;
   metroLinesCache = null;
 }
@@ -573,20 +616,24 @@ export async function getStopClassesMap(): Promise<Map<string, VehicleClass[]>> 
     if (busColors.length > 0 && busColors.every((c) => c === REGIONAL_BUS_COLOR)) regionalOnly.add(r.stop_id);
   }
   regionalBusOnlyCache = regionalOnly;
-  // Lines only info.stb knows (routesMapping's stb-* routes) aren't in
-  // stop_times; add their modes from the stop lists info.stb gave for
-  // them, so a stop tram 11 calls at isn't drawn as bus-only.
-  const stbOnly = await db.execute<{ stop_id: string; route_type: string }>(sql`
-    SELECT DISTINCT e->>'stop_id' AS stop_id, r.route_type
+  // info.stb's stops take the modes of the info.stb lines whose stop
+  // lists name them, never GTFS's (services/stopCatalog).
+  const own = await db.execute<{ stop_id: string; route_types: string[]; kinds: string[] }>(sql`
+    SELECT e->>'stop_id' AS stop_id, array_agg(DISTINCT r.route_type) AS route_types,
+      array_agg(DISTINCT r.route_type || ':' || upper(replace(coalesce(r.route_color, ''), '#', ''))) AS kinds
     FROM route_stops rs
-    JOIN ${routesTable} r ON r.route_id = rs.route_id,
+    JOIN ${routesTable} r ON r.route_id = rs.route_id AND r.info_stb_line_id IS NOT NULL,
          jsonb_array_elements(rs.stops) e
-    WHERE r.route_id LIKE 'stb-%'
+    GROUP BY 1
   `);
-  for (const row of stbOnly.rows) {
-    const cls = classifyRouteType(row.route_type);
-    const have = out.get(row.stop_id);
-    if (have && !have.includes(cls)) have.push(cls);
+  for (const r of own.rows) {
+    out.set(r.stop_id, [...new Set(r.route_types.map(classifyRouteType))]);
+    const busColors = r.kinds
+      .map((k) => k.split(':'))
+      .filter(([type]) => classifyRouteType(type) === 'bus')
+      .map(([, color]) => color);
+    if (busColors.length > 0 && busColors.every((c) => c === REGIONAL_BUS_COLOR)) regionalOnly.add(r.stop_id);
+    else regionalOnly.delete(r.stop_id);
   }
   // Backfill parent stations: union their platform-children's classes.
   const parents = await db.execute<{ stop_id: string; child_id: string }>(sql`

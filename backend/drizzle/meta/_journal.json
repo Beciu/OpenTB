@@ -64,6 +64,13 @@
       "when": 1791500000000,
       "tag": "0008_push_inbox",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1791600000000,
+      "tag": "0009_info_stb_stops",
+      "breakpoints": true
     }
   ]
 }

@@ -69,7 +69,8 @@ follows *Settings → App logo*. Building it yourself:
 ## Features
 
 - **Live map** — every stop on the Bucharest/Ilfov network, clustered for
-  performance, dimmed OSM tiles for clarity. Tiles and stops load while
+  performance (bus, tram and trolleybus stops are info.stb's own, from its
+  per-line stop lists; GTFS only for the metro), dimmed OSM tiles for clarity. Tiles and stops load while
   you drag, not only once you let go. Filters for tram, bus, trolleybus,
   metro and ticket points; the locate button sits bottom right, under the
   thumb, and the ticket button bottom left.
@@ -133,7 +134,9 @@ follows *Settings → App logo*. Building it yourself:
   alerts filtered to that line. Tour/retour selection is preserved in the
   URL for deep linking. M5 shows its whole Y, with a choice of towards
   Eroilor 2, Valea Ialomiței or Râul Doamnei. Your position shows as a blue
-  dot, and the locate button centres the map on you.
+  dot, and the locate button centres the map on you. The Timetable button
+  shows today's departures at any stop of the line, by hour, with the next
+  one counted down (info.stb's timetable; GTFS where info.stb has none).
 
   <img src="docs/screenshots/line-detail.webp" alt="Line detail" width="100%">
 
@@ -142,13 +145,17 @@ follows *Settings → App logo*. Building it yourself:
 
   <img src="docs/screenshots/alerts.webp" alt="Service alerts" width="100%">
 
+- **What's new** — after an update, a card lists what changed, once.
+  Devices opening OpenTB for the first time skip it.
+
 - **Faulty AC list** — community-curated, instance-local list of vehicles
   with broken air-conditioning. Reports surface as red "No AC" badges
   across the rest of the app. The two counters (your device's reports and
   the whole server's) open the reports they count, for anyone using that
   server; device names never leave it. Reports count per device: one vote
   per vehicle, and per day at most 2 reports about one vehicle and 20 in
-  all.
+  all. The report page fills in the vehicle that was next to you, from the
+  stop you were watching on the map or the line you were following.
 
 - **Device names** — every device using OpenTB has a name, confirmed when
   the app first opens under a "mandatory for testing purposes" banner (the

@@ -17,6 +17,7 @@ import { warmStbAuth } from './services/stbAuth.js';
 import { startAlertsSync } from './services/alertsSync.js';
 import { syncRoutesToInfoStb } from './services/routesMapping.js';
 import { startPolylineSync } from './services/polylineSync.js';
+import { rebuildStopCatalogQuietly } from './services/stopCatalog.js';
 import { startTicketOfficeSync } from './services/ticketOffices.js';
 import { startAcVotes } from './services/acVotes.js';
 import { startAcSync } from './services/acSync.js';
@@ -260,7 +261,11 @@ async function bootstrap() {
   // GTFS so no separate warm step is needed.)
   startGtfsSync(async () => {
     await syncRoutesToInfoStb();
+    await rebuildStopCatalogQuietly();
   });
+  // The map's stops from the stop lists the last sweep left in the
+  // database; the sweep rebuilds them as it goes.
+  void rebuildStopCatalogQuietly();
   // Begin polling STB notifications. The poller upserts every 60 s; the
   // /api/alerts handler reads from the DB filtered by `last_seen_at`, so
   // dropped alerts disappear within ~90 s without coordinating reads.

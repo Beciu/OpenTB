@@ -1,4 +1,4 @@
-import { pgEnum, pgTable, text, integer, smallint, boolean, doublePrecision, bigint, timestamp, jsonb, index, primaryKey, uuid, bigserial } from 'drizzle-orm/pg-core';
+import { pgEnum, pgTable, text, integer, smallint, boolean, real, doublePrecision, bigint, timestamp, jsonb, index, primaryKey, uuid, bigserial } from 'drizzle-orm/pg-core';
 
 // Tri-state classifier output: deviation `likely` / `unlikely` /
 // `unknown`. Promoted to a Postgres enum so the DB itself rejects
@@ -397,4 +397,23 @@ export const pushSubscriptions = pgTable('push_subscriptions', {
   lang: text('lang').notNull().default('ro'),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+// Every stop of info.stb's lines, from its per-line stop lists: the map's
+// bus, tram and trolleybus stops (services/stopCatalog). Rebuilt after
+// every sweep.
+export const infoStbStops = pgTable('info_stb_stops', {
+  stopId: text('stop_id').primaryKey(),
+  stopName: text('stop_name').notNull(),
+  stopDesc: text('stop_desc').notNull(),
+  stopLat: doublePrecision('stop_lat').notNull(),
+  stopLon: doublePrecision('stop_lon').notNull(),
+});
+
+// GTFS stop ids the map no longer shows → the info.stb stop at the same
+// place, for what was saved under the old id.
+export const stopMoves = pgTable('stop_moves', {
+  gtfsStopId: text('gtfs_stop_id').primaryKey(),
+  infoStbStopId: text('info_stb_stop_id').notNull(),
+  distanceM: real('distance_m').notNull(),
 });

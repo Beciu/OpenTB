@@ -16,7 +16,7 @@ export function FaultyPage() {
   const lang = useLang();
   const [vehicle, setVehicle] = useState('');
   // The vehicle number filled in for you (lib/acGuess): first from the
-  // stop you were watching, then, if location is allowed, confirmed or
+  // stop you were watching or the line you were following, then, if location is allowed, confirmed or
   // corrected by the vehicle right next to you. Typing takes over.
   const [guess, setGuess] = useState<VehicleGuess | null>(null);
   const typed = useRef(false);
@@ -137,7 +137,9 @@ export function FaultyPage() {
                 <em className="block mb-0.5 text-[13px] text-[color:var(--color-text-1)]">{t('Is this the right vehicle number?')}</em>
                 {t(guess.how === 'near'
                   ? 'Filled in for you: {line} #{fleet} is right next to you. Check it matches the number inside the vehicle.'
-                  : 'Filled in for you: {line} #{fleet} was arriving at the stop you were watching. Check it matches the number inside the vehicle.',
+                  : guess.how === 'line'
+                    ? 'Filled in for you: {line} #{fleet} was right next to you on the line you were following. Check it matches the number inside the vehicle.'
+                    : 'Filled in for you: {line} #{fleet} was arriving at the stop you were watching. Check it matches the number inside the vehicle.',
                 { line: `${vehicleClassLabel(lang, guess.cls)} ${guess.routeName}`, fleet: guess.fleet })}
               </span>
               <button

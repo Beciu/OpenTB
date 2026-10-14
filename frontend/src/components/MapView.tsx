@@ -2,8 +2,8 @@ import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState, type
 import L from 'leaflet';
 import { MapContainer, TileLayer, useMap, useMapEvents } from 'react-leaflet';
 import type { Stop, TicketOffice } from '../types';
-import { BUCHAREST_CENTER, BUCHAREST_MAX_BOUNDS, MAP_TILE, type StopMode } from './mapConfig';
-import { isMapPlace, officeLook, placeMarker, placeOptions, stopLook, type PlaceLook } from './stopMarkers';
+import { BUCHAREST_CENTER, BUCHAREST_MAX_BOUNDS, CLUSTER_OFF_ZOOM, MAP_TILE, bigHitsAt, type StopMode } from './mapConfig';
+import { isMapPlace, nearestHits, officeLook, placeMarker, placeOptions, stopLook, type PlaceLook } from './stopMarkers';
 import { ClusterCanvasLayer } from './clusterCanvas';
 import { useSettings } from '../store';
 import { ModeBadges } from './ModeBadges';
@@ -83,8 +83,8 @@ type Props = {
 // a green bubble (ClusterCanvasLayer) are only counted in it, never drawn
 // under it; a stop or ticket office the grouping leaves on its own (most
 // metro stations under the Metro filter) is drawn as itself. While something is selected, every other place
-// is hidden at these zooms instead of being bubbled.
-export const CLUSTER_OFF_ZOOM = 16;
+// is hidden at these zooms instead of being bubbled. (mapConfig)
+export { CLUSTER_OFF_ZOOM };
 
 const CLUSTER_PANE = 'opentbClusters';
 
@@ -152,7 +152,7 @@ function PlaceCluster({
   useEffect(() => {
     // Covers the view plus half a screen each side: enough for a pan to
     // show drawn stops, without a canvas many screens large to repaint.
-    const renderer = L.canvas({ padding: 0.5 });
+    const renderer = nearestHits(L.canvas({ padding: 0.5 }));
     const group = L.layerGroup().addTo(map);
     const clusters = new ClusterCanvasLayer({
       maxZoom: CLUSTER_OFF_ZOOM - 1,
@@ -179,7 +179,10 @@ function PlaceCluster({
 
     const readArea = () => setArea(map.getBounds().pad(IN_VIEW_PAD));
     const onZoomAnim = (e: L.ZoomAnimEvent) => { if (Math.round(e.zoom) < CLUSTER_OFF_ZOOM) setNear(false); };
-    const onZoomEnd = () => setNear(Math.round(map.getZoom()) >= CLUSTER_OFF_ZOOM);
+    // Vehicles take bigger taps at CLUSTER_OFF_ZOOM too (styles.css).
+    const markBigHits = () => map.getContainer().classList.toggle('opentb-big-hits', bigHitsAt(map.getZoom()));
+    markBigHits();
+    const onZoomEnd = () => { setNear(Math.round(map.getZoom()) >= CLUSTER_OFF_ZOOM); markBigHits(); };
 
     // While the map is dragged, places come in as it moves instead of
     // once it's let go: each time the view has moved PAN_REDRAW_SHARE of

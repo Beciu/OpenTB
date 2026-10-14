@@ -98,6 +98,14 @@ export function lineModeColor(cls: string | undefined, routeColor: string | null
   return cls && cls in MODE_COLOR ? MODE_COLOR[cls as SurfaceMode] : null;
 }
 
+// Clustering is active below this zoom (MapView). At this zoom, the first
+// with every place drawn on its own and at their smallest, everything on
+// the catalog map takes taps over twice its size (BIG_HIT_SCALE): stops,
+// stations, ticket offices and vehicles.
+export const CLUSTER_OFF_ZOOM = 16;
+export const BIG_HIT_SCALE = 2;
+export const bigHitsAt = (zoom: number) => Math.round(zoom) === CLUSTER_OFF_ZOOM;
+
 export const MAP_TILE = {
   attribution:
     '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',

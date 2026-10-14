@@ -12,6 +12,7 @@ import { fetchVehicles, type Vehicle as StbVehicle } from './stbInfo.js';
 import { getDirectionShapesForRoute, getShape } from './gtfs.js';
 import { getTimetable, projectTimetableToWindow, todayLocalYmd } from './istbTimetableSync.js';
 import { getGtfsScheduleTimes } from './gtfsArrivals.js';
+import { gtfsStandIns } from './stopCatalog.js';
 import { getCachedPolyline } from './polylineSync.js';
 import * as upstreamHealth from './upstreamHealth.js';
 import {
@@ -229,7 +230,8 @@ export async function computeUpcomingForLine(
     const allTimes: number[] = [];
     // info.stb occasionally publishes an empty grid for one platform of
     // a line it still lists as serving that stop. Then, and only then,
-    // the local GTFS timetable fills in — see getGtfsScheduleTimes.
+    // the local GTFS timetable fills in — see getGtfsScheduleTimes — at
+    // the same stop, or the GTFS stops that moved to it (stopCatalog).
     let gridPresent = false;
     for (const dir of directions) {
       const tt = await getTimetable(ctx.infoStbId, stopId, dir);
@@ -239,10 +241,12 @@ export async function computeUpcomingForLine(
       allTimes.push(...projectTimetableToWindow(tt.payload, anchor, windowStart, windowEnd));
     }
     if (!gridPresent) {
-      for (const dir of directions) {
-        allTimes.push(
-          ...await getGtfsScheduleTimes(stopId, route.routeId, dir, windowStart, windowEnd),
-        );
+      for (const gtfsId of await gtfsStandIns(stopId)) {
+        for (const dir of directions) {
+          allTimes.push(
+            ...await getGtfsScheduleTimes(gtfsId, route.routeId, dir, windowStart, windowEnd),
+          );
+        }
       }
     }
     allTimes.sort((a, b) => a - b);

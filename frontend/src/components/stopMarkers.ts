@@ -1,6 +1,7 @@
 import L from 'leaflet';
 import type { Stop, TicketOffice } from '../types';
 import {
+  BIG_HIT_SCALE, bigHitsAt,
   METRO_LINE_COLOR, MODE_COLOR, PLACE_COLOR, REGIONAL_BUS_COLOR, SURFACE_MODES,
   isMetroLine, metroLineColors, type StopMode, type SurfaceMode,
 } from './mapConfig';
@@ -288,7 +289,64 @@ const PlaceMarkerClass = L.CircleMarker.extend({
     if (look.kind === 'ring' && look.colors.length === 1) circleUpdatePath.call(this);
     else drawPlace.call(this);
   },
+  // Taps land within the drawn size, or twice it at the zoom where every
+  // place is first drawn on its own (mapConfig bigHitsAt).
+  _containsPoint(this: CanvasInternals & { _map?: L.Map; _clickTolerance(): number }, p: L.Point) {
+    const k = this._map && bigHitsAt(this._map.getZoom()) ? BIG_HIT_SCALE : 1;
+    return p.distanceTo(this._point) <= this._radius * k + this._clickTolerance();
+  },
 }) as unknown as new (latlng: L.LatLngExpression, options: PlaceOptions & { renderer?: L.Renderer }) => L.CircleMarker;
+
+// With tap areas grown past the drawing, two neighbours' areas overlap:
+// a tap goes to the place nearest it, not to whichever was drawn last
+// (Leaflet's rule). Patches the click and hover lookups of one canvas.
+type HitRenderer = L.Canvas & {
+  _map: L.Map;
+  _drawFirst: { layer: L.Path & { _point: L.Point; _containsPoint(p: L.Point): boolean }; next: HitRenderer['_drawFirst'] } | null;
+  _fireEvent(layers: L.Layer[] | false, e: Event, type?: string): void;
+  _handleMouseHover(e: MouseEvent, point: L.Point): void;
+  _handleMouseOut(e: MouseEvent): void;
+  _hoveredLayer?: L.Layer | null;
+  _mouseHoverThrottled?: boolean;
+  _container: HTMLElement;
+};
+
+export function nearestHits<R extends L.Canvas>(renderer: R): R {
+  const r = renderer as unknown as HitRenderer;
+  const nearest = (point: L.Point, e: Event) => {
+    let best: L.Layer | null = null;
+    let bestD = Infinity;
+    for (let o = r._drawFirst; o; o = o.next) {
+      const layer = o.layer;
+      if (!layer.options.interactive || !layer._containsPoint(point)) continue;
+      if ((e.type === 'click' || e.type === 'preclick') && (r._map as unknown as { _draggableMoved(l: L.Layer): boolean })._draggableMoved(layer)) continue;
+      const d = point.distanceTo(layer._point);
+      // Ties go to the later one, as before (stops over ticket offices).
+      if (d <= bestD) { bestD = d; best = layer; }
+    }
+    return best;
+  };
+  (r as unknown as { _onClick(e: MouseEvent): void })._onClick = function (e: MouseEvent) {
+    const hit = nearest(r._map.mouseEventToLayerPoint(e), e);
+    r._fireEvent(hit ? [hit] : false, e);
+  };
+  r._handleMouseHover = function (e: MouseEvent, point: L.Point) {
+    if (r._mouseHoverThrottled) return;
+    const hit = nearest(point, e);
+    if (hit !== r._hoveredLayer) {
+      r._handleMouseOut(e);
+      if (hit) {
+        L.DomUtil.addClass(r._container, 'leaflet-interactive');
+        r._fireEvent([hit], e, 'mouseover');
+        r._hoveredLayer = hit;
+      }
+    }
+    r._fireEvent(r._hoveredLayer ? [r._hoveredLayer] : false, e);
+    r._mouseHoverThrottled = true;
+    setTimeout(() => { r._mouseHoverThrottled = false; }, 32);
+  };
+  return renderer;
+}
 
 export function placeMarker(
   latlng: L.LatLngExpression,

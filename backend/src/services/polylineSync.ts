@@ -48,6 +48,7 @@ import { config } from '../config.js';
 import { log } from '../log.js';
 import { makeSingleFlight } from './singleFlight.js';
 import * as upstreamHealth from './upstreamHealth.js';
+import { rebuildStopCatalogQuietly } from './stopCatalog.js';
 
 type LatLon = [number, number];
 
@@ -378,6 +379,8 @@ export function startPolylineSync(): void {
           ...stats,
           ms: Date.now() - t0,
         });
+        // The stop lists just swept are the map's stops.
+        await rebuildStopCatalogQuietly();
       } catch (err) {
         log.error('polyline sweep crashed', { err: String(err) });
         // Brief pause so we don't tightloop on a persistent failure.
