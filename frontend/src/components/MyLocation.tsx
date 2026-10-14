@@ -62,6 +62,8 @@ export function useMyLocation({ centreOnOpen }: { centreOnOpen: boolean }) {
   const attemptRef = useRef(0);
   const watchdogRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const watchIdRef = useRef<number | null>(null);
+  // The attempt waiting for a first fix: the watch's fixes count for it.
+  const fixRef = useRef<((p: GeolocationPosition) => void) | null>(null);
   // False once the page is gone, so a fix arriving late starts no watch.
   const aliveRef = useRef(true);
 
@@ -85,6 +87,7 @@ export function useMyLocation({ centreOnOpen }: { centreOnOpen: boolean }) {
       (pp) => {
         if (rewatchRef.current) { clearTimeout(rewatchRef.current); rewatchRef.current = null; }
         setUserLoc({ lat: pp.coords.latitude, lon: pp.coords.longitude });
+        fixRef.current?.(pp);
       },
       (err) => {
         if (err.code === 1) { unwatch(); return; }
@@ -118,7 +121,12 @@ export function useMyLocation({ centreOnOpen }: { centreOnOpen: boolean }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // `auto`: the on-open attempt, which fails quietly. A tap that finds
+  // `auto`: the on-open attempt, which fails quietly unless the position
+  // is unavailable (Location switched off; the Android app asks about that
+  // itself). With `watchNow` it follows the phone from the start, without
+  // waiting for the first fix: for when the browser won't ask the rider
+  // anything (the permission is given), so two requests can't ask twice.
+  // A tap that finds
   // nothing says why (LocateError) and keeps the button for another try:
   // on iPhones and Macs the site can be allowed while the system's own
   // Location Services still refuse Safari, and a first fix can take
@@ -128,7 +136,7 @@ export function useMyLocation({ centreOnOpen }: { centreOnOpen: boolean }) {
   // unanswered (an on-open one whose question it never showed), and a
   // tap is a request it does ask about. Whatever the browser does, the
   // spinner stops after LOCATE_WATCHDOG_MS.
-  function locate(auto = false) {
+  function locate(auto = false, watchNow = false) {
     if (!geoSupported) return;
     if (!secure) {
       if (!auto) showError('insecure');
@@ -153,16 +161,22 @@ export function useMyLocation({ centreOnOpen }: { centreOnOpen: boolean }) {
       setUserLoc({ lat: p.coords.latitude, lon: p.coords.longitude });
       watch();
       if (!current()) return;
+      if (fixRef.current === onSuccess) fixRef.current = null;
       settle();
       if (auto) centreOnFirstFix();
       else { autoCentredRef.current = true; setUserVersion((v) => v + 1); }
     };
 
+    let unavailable = false;
     const giveUp = (err: GeolocationPositionError) => {
       if (!current()) return;
+      if (fixRef.current === onSuccess) fixRef.current = null;
       settle();
       if (!auto) showError(err.code === 1 ? 'denied' : 'failed');
+      else if ((unavailable || err.code === 2) && !isAndroidApp()) showError('failed');
     };
+    fixRef.current = onSuccess;
+    if (watchNow) watch();
 
     // Try high-accuracy first; on non-permission failures retry coarse
     // before giving up. Some Chromium builds only route the coarse
@@ -171,6 +185,7 @@ export function useMyLocation({ centreOnOpen }: { centreOnOpen: boolean }) {
       onSuccess,
       (err) => {
         if (err.code === 1) { giveUp(err); return; }
+        unavailable = err.code === 2;
         navigator.geolocation.getCurrentPosition(
           onSuccess,
           giveUp,
@@ -190,14 +205,14 @@ export function useMyLocation({ centreOnOpen }: { centreOnOpen: boolean }) {
   // iPhone users with a button that vanished when tapped, and no reason.
   useEffect(() => {
     if (!geoSupported || !secure) return;
-    if (isAndroidApp()) { locate(true); return; }
+    if (isAndroidApp()) { locate(true, true); return; }
     const perms = (navigator as Navigator & {
       permissions?: { query: (d: { name: PermissionName }) => Promise<PermissionStatus> }
     }).permissions;
     if (!perms?.query) { locate(true); return; }
     let cancelled = false;
     perms.query({ name: 'geolocation' as PermissionName })
-      .then((res) => { if (!cancelled && res.state !== 'denied') locate(true); })
+      .then((res) => { if (!cancelled && res.state !== 'denied') locate(true, res.state === 'granted'); })
       .catch(() => { if (!cancelled) locate(true); });
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps

@@ -46,4 +46,8 @@
     <string name="offline_page">Serverul răspunde, dar pagina nu s-a încărcat. Apasă Încearcă din nou.</string>
     <string name="loading">Se conectează la OpenTB…</string>
     <string name="no_app">Nicio aplicație de pe telefon nu poate deschide acest link.</string>
+    <string name="location_off_title">Locația e oprită</string>
+    <string name="location_off_text">Pornește Locația ca să vezi unde ești pe hartă și stațiile din apropiere.</string>
+    <string name="location_off_open">Pornește</string>
+    <string name="location_off_later">Nu acum</string>
 </resources>

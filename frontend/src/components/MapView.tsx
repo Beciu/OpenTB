@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
+import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
 import L from 'leaflet';
 import { MapContainer, TileLayer, useMap, useMapEvents } from 'react-leaflet';
 import type { Stop, TicketOffice } from '../types';
@@ -67,6 +67,9 @@ type Props = {
   onApproachingVehicleSelect?: (v: ApproachingVehicle) => void;
   selectedApproachingVehicleKey?: string | null;
   selectedStopLatLon?: { lat: number; lon: number } | null;
+  // The other open stops' vehicles (several stops at once), each with
+  // its stop: drawn the same way, without the camera following them.
+  otherApproaches?: { stopId: string; stop: { lat: number; lon: number }; vehicles: ApproachingVehicle[] }[];
   // No regular bus left in the stop's timetable: night lines may use
   // shades of the regular bus blue too (lib/lineShades).
   nightBorrowsBus?: boolean;
@@ -529,6 +532,7 @@ export const MapView = memo(function MapView({
   onApproachingVehicleSelect,
   selectedApproachingVehicleKey,
   selectedStopLatLon,
+  otherApproaches,
   getShape,
   shapesVersion,
   nightBorrowsBus = false,
@@ -538,10 +542,22 @@ export const MapView = memo(function MapView({
   // and the number above their vehicles alike (lib/lineShades). The memory
   // lets lines already on the map keep their shade when others appear.
   const shadeMemory = useRef(new Map<string, string>());
-  const approachingVehicles = useMemo(
-    () => approachingRaw && shadeLines(approachingRaw, shadeMemory.current, { nightBorrowsBus }),
-    [approachingRaw, nightBorrowsBus],
-  );
+  // All open stops' vehicles are shaded together, so a line keeps one
+  // shade wherever it shows.
+  const { approachingVehicles, others } = useMemo(() => {
+    const mine = approachingRaw ?? [];
+    const rest = otherApproaches ?? [];
+    const shaded = shadeLines([...mine, ...rest.flatMap((g) => g.vehicles)], shadeMemory.current, { nightBorrowsBus });
+    let at = mine.length;
+    return {
+      approachingVehicles: approachingRaw ? shaded.slice(0, mine.length) : approachingRaw,
+      others: rest.map((g) => {
+        const vehicles = shaded.slice(at, at + g.vehicles.length);
+        at += g.vehicles.length;
+        return { ...g, vehicles };
+      }),
+    };
+  }, [approachingRaw, otherApproaches, nightBorrowsBus]);
   return (
     <MapContainer
       center={BUCHAREST_CENTER}
@@ -617,6 +633,22 @@ export const MapView = memo(function MapView({
           stop={selectedStopLatLon ?? null}
         />
       )}
+      {getShape && others.map((g) => (
+        <Fragment key={g.stopId}>
+          <StopApproachPolylines stop={g.stop} vehicles={g.vehicles} getShape={getShape} shapesVersion={shapesVersion ?? 0} />
+          <ApproachLineLabels stop={g.stop} vehicles={g.vehicles} getShape={getShape} shapesVersion={shapesVersion ?? 0} />
+          {onApproachingVehicleSelect && (
+            <ApproachingVehiclesLayer
+              vehicles={g.vehicles}
+              selectedKey={selectedApproachingVehicleKey ?? null}
+              onSelect={onApproachingVehicleSelect}
+              getShape={getShape}
+              shapesVersion={shapesVersion ?? 0}
+              stop={g.stop}
+            />
+          )}
+        </Fragment>
+      ))}
       {dataSources && dataSources.length > 0 && (
         <DataSourceAttribution sources={dataSources} />
       )}

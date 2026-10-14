@@ -48,4 +48,8 @@
     <string name="offline_page">The server answers but the page didn\'t load. Tap Try again.</string>
     <string name="loading">Connecting to OpenTB…</string>
     <string name="no_app">No app on this phone can open this link.</string>
+    <string name="location_off_title">Location is off</string>
+    <string name="location_off_text">Turn on Location to see where you are on the map and the stops near you.</string>
+    <string name="location_off_open">Turn on</string>
+    <string name="location_off_later">Not now</string>
 </resources>

@@ -5,6 +5,8 @@ import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.database.Cursor;
+import android.location.LocationManager;
 import android.net.ConnectivityManager;
 import android.net.Network;
 import android.net.Uri;
@@ -12,6 +14,8 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.provider.OpenableColumns;
+import android.webkit.MimeTypeMap;
 import android.text.InputType;
 import android.view.View;
 import android.widget.EditText;
@@ -29,6 +33,10 @@ import org.mozilla.geckoview.GeckoSessionSettings;
 import org.mozilla.geckoview.GeckoView;
 import org.mozilla.geckoview.WebRequestError;
 
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
@@ -45,6 +53,7 @@ public class MainActivity extends Activity {
     private static final int REQ_SETUP = 1;
     private static final int REQ_PERMS = 2;
     private static final int REQ_NOTIFY = 3;
+    private static final int REQ_FILES = 4;
     static final String APP_SCHEME = "opentb-app:";
 
     private GeckoSession session;
@@ -63,6 +72,10 @@ public class MainActivity extends Activity {
     private boolean sentName;     // the phone's name went to the page
     private boolean canGoBack;
     private GeckoSession.PermissionDelegate.Callback pendingPerms;
+    // The page's file picker waiting for the phone's (Prompts.onFilePrompt).
+    private PromptDelegate.FilePrompt filePrompt;
+    private GeckoResult<PromptDelegate.PromptResponse> fileResult;
+    private boolean checkedLocation;   // asked about Location once this open
     private ConnectivityManager.NetworkCallback netCallback;
     private OnBackInvokedCallback backCallback;
 
@@ -151,6 +164,30 @@ public class MainActivity extends Activity {
             PushCheck.schedule(this);
             io.execute(() -> PushCheck.run(this));
         }
+        checkLocationOn();
+    }
+
+    /**
+     * The map finds the phone as soon as it opens; with the phone's Location
+     * switched off it never can, and the page can't tell why. Once each time
+     * the app opens, offer the switch.
+     */
+    private void checkLocationOn() {
+        if (checkedLocation || session == null) return;
+        checkedLocation = true;
+        LocationManager lm = getSystemService(LocationManager.class);
+        boolean on = lm == null
+                || (Build.VERSION.SDK_INT >= 28 ? lm.isLocationEnabled()
+                    : lm.isProviderEnabled(LocationManager.GPS_PROVIDER)
+                        || lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER));
+        if (on) return;
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.location_off_title)
+                .setMessage(R.string.location_off_text)
+                .setPositiveButton(R.string.location_off_open, (d, w) ->
+                        tryStart(new Intent(android.provider.Settings.ACTION_LOCATION_SOURCE_SETTINGS)))
+                .setNegativeButton(R.string.location_off_later, null)
+                .show();
     }
 
     @Override
@@ -325,6 +362,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
+        if (request == REQ_FILES) { filesPicked(result == RESULT_OK ? data : null); return; }
         if (request != REQ_SETUP) return;
         if (result == RESULT_OK) {
             if (restartIfHomeChanged()) return;
@@ -335,6 +373,76 @@ public class MainActivity extends Activity {
         } else if (!ServerPrefs.configured(this)) {
             finish();   // first start, closed without an address
         }
+    }
+
+    /**
+     * Hands the files picked on the phone to the page. The engine reads
+     * files, not Android's content links, so each is copied into the app's
+     * cache first, under its own name (the one the page shows and sends).
+     */
+    private void filesPicked(Intent data) {
+        PromptDelegate.FilePrompt p = filePrompt;
+        GeckoResult<PromptDelegate.PromptResponse> res = fileResult;
+        filePrompt = null;
+        fileResult = null;
+        if (p == null || res == null) return;
+        List<Uri> picked = new ArrayList<>();
+        if (data != null && data.getClipData() != null) {
+            for (int i = 0; i < data.getClipData().getItemCount(); i++) picked.add(data.getClipData().getItemAt(i).getUri());
+        } else if (data != null && data.getData() != null) {
+            picked.add(data.getData());
+        }
+        if (picked.isEmpty()) { res.complete(p.dismiss()); return; }
+        io.execute(() -> {
+            File dir = new File(getCacheDir(), "picked");
+            deleteTree(dir);
+            List<Uri> files = new ArrayList<>();
+            for (int i = 0; i < picked.size(); i++) {
+                File f = new File(new File(dir, String.valueOf(i)), displayName(picked.get(i)));
+                if (copyTo(picked.get(i), f)) files.add(Uri.fromFile(f));
+            }
+            main.post(() -> {
+                if (files.isEmpty()) res.complete(p.dismiss());
+                else if (p.type == PromptDelegate.FilePrompt.Type.MULTIPLE) res.complete(p.confirm(this, files.toArray(new Uri[0])));
+                else res.complete(p.confirm(this, files.get(0)));
+            });
+        });
+    }
+
+    private String displayName(Uri uri) {
+        String name = null;
+        try (Cursor c = getContentResolver().query(uri, new String[] { OpenableColumns.DISPLAY_NAME }, null, null, null)) {
+            if (c != null && c.moveToFirst()) name = c.getString(0);
+        } catch (Exception ignored) { }
+        if (name == null || name.trim().isEmpty()) name = uri.getLastPathSegment();
+        if (name == null || name.trim().isEmpty()) name = "file";
+        name = name.replaceAll("[/\\\\:*?\"<>|\\x00-\\x1f]", "_").trim();
+        if (name.indexOf('.') < 0) {
+            String ext = MimeTypeMap.getSingleton().getExtensionFromMimeType(getContentResolver().getType(uri));
+            if (ext != null) name += "." + ext;
+        }
+        return name.length() > 120 ? name.substring(name.length() - 120) : name;
+    }
+
+    private boolean copyTo(Uri from, File to) {
+        File parent = to.getParentFile();
+        if (parent != null && !parent.isDirectory() && !parent.mkdirs()) return false;
+        try (InputStream in = getContentResolver().openInputStream(from);
+             OutputStream out = new FileOutputStream(to)) {
+            if (in == null) return false;
+            byte[] buf = new byte[64 * 1024];
+            for (int n; (n = in.read(buf)) > 0; ) out.write(buf, 0, n);
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private static void deleteTree(File f) {
+        File[] kids = f.listFiles();
+        if (kids != null) for (File k : kids) deleteTree(k);
+        //noinspection ResultOfMethodCallIgnored
+        f.delete();
     }
 
     private void openExternal(String uri) {
@@ -493,8 +601,35 @@ public class MainActivity extends Activity {
         }
     }
 
-    /** alert(), confirm(), prompt() and <select> lists. */
+    /** alert(), confirm(), prompt(), <select> lists and file pickers. */
     private class Prompts implements PromptDelegate {
+        /** <input type=file>: the phone's own picker (filesPicked). */
+        @Override
+        public GeckoResult<PromptResponse> onFilePrompt(GeckoSession s, FilePrompt p) {
+            if (fileResult != null) fileResult.complete(filePrompt.dismiss());
+            List<String> types = new ArrayList<>();
+            if (p.mimeTypes != null) {
+                for (String m : p.mimeTypes) {
+                    String t = m == null ? null : m.trim().toLowerCase();
+                    if (t != null && t.startsWith(".")) t = MimeTypeMap.getSingleton().getMimeTypeFromExtension(t.substring(1));
+                    if (t != null && t.contains("/") && !types.contains(t)) types.add(t);
+                }
+            }
+            Intent i = new Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE);
+            i.setType(types.size() == 1 ? types.get(0) : "*/*");
+            if (types.size() > 1) i.putExtra(Intent.EXTRA_MIME_TYPES, types.toArray(new String[0]));
+            if (p.type == FilePrompt.Type.MULTIPLE) i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+            try {
+                startActivityForResult(i, REQ_FILES);
+            } catch (ActivityNotFoundException e) {
+                Toast.makeText(MainActivity.this, R.string.no_app, Toast.LENGTH_SHORT).show();
+                return GeckoResult.fromValue(p.dismiss());
+            }
+            filePrompt = p;
+            fileResult = new GeckoResult<>();
+            return fileResult;
+        }
+
         @Override
         public GeckoResult<PromptResponse> onAlertPrompt(GeckoSession s, AlertPrompt p) {
             GeckoResult<PromptResponse> res = new GeckoResult<>();

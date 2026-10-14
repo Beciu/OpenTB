@@ -24,7 +24,7 @@ import { fetchRouteShape, fetchStops, fetchTicketOffices } from '../api';
 import { hasEta, visibleLines } from '../lib/arrivals';
 import { useT, type Translate } from '../lib/i18n';
 import { useSettings } from '../store';
-import type { RouteShapeResponse, Stop, TicketOffice, VehicleClass } from '../types';
+import type { ArrivalLine, RouteShapeResponse, Stop, StopArrivalsResponse, TicketOffice, VehicleClass } from '../types';
 
 // 'tickets' shows only ticket offices / machines; 'all' shows them too.
 type VehicleFilter = 'all' | VehicleClass | 'tickets';
@@ -78,6 +78,49 @@ function mergeShapes(prev: RouteShapeResponse | null, next: RouteShapeResponse):
 
 // Module-level so MapView's React.memo doesn't see a fresh array each render.
 const CATALOG_DATA_SOURCES: TransitSource[] = ['info.stb', 'mo-bi', 'GTFS'];
+
+// A stop's arrivals with only the mode picked from the badges (all when
+// none), filtered here rather than refetched, so a pick doesn't blank them.
+function onlyMode(data: StopArrivalsResponse | null, mode: StopMode | null): StopArrivalsResponse | null {
+  if (!data || !mode) return data;
+  return { ...data, lines: data.lines.filter((L) => (isMetroLine(mode) ? metroLineOf(L.name) === mode : L.class === mode)) };
+}
+
+const EMPTY_VEHICLES: ApproachingVehicle[] = [];
+
+// The live vehicles of a stop's lines that the map draws: the first
+// `perLine` of each line with a position and a time.
+function approachingFor(lines: ArrivalLine[], perLine: number): ApproachingVehicle[] {
+  const out: ApproachingVehicle[] = [];
+  for (const line of lines) {
+    // direction=0 (tour) is the default for unspecified; drives the
+    // marker flip on retour and which polyline half to project on.
+    const dir: 0 | 1 = line.direction === 1 ? 1 : 0;
+    const lineColor = lineModeColor(line.class, line.color)
+      ?? (/^#?[0-9a-f]{6}$/i.test(line.color) ? `#${line.color.replace('#', '')}` : MODE_COLOR.bus);
+    let taken = 0;
+    for (const e of line.vehicles_upcoming) {
+      if (taken >= perLine) break;
+      if (!e.is_live || !hasEta(e) || e.lat == null || e.lon == null || !e.fleet) continue;
+      out.push({
+        fleet: e.fleet,
+        lat: e.lat,
+        lon: e.lon,
+        route_id: String(line.id),
+        route_name: line.name,
+        line_color: lineColor,
+        class: line.class,
+        model: e.model || '',
+        direction: dir,
+        passenger_sensor: e.passenger_sensor,
+        on_board: e.on_board,
+        ac: e.ac,
+      });
+      taken++;
+    }
+  }
+  return out;
+}
 
 export function MapPage() {
   const t = useT();
@@ -207,12 +250,7 @@ export function MapPage() {
   // What the panel shows: everything, or only the mode picked from the
   // stop's badges (filtered here rather than refetched, so switching
   // mode doesn't blank the panel).
-  const shownArrivals = useMemo(
-    () => (arrivals && selectedMode
-      ? { ...arrivals, lines: arrivals.lines.filter((L) => (isMetroLine(selectedMode) ? metroLineOf(L.name) === selectedMode : L.class === selectedMode)) }
-      : arrivals),
-    [arrivals, selectedMode],
-  );
+  const shownArrivals = useMemo(() => onlyMode(arrivals, selectedMode), [arrivals, selectedMode]);
 
   // What the AC tab uses to guess which vehicle you boarded (lib/acGuess):
   // the live vehicles coming to the stop you are watching, saved on this
@@ -229,9 +267,28 @@ export function MapPage() {
     });
   }, [shownArrivals, timetableOnly]);
 
-  // The lines the arrivals panel shows. The map follows the panel, so
-  // the two can never contradict each other.
-  const panelLines = useMemo(() => visibleLines(shownArrivals), [shownArrivals]);
+  // The lines the arrivals panel shows, for each open stop (the selected
+  // one first). The map follows the panel, so the two can never
+  // contradict each other.
+  const linesByStop = useMemo(() => {
+    const order = selected ? [selected, ...openList.filter((s) => s.stop_id !== selected.stop_id)] : [];
+    return order.map((stop) => ({
+      stop,
+      lines: visibleLines(stop.stop_id === selected?.stop_id
+        ? shownArrivals
+        : onlyMode(arrivalsByStop[stop.stop_id]?.data ?? null, selectedMode)),
+    }));
+  }, [selected, openList, shownArrivals, arrivalsByStop, selectedMode]);
+  // Every open stop's lines, once each: the shapes to fetch.
+  const panelLines = useMemo(() => {
+    const seen = new Set<string>();
+    return linesByStop.flatMap((g) => g.lines).filter((L) => {
+      const id = String(L.id);
+      if (seen.has(id)) return false;
+      seen.add(id);
+      return true;
+    });
+  }, [linesByStop]);
 
   // Shape cache shared with StopApproachPolylines. Lives here so it
   // survives stop re-clicks. A shape that came back failed, degraded or
@@ -285,38 +342,31 @@ export function MapPage() {
   // Only vehicles the arrivals panel lists get a marker (same lines,
   // same entries): a vehicle drawn beside "No active service at this
   // stop" — and an approach path leading to it — is just confusing.
-  const approachingVehicles = useMemo<ApproachingVehicle[]>(() => {
-    if (!arrivals || mapVehiclesPerLine === 0) return [];
-    const out: ApproachingVehicle[] = [];
-    for (const line of panelLines) {
-      // direction=0 (tour) is the default for unspecified; drives the
-      // marker flip on retour and which polyline half to project on.
-      const dir: 0 | 1 = line.direction === 1 ? 1 : 0;
-      const lineColor = lineModeColor(line.class, line.color)
-        ?? (/^#?[0-9a-f]{6}$/i.test(line.color) ? `#${line.color.replace('#', '')}` : MODE_COLOR.bus);
-      let taken = 0;
-      for (const e of line.vehicles_upcoming) {
-        if (taken >= mapVehiclesPerLine) break;
-        if (!e.is_live || !hasEta(e) || e.lat == null || e.lon == null || !e.fleet) continue;
-        out.push({
-          fleet: e.fleet,
-          lat: e.lat,
-          lon: e.lon,
-          route_id: String(line.id),
-          route_name: line.name,
-          line_color: lineColor,
-          class: line.class,
-          model: e.model || '',
-          direction: dir,
-          passenger_sensor: e.passenger_sensor,
-          on_board: e.on_board,
-          ac: e.ac,
-        });
-        taken++;
-      }
-    }
-    return out;
-  }, [arrivals, panelLines, mapVehiclesPerLine]);
+  //
+  // Every open stop gets its vehicles, each with its path to that stop. A
+  // vehicle coming to two of them (platforms of one station) is drawn
+  // once, for the first: the selected stop, then the panel's order.
+  const approaches = useMemo(() => {
+    if (mapVehiclesPerLine === 0) return [];
+    const seen = new Set<string>();
+    return linesByStop.map(({ stop, lines }) => ({
+      stopId: stop.stop_id,
+      stop: { lat: stop.stop_lat, lon: stop.stop_lon },
+      vehicles: approachingFor(lines, mapVehiclesPerLine).filter((v) => {
+        const k = approachingVehicleKey(v);
+        if (seen.has(k)) return false;
+        seen.add(k);
+        return true;
+      }),
+    }));
+  }, [linesByStop, mapVehiclesPerLine]);
+  // The selected stop's, which the camera follows (MapView).
+  const approachingVehicles = useMemo(
+    () => (approaches[0] && approaches[0].stopId === selected?.stop_id ? approaches[0].vehicles : EMPTY_VEHICLES),
+    [approaches, selected],
+  );
+  const otherApproaches = useMemo(() => approaches.slice(1).filter((g) => g.vehicles.length > 0), [approaches]);
+  const allApproaching = useMemo(() => approaches.flatMap((g) => g.vehicles), [approaches]);
 
   // Regular (day) buses done for the night at this stop: no regular bus
   // line has anything left in its timetable within the look-ahead window.
@@ -336,12 +386,12 @@ export function MapPage() {
   // worse than closing.
   useEffect(() => {
     if (!selectedVehicle) return;
-    const fresh = approachingVehicles.find(
+    const fresh = allApproaching.find(
       (v) => v.fleet === selectedVehicle.fleet && v.route_id === selectedVehicle.route_id,
     );
     if (!fresh) { setSelectedVehicle(null); return; }
     if (fresh !== selectedVehicle) setSelectedVehicle(fresh);
-  }, [approachingVehicles, selectedVehicle]);
+  }, [allApproaching, selectedVehicle]);
 
   // Changing the vehicle-type filter to one the currently-selected stop
   // doesn't serve leaves the panel open over a stop with zero arrivals.
@@ -592,6 +642,7 @@ export function MapPage() {
           dataSources={CATALOG_DATA_SOURCES}
           weatherCredit={weatherHours > 0}
           approachingVehicles={approachingVehicles}
+          otherApproaches={otherApproaches}
           onApproachingVehicleSelect={handleVehicleSelect}
           selectedApproachingVehicleKey={selectedVehicleKey}
           selectedStopLatLon={selectedStopLatLon}
