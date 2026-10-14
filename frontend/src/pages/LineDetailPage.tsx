@@ -786,11 +786,13 @@ function DirectionToggle({
 }) {
   const btnBase =
     'min-h-[40px] desktop:min-h-0 px-4 py-2 desktop:py-1 rounded-full text-[12px] font-semibold ' +
-    'transition-colors flex items-center gap-1.5 max-w-[140px]';
+    'transition-colors flex items-center gap-1.5 max-w-[140px] min-w-0';
   const btnActive =
     'bg-[color:var(--color-primary)] text-[color:var(--color-primary-ink)]';
   const btnIdle =
     'text-[color:var(--color-text-2)] hover:text-[color:var(--color-text-1)]';
+  // The row never gets wider than the screen: long terminal names shrink
+  // and end in "…" (wider rows made phones shrink the whole page).
   return (
     <div
       className={`
@@ -801,13 +803,13 @@ function DirectionToggle({
       `}
     >
       <div className="
-        relative inline-flex items-center
+        relative inline-flex items-center max-w-full
         bg-[color:var(--color-surface)] border border-[color:var(--color-line)]
         rounded-full p-1
       ">
         <button
           onClick={() => onChange('both')}
-          className={`${btnBase} ${value === 'both' ? btnActive : btnIdle}`}
+          className={`${btnBase} shrink-0 ${value === 'both' ? btnActive : btnIdle}`}
           title={t('Show both directions')}
         >
           <BothDirectionsIcon /> {t('Both')}
@@ -1392,7 +1394,7 @@ function AlertsBar({
 
 function ArrowRightIcon() {
   return (
-    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+    <svg className="shrink-0" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
       strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
       <path d="M5 12h14M13 6l6 6-6 6" />
     </svg>
@@ -1401,7 +1403,7 @@ function ArrowRightIcon() {
 
 function ArrowLeftIcon() {
   return (
-    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+    <svg className="shrink-0" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
       strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
       <path d="M19 12H5M11 6l-6 6 6 6" />
     </svg>
@@ -1410,7 +1412,7 @@ function ArrowLeftIcon() {
 
 function BothDirectionsIcon() {
   return (
-    <svg width="16" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+    <svg className="shrink-0" width="16" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
       strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
       <path d="M3 12h18M7 6l-4 6 4 6M17 6l4 6-4 6" />
     </svg>

@@ -31,8 +31,13 @@ final class ServerPrefs {
         return !home(c).isEmpty() || !net(c).isEmpty();
     }
 
+    /**
+     * commit(), not apply(): a new home address restarts the app at once
+     * (MainActivity.restartIfHomeChanged ends this process), and apply()'s
+     * write to disk hadn't happened yet, so the old addresses came back.
+     */
     static void save(Context c, String home, String net) {
-        prefs(c).edit().putString(HOME, home).putString(NET, net).apply();
+        prefs(c).edit().putString(HOME, home).putString(NET, net).commit();
     }
 
     /**

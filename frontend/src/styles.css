@@ -660,3 +660,8 @@ body,
   position: absolute;
   inset: -50%;
 }
+
+/* Installed PWA / Android app: the page pans but never pinch- or
+   double-tap-zooms (lib/noPageZoom). The map's own touch handling
+   (Leaflet, touch-action: none) keeps its zoom. */
+html.opentb-no-zoom { touch-action: pan-x pan-y; }

@@ -5,6 +5,8 @@ import './lib/appState';
 // This device's id, taken from the Android app's #fragment before the
 // phone's name is read from it.
 import './lib/deviceId';
+// No page zoom in the installed app; the map still zooms.
+import './lib/noPageZoom';
 import { lazy, StrictMode, Suspense } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Route, Routes, Navigate } from 'react-router-dom';
