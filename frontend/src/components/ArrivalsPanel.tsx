@@ -235,6 +235,8 @@ function useLineNotices(): Map<string, LineNotice> {
 const SHEET_SNAP_PX = 56;
 // The phone sheet's open height, as its max-h-[60dvh].
 const SHEET_OPEN_FRACTION = 0.6;
+// How long the let-go sheet takes to slide to its height, ms.
+const GLIDE_MS = 220;
 const isPhone = () => window.innerWidth < 768;
 
 // The phone sheet's three heights: folded to its header, open (60% of
@@ -258,7 +260,10 @@ function useSheetDrag(
   const headerRef = useRef<HTMLElement>(null);
   const start = useRef<{ x: number; y: number; h: number; id: number; moved: boolean; phone: boolean; handle: boolean } | null>(null);
   // Live drag: the sheet's height on phones, its sideways shift on desktop.
-  const [live, setLive] = useState<{ height?: number; shift?: number } | null>(null);
+  // `glide`: let go, the sheet slides to the height it settles at.
+  const [live, setLive] = useState<{ height?: number; shift?: number; glide?: boolean } | null>(null);
+  const glideTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => { if (glideTimer.current) clearTimeout(glideTimer.current); }, []);
 
   // The heights the phone sheet settles at. Full is the area the sheet
   // floats in (MapPage's map column, above the tab bar).
@@ -305,8 +310,8 @@ function useSheetDrag(
     const s = start.current;
     if (!s || e.pointerId !== s.id) return;
     start.current = null;
-    setLive(null);
-    if (!onChange) return;
+    if (!onChange) { setLive(null); return; }
+    if (!(s.phone && s.moved)) setLive(null);
     if (!s.moved) {
       // A tap: the handle (or a folded panel's header) toggles; on a
       // full sheet it goes back to the usual height.
@@ -316,13 +321,23 @@ function useSheetDrag(
     }
     if (s.phone) {
       // The nearest height to where the finger let go, once the drag
-      // has gone far enough to count.
+      // has gone far enough to count (else back where it was), and the
+      // sheet slides there from under the finger.
       const dy = e.clientY - s.y;
-      if (Math.abs(dy) < SHEET_SNAP_PX / 2) return;
       const h = s.h - dy;
       const at = heights();
       const stops: SheetStop[] = onExpand ? ['folded', 'open', 'full'] : ['folded', 'open'];
-      settle(stops.reduce((a, b) => (Math.abs(at[b] - h) < Math.abs(at[a] - h) ? b : a)));
+      const was: SheetStop = minimized ? 'folded' : expanded ? 'full' : 'open';
+      const to = Math.abs(dy) < SHEET_SNAP_PX / 2
+        ? was
+        : stops.reduce((a, b) => (Math.abs(at[b] - h) < Math.abs(at[a] - h) ? b : a));
+      // Open is as tall as its content, up to 60% of the screen.
+      const content = asideRef.current?.scrollHeight ?? at.open;
+      const target = to === 'folded' ? at.folded : to === 'full' ? at.full : Math.min(content, at.open);
+      setLive({ height: target, glide: true });
+      if (to !== was) settle(to);
+      if (glideTimer.current) clearTimeout(glideTimer.current);
+      glideTimer.current = setTimeout(() => setLive(null), GLIDE_MS);
       return;
     }
     const along = s.x - e.clientX;
@@ -368,7 +383,7 @@ export function ArrivalsPanel({
         md:rounded-none
         shadow-[0_-12px_32px_-8px_rgba(0,0,0,0.6)] md:shadow-none
         pb-[env(safe-area-inset-bottom)] md:pb-0
-        ${live ? '' : 'transition-[width,transform] duration-200'}
+        ${live?.glide ? 'transition-[height] duration-200 ease-out' : live ? '' : 'transition-[width,transform] duration-200'}
       `}
     >
       {minimized && (

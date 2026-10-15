@@ -19,6 +19,7 @@ type Icon = 'stop' | 'clock' | 'snow' | 'bus' | 'pin' | 'phone';
 const CHANGES: Change[] = [
   { icon: 'clock', text: 'The look-ahead window now reaches past midnight: late in the evening you see the first trips of the morning, with Saturday’s and Sunday’s timetables when the next day is one.' },
   { icon: 'stop', text: 'On phones, drag the arrivals all the way up to fill the screen.' },
+  { icon: 'pin', text: 'The locate button sits in the same place on line pages as on the map.' },
   { icon: 'pin', text: 'A line’s Timetable opens at the stop nearest to you.' },
   { icon: 'phone', text: 'In the app: the notification test says what to check when nothing shows up.' },
 ];

@@ -687,30 +687,6 @@ export function LineDetailPage() {
             <UserMarker pos={userLoc} />
             <FlyToUser pos={userLoc} version={userVersion} />
           </MapContainer>
-          {canLocate && (
-            <button
-              onClick={onLocateTap}
-              aria-busy={locating || undefined}
-              aria-label={userLoc ? t('Centre map on my location') : t('Find my location')}
-              // Bottom-left like on the map page; an open stop or
-              // vehicle panel covers it on phones.
-              className="
-                absolute left-4 z-[1000]
-                bottom-[calc(1rem+var(--attr-lift,0px))]
-                w-12 h-12 rounded-full
-                bg-[color:var(--color-surface)]
-                border border-[color:var(--color-line)]
-                text-[color:var(--color-primary)]
-                hover:bg-[color:var(--color-surface-2)]
-                aria-busy:cursor-progress
-                shadow-[var(--shadow-pop)]
-                flex items-center justify-center
-                transition-colors
-              "
-            >
-              <CrosshairIcon spinning={locating} />
-            </button>
-          )}
           <LocateError error={locateError} />
 
         </div>
@@ -722,6 +698,35 @@ export function LineDetailPage() {
           t={t}
           locale={locale}
         />
+        {canLocate && (
+          <button
+            onClick={onLocateTap}
+            aria-busy={locating || undefined}
+            aria-label={userLoc ? t('Centre map on my location') : t('Find my location')}
+            // Where the map page has it (measured from the bottom of the page,
+            // under the alerts bar too): bottom-right, under the thumb
+            // of the hand holding the phone, at the same height. On
+            // phones an open stop or vehicle panel lifts it above the
+            // sheet, as on the map page; on md+ the panel sits beside.
+            className={`
+              absolute right-4 z-[1000]
+              ${selectedStop || selectedVehicle
+                ? 'bottom-[calc(60dvh+0.75rem)] md:bottom-[calc(max(env(safe-area-inset-bottom),1rem)+3.25rem+var(--attr-lift,0px))]'
+                : 'bottom-[calc(max(env(safe-area-inset-bottom),1rem)+3.25rem+var(--attr-lift,0px))]'}
+              w-12 h-12 rounded-full
+              bg-[color:var(--color-surface)]
+              border border-[color:var(--color-line)]
+              text-[color:var(--color-primary)]
+              hover:bg-[color:var(--color-surface-2)]
+              aria-busy:cursor-progress
+              shadow-[var(--shadow-pop)]
+              flex items-center justify-center
+              transition-colors
+            `}
+          >
+            <CrosshairIcon spinning={locating} />
+          </button>
+        )}
       </main>
 
       {timetableOpen && route && timetableDirections.length > 0 && (

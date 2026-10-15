@@ -54,6 +54,8 @@ const RO: Record<string, string> = {
     'Intervalul de căutare trece acum de miezul nopții: seara târziu vezi primele curse de dimineață, cu programul de sâmbătă sau de duminică atunci când a doua zi e una dintre ele.',
   'On phones, drag the arrivals all the way up to fill the screen.':
     'Pe telefon, trage sosirile până sus ca să umple tot ecranul.',
+  'The locate button sits in the same place on line pages as on the map.':
+    'Butonul de localizare stă în același loc pe paginile liniilor ca pe hartă.',
   'A line’s Timetable opens at the stop nearest to you.':
     'Programul unei linii se deschide la stația cea mai apropiată de tine.',
   'In the app: the notification test says what to check when nothing shows up.':

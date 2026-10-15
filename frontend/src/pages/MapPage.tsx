@@ -148,6 +148,8 @@ export function MapPage() {
   useEffect(() => { setSheetMin(false); setFitFolded(false); }, [selectedStopId]);
   // Phones: the arrivals sheet dragged all the way up fills the screen
   // (no map). It stays so from stop to stop until dragged back down.
+  // The sheet keeps to the bottom of the screen (justify-end), so while
+  // a full one is dragged down its top follows the finger.
   const [sheetFull, setSheetFull] = useState(false);
   const foldSheet = useCallback((m: boolean) => {
     setSheetMin(m);
@@ -779,6 +781,7 @@ export function MapPage() {
           className={`
             pointer-events-none md:pointer-events-auto
             absolute inset-x-0 bottom-0 z-20 md:z-auto
+            max-md:flex max-md:flex-col max-md:justify-end
             ${sheetFull && !sheetMin && !selectedVehicle && !selectedOffice && !ticketsOpen ? 'max-md:top-0' : ''}
             md:relative md:inset-auto md:bottom-auto md:left-auto md:right-auto md:top-auto
             md:shrink-0 md:h-full
