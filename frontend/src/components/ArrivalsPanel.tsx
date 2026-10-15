@@ -92,6 +92,10 @@ type Props = {
   // on desktop the panel to a strip at the edge (useSheetDrag).
   minimized?: boolean;
   onMinimizedChange?: (minimized: boolean) => void;
+  // Phones: dragged all the way up, the sheet fills the screen and the
+  // map no longer shows. Folding it goes back to the usual height first.
+  expanded?: boolean;
+  onExpandedChange?: (expanded: boolean) => void;
   // `data` is only the timetable so far; the live times are loading.
   timetableOnly?: boolean;
   onClose: () => void;
@@ -233,18 +237,43 @@ const SHEET_SNAP_PX = 56;
 const SHEET_OPEN_FRACTION = 0.6;
 const isPhone = () => window.innerWidth < 768;
 
+// The phone sheet's three heights: folded to its header, open (60% of
+// the screen), and full (all the room above the tab bar, no map).
+type SheetStop = 'folded' | 'open' | 'full';
+
 // Folding the arrivals panel by hand, as in InfoTB: on phones drag the
 // sheet's header down to leave only the header, up (or tap the handle)
-// to bring it back; on desktop drag the header right with the mouse to
-// fold the panel into a strip, click the strip (or drag it left) to
-// bring it back. While dragging, the sheet follows the finger or mouse.
-function useSheetDrag(minimized: boolean, onChange: ((m: boolean) => void) | undefined) {
+// to bring it back, and further up to fill the screen; on release it
+// settles at the nearest of the three heights. On desktop drag the
+// header right with the mouse to fold the panel into a strip, click the
+// strip (or drag it left) to bring it back. While dragging, the sheet
+// follows the finger or mouse.
+function useSheetDrag(
+  minimized: boolean,
+  onChange: ((m: boolean) => void) | undefined,
+  expanded: boolean,
+  onExpand: ((e: boolean) => void) | undefined,
+) {
   const asideRef = useRef<HTMLElement>(null);
   const headerRef = useRef<HTMLElement>(null);
   const start = useRef<{ x: number; y: number; h: number; id: number; moved: boolean; phone: boolean; handle: boolean } | null>(null);
   // Live drag: the sheet's height on phones, its sideways shift on desktop.
   const [live, setLive] = useState<{ height?: number; shift?: number } | null>(null);
 
+  // The heights the phone sheet settles at. Full is the area the sheet
+  // floats in (MapPage's map column, above the tab bar).
+  const heights = () => {
+    const area = asideRef.current?.parentElement?.parentElement?.getBoundingClientRect().height ?? window.innerHeight;
+    return {
+      folded: headerRef.current?.getBoundingClientRect().height ?? 72,
+      open: Math.min(area, window.innerHeight * SHEET_OPEN_FRACTION),
+      full: area,
+    };
+  };
+  const settle = (to: SheetStop) => {
+    onExpand?.(to === 'full');
+    onChange?.(to === 'folded');
+  };
   const onPointerDown = (e: React.PointerEvent) => {
     if (!onChange || e.button !== 0) return;
     const el = e.target as Element;
@@ -266,9 +295,8 @@ function useSheetDrag(minimized: boolean, onChange: ((m: boolean) => void) | und
     if (!s.moved && Math.hypot(dx, dy) < 6) return;
     s.moved = true;
     if (s.phone) {
-      const headerH = headerRef.current?.getBoundingClientRect().height ?? 72;
-      const openH = window.innerHeight * SHEET_OPEN_FRACTION;
-      setLive({ height: Math.max(headerH, Math.min(openH, s.h - dy)) });
+      const { folded, full } = heights();
+      setLive({ height: Math.max(folded, Math.min(onExpand ? full : heights().open, s.h - dy)) });
     } else if (!minimized) {
       setLive({ shift: Math.max(0, dx) });
     }
@@ -280,11 +308,24 @@ function useSheetDrag(minimized: boolean, onChange: ((m: boolean) => void) | und
     setLive(null);
     if (!onChange) return;
     if (!s.moved) {
-      // A tap: the handle (or a folded panel's header) toggles.
-      if (s.handle || minimized) onChange(!minimized);
+      // A tap: the handle (or a folded panel's header) toggles; on a
+      // full sheet it goes back to the usual height.
+      if (expanded && s.handle) settle('open');
+      else if (s.handle || minimized) onChange(!minimized);
       return;
     }
-    const along = s.phone ? s.y - e.clientY : s.x - e.clientX;
+    if (s.phone) {
+      // The nearest height to where the finger let go, once the drag
+      // has gone far enough to count.
+      const dy = e.clientY - s.y;
+      if (Math.abs(dy) < SHEET_SNAP_PX / 2) return;
+      const h = s.h - dy;
+      const at = heights();
+      const stops: SheetStop[] = onExpand ? ['folded', 'open', 'full'] : ['folded', 'open'];
+      settle(stops.reduce((a, b) => (Math.abs(at[b] - h) < Math.abs(at[a] - h) ? b : a)));
+      return;
+    }
+    const along = s.x - e.clientX;
     // Phones: up opens, down folds. Desktop: left opens, right folds.
     if (minimized && along > SHEET_SNAP_PX / 2) onChange(false);
     else if (!minimized && along < -SHEET_SNAP_PX) onChange(true);
@@ -295,12 +336,14 @@ function useSheetDrag(minimized: boolean, onChange: ((m: boolean) => void) | und
 
 export function ArrivalsPanel({
   stopId, stopClasses, regionalBus, metroLines, loading, error, data, timetableOnly = false, onClose, dataUpdatedAt, refreshMs, mode, modeColor,
-  onClearMode, minimized = false, onMinimizedChange,
+  onClearMode, minimized = false, onMinimizedChange, expanded = false, onExpandedChange,
   sections, activeId, onActivate, onRemove, onAddStop, siblings = 0, onAddSiblings, full = false, maxStops = 4,
 }: Props) {
   const t = useT();
   const noticeByLine = useLineNotices();
-  const { asideRef, headerRef, live, handlers } = useSheetDrag(minimized, onMinimizedChange);
+  const { asideRef, headerRef, live, handlers } = useSheetDrag(minimized, onMinimizedChange, expanded, onExpandedChange);
+  // Full screen only while open on a phone (md: ignores it).
+  const fullScreen = expanded && !minimized;
   const group = sections && sections.length >= 2 ? sections : null;
   const stopName = group
     ? stopGroupTitle(group.map((g) => g.stop.stop_name))
@@ -320,9 +363,9 @@ export function ArrivalsPanel({
         border-t border-[color:var(--color-line)] md:border-t-0 md:border-l
         text-[color:var(--color-text-1)]
         w-full ${minimized ? 'md:w-[52px]' : 'md:w-[420px]'} md:h-full
-        max-h-[60dvh] md:max-h-none
+        ${fullScreen ? 'max-md:h-full max-md:max-h-none max-md:rounded-none max-md:pt-[env(safe-area-inset-top)]' : 'max-h-[60dvh] rounded-t-2xl'} md:max-h-none
         ${folded ? 'overflow-hidden' : 'overflow-y-auto'} overscroll-contain
-        rounded-t-2xl md:rounded-none
+        md:rounded-none
         shadow-[0_-12px_32px_-8px_rgba(0,0,0,0.6)] md:shadow-none
         pb-[env(safe-area-inset-bottom)] md:pb-0
         ${live ? '' : 'transition-[width,transform] duration-200'}

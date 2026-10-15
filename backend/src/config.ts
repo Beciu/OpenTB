@@ -99,9 +99,6 @@ export const config = {
   // address it points at is from the server's own network: the router
   // handing a home device's call to that name back inside (services/admin).
   publicHost: (process.env.PUBLIC_HOST ?? '').trim(),
-  // The name the first admin device gives itself to claim the place, on
-  // the server's own network, while no admin is listed (services/admin).
-  adminClaimName: (process.env.ADMIN_CLAIM_NAME ?? '').trim(),
   rateLimit: {
     windowMs: num(process.env.RATE_LIMIT_WINDOW_MS, 60_000),
     max: num(process.env.RATE_LIMIT_MAX, 1800),
@@ -206,17 +203,16 @@ export const config = {
   // means dropped alerts can briefly disappear and come back, so stay
   // <= ~60 s if you want stable surface behaviour.
   alertsPollIntervalMs: num(process.env.ALERTS_POLL_INTERVAL_MS, 60_000),
-  // Master kill-switch for the polyline-comparator background loop.
-  // On by default — one sweep refreshes polylines, stops, and the
-  // is_deviated flag in a single pass, so disabling it leaves
-  // deviated routes serving stale geometry until someone requests
-  // /shape or /stops and trips the on-demand refresh.
-  // Set to `false` to stop proactive info.stb traffic (the sweep is
-  // the dominant source of 412 throttling) at the cost of slower
-  // deviation detection.
+  // Master kill-switch for the polyline comparator's sweeps. On by
+  // default — one sweep refreshes polylines, stops (the map's stop
+  // catalog), and the is_deviated flag in a single pass. Off, lines
+  // refresh only when someone opens them (/shape or /stops).
   polylineSweepEnabled: process.env.POLYLINE_SWEEP_ENABLED !== 'false',
+  // When the sweep runs (Europe/Bucharest): once a night, after the
+  // 03:00 GTFS update, when nobody needs info.stb's call budget.
+  polylineSweepCron: process.env.POLYLINE_SWEEP_CRON || '30 3 * * *',
   // Minimum interval (ms) between consecutive pair fetches inside a
-  // single comparator sweep. Comparator-only — INFO_STB_WORKER_INTERVAL_MS
+  // single comparator sweep (the nightly one). Comparator-only — INFO_STB_WORKER_INTERVAL_MS
   // applies to all info.stb traffic; this one caps the sweep on top.
   // Total sweep time falls out as pairs_swept * interval; with the
   // default 5 s and 402 eligible pairs, a full sweep takes ~33 min.

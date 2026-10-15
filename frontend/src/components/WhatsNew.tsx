@@ -9,7 +9,7 @@ import { useT } from '../lib/i18n';
 // OpenTB for the first time skips it: nothing changed for it.
 //
 // Bump CHANGES_ID whenever CHANGES gets a new list.
-export const CHANGES_ID = '0.2.13';
+export const CHANGES_ID = '0.2.14';
 const SEEN_KEY = 'opentb-whats-new-seen';
 
 type Change = { icon: Icon; text: string };
@@ -17,12 +17,10 @@ type Icon = 'stop' | 'clock' | 'snow' | 'bus' | 'pin' | 'phone';
 
 // English is the key; the Romanian is in lib/i18n.
 const CHANGES: Change[] = [
-  { icon: 'stop', text: 'Bus, tram and trolleybus stops now come straight from info.stb, so stops that showed nothing, like Intrarea Diamantului (482), show their times.' },
-  { icon: 'clock', text: 'Every line has a Timetable button: today’s departures at any stop, with the next one highlighted.' },
-  { icon: 'snow', text: 'The AC tab fills in the vehicle number from the line you were following in the Lines tab too.' },
-  { icon: 'bus', text: 'With several stops open, the map shows the vehicles coming to each of them.' },
-  { icon: 'pin', text: 'Your dot follows you as you move, and live vehicles come back by themselves after info.stb was down.' },
-  { icon: 'phone', text: 'In the app: Attach files opens your files, and the app offers to turn Location on.' },
+  { icon: 'clock', text: 'The look-ahead window now reaches past midnight: late in the evening you see the first trips of the morning, with Saturday’s and Sunday’s timetables when the next day is one.' },
+  { icon: 'stop', text: 'On phones, drag the arrivals all the way up to fill the screen.' },
+  { icon: 'pin', text: 'A line’s Timetable opens at the stop nearest to you.' },
+  { icon: 'phone', text: 'In the app: the notification test says what to check when nothing shows up.' },
 ];
 
 function seen(): string | null {

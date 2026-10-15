@@ -26,7 +26,7 @@ const PAGES = {
   map: { title: 'Map', icon: 'map', tint: 'var(--color-info)' },
   appearance: { title: 'Appearance', icon: 'palette', tint: 'var(--color-gold)' },
   about: { title: 'About', icon: 'info', tint: 'var(--color-text-3)' },
-  // The owner's pages: only for admin devices (lib/admin).
+  // The owner's pages: only on the server's own network (lib/admin).
   infostb: { title: 'info.stb limits', icon: 'gauge', tint: 'var(--color-warn)' },
   feedback: { title: 'Bug reports and feedback', icon: 'inbox', tint: 'var(--color-primary)' },
   debug: { title: 'Debug', icon: 'wrench', tint: 'var(--color-text-3)' },
@@ -36,7 +36,7 @@ const isPage = (p: string | undefined): p is PageId => !!p && p in PAGES;
 
 // The root, top to bottom, in groups.
 const ROOT_GROUPS: PageId[][] = [['arrivals', 'notifications', 'map'], ['appearance'], ['about', 'debug']];
-// Shown after them, to admin devices only, under a note saying so.
+// Shown after them, on the server's own network only, under a note saying so.
 const ADMIN_PAGES: PageId[] = ['infostb', 'feedback'];
 
 // What the search finds: each row's title (as the page shows it, through
@@ -94,7 +94,7 @@ function SettingsRoot() {
   const { arrivalsSource, theme, debugMode } = useSettings();
   const shownLang = useLang();
   const open = (page: PageId, find?: string) => navigate(`/settings/${page}`, { state: { fromRoot: true, find } });
-  // The owner's pages: only for admin devices.
+  // The owner's pages: only on the server's own network.
   const admin = useIsAdmin();
   const listed = (id: PageId) => isPage(id) && (!ADMIN_PAGES.includes(id) || admin);
 
@@ -168,7 +168,7 @@ function SettingsRoot() {
           <Group label={t('Admin')}>
             <p className="px-4 py-2.5 flex items-center gap-2 text-[12px] font-semibold text-[color:var(--color-warn)]">
               <PageIcon name="shield" tint="var(--color-warn)" bare />
-              {t('This device has admin privileges on this server.')}
+              {t('This device is on the server’s own network, so it sees the admin pages.')}
             </p>
             {ADMIN_PAGES.map((id) => (
               <NavRow key={id} page={id} title={t(PAGES[id].title)} onClick={() => open(id)} />

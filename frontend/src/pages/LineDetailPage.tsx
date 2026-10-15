@@ -456,14 +456,38 @@ export function LineDetailPage() {
       .filter((d) => d.stops.length > 0)
       .map((d) => ({ ...d, terminus: d.stops.at(-1)!.stop_name }));
   }, [route, group, branches, routeStopsByDir]);
+  // Where the phone was when the timetable opened (or its first fix
+  // after): the timetable starts at the line's stop nearest to it. Kept
+  // while it is open, so walking doesn't move the stop under the rider.
+  const [timetableNear, setTimetableNear] = useState<{ lat: number; lon: number } | null>(null);
+  useEffect(() => {
+    if (!timetableOpen) setTimetableNear(null);
+    else if (!timetableNear && userLoc) setTimetableNear(userLoc);
+  }, [timetableOpen, timetableNear, userLoc]);
   const timetableStart = useMemo(() => {
     const has = (d: TimetableDirection) => selectedStop != null && d.stops.some((s) => s.stop_id === selectedStop.stop_id);
     const shown = (d: TimetableDirection) => direction === 'retour' ? d.dir === 1 : direction === 'tour' ? d.dir === 0 : true;
     const i = timetableDirections.findIndex((d) => has(d) && shown(d));
     const j = i >= 0 ? i : timetableDirections.findIndex(has);
+    // A stop picked on the line page wins; else the stop nearest the
+    // phone, in the direction shown (either, when both are).
+    if (j < 0 && timetableNear) {
+      const cos = Math.cos((timetableNear.lat * Math.PI) / 180);
+      const d2 = (s: { stop_lat: number; stop_lon: number }) =>
+        ((s.stop_lon - timetableNear.lon) * cos) ** 2 + (s.stop_lat - timetableNear.lat) ** 2;
+      let best = { dir: -1, stopId: '', d: Infinity };
+      timetableDirections.forEach((d, idx) => {
+        if (!shown(d)) return;
+        for (const s of d.stops) {
+          const dist = d2(s);
+          if (dist < best.d) best = { dir: idx, stopId: s.stop_id, d: dist };
+        }
+      });
+      if (best.dir >= 0) return { dir: best.dir, stopId: best.stopId };
+    }
     const k = j >= 0 ? j : Math.max(0, timetableDirections.findIndex(shown));
     return { dir: k, stopId: selectedStop?.stop_id ?? null };
-  }, [timetableDirections, selectedStop, direction]);
+  }, [timetableDirections, selectedStop, direction, timetableNear]);
 
   const liveCapable = !group && (route?.capabilities.live_vehicles ?? false);
   const ready = group ? branches != null : shape != null;
@@ -506,7 +530,7 @@ export function LineDetailPage() {
             {route && timetableDirections.length > 0 && (
               <button
                 type="button"
-                onClick={() => setTimetableOpen(true)}
+                onClick={() => { setTimetableNear(userLoc); setTimetableOpen(true); }}
                 aria-label={t('Timetable')}
                 className="
                   flex items-center gap-1.5

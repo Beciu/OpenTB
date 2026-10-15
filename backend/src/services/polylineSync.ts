@@ -1,9 +1,19 @@
-// Continuously refreshes info.stb's per-direction polylines and
+// Refreshes info.stb's per-direction polylines (and stop lists) and
 // updates `routes.is_deviated` whenever the polyline shape changes.
+//
+// When: one sweep a night (POLYLINE_SWEEP_CRON, 03:30 Bucharest time,
+// after the 03:00 GTFS update), plus one at start-up only when the
+// stored lists are missing or mostly more than a day old. It used to run
+// non-stop, a call every 5 s all day: some 17,000 calls a day that
+// found nothing new after the first pass (shapes and stops change with
+// planned works, over days), while forcing a new info.stb token every
+// 20 s and leaving riders' phones less of the budget. A line someone
+// opens still refreshes on its own once its copy is 30 min old
+// (getOrFetchPolyline / getOrFetchStops below).
 //
 // Design summary:
 //
-//   - One in-process loop runs forever. Each iteration walks every
+//   - Each sweep walks every
 //     route × direction; for each pair it fetches the polyline from
 //     info.stb, hashes it, and compares against the previously stored
 //     hash in `route_polyline`.
@@ -39,6 +49,7 @@
 //     and tries again on the next pass.
 
 import crypto from 'node:crypto';
+import cron from 'node-cron';
 import { eq, sql } from 'drizzle-orm';
 import { db } from '../db/client.js';
 import { routes, routePolyline, routeStops } from '../db/schema.js';
@@ -318,8 +329,6 @@ async function recomputeIsDeviated(routeId: string): Promise<void> {
 
 /* --------------------------- loop control --------------------------------- */
 
-let loopRunning = false;
-
 // `intervalMs` — minimum ms between consecutive pair fetches. Each
 // pair's fetch is followed by sleep enough to keep at least this much
 // elapsed since the pair STARTED. If the fetch overran (e.g. behind a
@@ -363,38 +372,51 @@ export async function runOneSweep(
   return { checked: pairs.length * 2, updated, errors };
 }
 
+let sweeping = false;
+
+async function sweepOnce(why: string): Promise<void> {
+  if (sweeping) return;
+  sweeping = true;
+  const t0 = Date.now();
+  try {
+    const stats = await runOneSweep(config.polylineSweepIntervalMs);
+    log.info('polyline sweep complete', { why, ...stats, ms: Date.now() - t0 });
+    // The stop lists just swept are the map's stops.
+    await rebuildStopCatalogQuietly();
+  } catch (err) {
+    log.error('polyline sweep crashed', { why, err: String(err) });
+  } finally {
+    sweeping = false;
+  }
+}
+
+// When most stored lists were last fetched (the median: a few lines
+// info.stb keeps failing for stay old, and the lines riders open are
+// newer), or null when there are none.
+async function typicalFetch(): Promise<Date | null> {
+  const r = await db.execute<{ median: Date | string | null; n: number }>(
+    sql`SELECT percentile_disc(0.5) WITHIN GROUP (ORDER BY fetched_at) AS median, count(*)::int AS n FROM route_polyline`,
+  );
+  const row = r.rows[0];
+  return row && row.n > 0 && row.median ? new Date(row.median) : null;
+}
+
 export function startPolylineSync(): void {
   if (!config.polylineSweepEnabled) {
     log.info('polyline sync disabled (POLYLINE_SWEEP_ENABLED=false)');
     return;
   }
-  if (loopRunning) return;
-  loopRunning = true;
-  void (async () => {
-    while (loopRunning) {
-      const t0 = Date.now();
-      try {
-        const stats = await runOneSweep(config.polylineSweepIntervalMs);
-        log.info('polyline sweep complete', {
-          ...stats,
-          ms: Date.now() - t0,
-        });
-        // The stop lists just swept are the map's stops.
-        await rebuildStopCatalogQuietly();
-      } catch (err) {
-        log.error('polyline sweep crashed', { err: String(err) });
-        // Brief pause so we don't tightloop on a persistent failure.
-        await new Promise((r) => setTimeout(r, 5_000));
-      }
-      // Tiny yield between sweeps so the sync loop doesn't starve
-      // anything else; the per-pair pacing inside the sweep dominates.
-      await new Promise((r) => setTimeout(r, 1_000));
-    }
-  })();
-}
-
-export function stopPolylineSync(): void {
-  loopRunning = false;
+  if (!cron.validate(config.polylineSweepCron)) {
+    log.error('invalid POLYLINE_SWEEP_CRON, nightly sweep not scheduled', { cron: config.polylineSweepCron });
+  } else {
+    cron.schedule(config.polylineSweepCron, () => { void sweepOnce('nightly'); }, { timezone: 'Europe/Bucharest' });
+    log.info('polyline sweep scheduled', { cron: config.polylineSweepCron });
+  }
+  // A new server, or one that was off for over a day, catches up now;
+  // a restart (a deploy) doesn't start a sweep of its own.
+  void typicalFetch().then((at) => {
+    if (!at || Date.now() - at.getTime() > 24 * 3_600_000) void sweepOnce(at ? 'stale at start-up' : 'first');
+  }).catch((err) => log.warn('polyline age check failed', { err: String(err) }));
 }
 
 /* ------------------------ stale-while-refresh read path ---------------------- */

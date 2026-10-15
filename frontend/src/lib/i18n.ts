@@ -50,18 +50,14 @@ const RO: Record<string, string> = {
   'What’s new in OpenTB': 'Ce e nou în OpenTB',
   'Here’s what got better since your last visit.': 'Iată ce s-a îmbunătățit de la ultima vizită.',
   'Great, got it': 'Super, am înțeles',
-  'Bus, tram and trolleybus stops now come straight from info.stb, so stops that showed nothing, like Intrarea Diamantului (482), show their times.':
-    'Stațiile de autobuz, tramvai și troleibuz vin acum direct de la info.stb, așa că stațiile care nu arătau nimic, ca Intrarea Diamantului (482), își arată orele.',
-  'Every line has a Timetable button: today’s departures at any stop, with the next one highlighted.':
-    'Fiecare linie are un buton Program: plecările de azi din orice stație, cu următoarea evidențiată.',
-  'The AC tab fills in the vehicle number from the line you were following in the Lines tab too.':
-    'Fila AC completează numărul vehiculului și după linia pe care o urmăreai în fila Linii.',
-  'With several stops open, the map shows the vehicles coming to each of them.':
-    'Cu mai multe stații deschise, harta arată vehiculele care vin spre fiecare dintre ele.',
-  'Your dot follows you as you move, and live vehicles come back by themselves after info.stb was down.':
-    'Punctul tău te urmează când te miști, iar vehiculele live revin singure după ce info.stb a căzut.',
-  'In the app: Attach files opens your files, and the app offers to turn Location on.':
-    'În aplicație: Atașează fișiere îți deschide fișierele, iar aplicația se oferă să pornească Locația.',
+  'The look-ahead window now reaches past midnight: late in the evening you see the first trips of the morning, with Saturday’s and Sunday’s timetables when the next day is one.':
+    'Intervalul de căutare trece acum de miezul nopții: seara târziu vezi primele curse de dimineață, cu programul de sâmbătă sau de duminică atunci când a doua zi e una dintre ele.',
+  'On phones, drag the arrivals all the way up to fill the screen.':
+    'Pe telefon, trage sosirile până sus ca să umple tot ecranul.',
+  'A line’s Timetable opens at the stop nearest to you.':
+    'Programul unei linii se deschide la stația cea mai apropiată de tine.',
+  'In the app: the notification test says what to check when nothing shows up.':
+    'În aplicație: testul de notificări îți spune ce să verifici când nu apare nimic.',
   // --- Navigation / page titles
   'Map': 'Hartă',
   'Lines': 'Linii',
@@ -90,7 +86,7 @@ const RO: Record<string, string> = {
   'Change it if you like, then save.': 'Schimbă-l dacă vrei, apoi salvează.',
   'Yes, save': 'Da, salvează',
   'Admin': 'Administrator',
-  'This device has admin privileges on this server.': 'Acest dispozitiv are drepturi de administrator pe acest server.',
+  'This device is on the server’s own network, so it sees the admin pages.': 'Acest dispozitiv este în rețeaua serverului, așa că vede paginile de administrare.',
   'Bug reports and feedback': 'Probleme și sugestii primite',
   'Report a bug or send feedback': 'Raportează o problemă sau trimite o sugestie',
   'What went wrong, or what would you like? Say what you tapped and what you expected.': 'Ce n-a mers sau ce ți-ai dori? Spune ce ai atins și ce te așteptai să se întâmple.',
@@ -100,7 +96,9 @@ const RO: Record<string, string> = {
   'That’s 20 messages today, the most for one day. Try again tomorrow.': 'Ai trimis azi 20 de mesaje, cele mai multe pentru o zi. Încearcă din nou mâine.',
   'Couldn’t send. Try again.': 'Nu s-a putut trimite. Încearcă din nou.',
   'Nothing sent yet.': 'Nimic trimis încă.',
-  'Only for admin devices on the server’s own network.': 'Doar pentru dispozitivele de administrator, în rețeaua serverului.',
+  'Only for devices on the server’s own network.': 'Doar pentru dispozitivele din rețeaua serverului.',
+  'Search device names': 'Caută după numele dispozitivului',
+  'No device matches “{q}”.': 'Niciun dispozitiv nu se potrivește cu „{q}”.',
   'Sending…': 'Se trimite…',
   'Sending as': 'Trimiți ca',
   'This device needs a name to send a report.': 'Dispozitivul are nevoie de un nume ca să trimită un raport.',
@@ -758,6 +756,10 @@ const RO: Record<string, string> = {
     'Marchează o stație cu steluță pe hartă ca să-i alegi notificările aici.',
   'Send a test': 'Trimite un test',
   'Sending… (up to 15 s)': 'Se trimite… (până la 15 s)',
+  'The test was sent to the app and should show up in a few seconds. If you can’t see it, check that notifications for OpenTB are allowed in your phone’s settings and Do Not Disturb is off.':
+    'Testul a fost trimis aplicației și ar trebui să apară în câteva secunde. Dacă nu-l vezi, verifică dacă notificările pentru OpenTB sunt permise în setările telefonului și dacă modul Nu deranja e oprit.',
+  'Notifications are blocked for OpenTB. Allow them in your phone’s settings, under Apps › OpenTB › Notifications.':
+    'Notificările sunt blocate pentru OpenTB. Permite-le din setările telefonului, la Aplicații › OpenTB › Notificări.',
   'Your browser received the test and created the notification. If you can’t see it, your system is hiding it: check that notifications for your browser are allowed in your system settings and Do Not Disturb is off.':
     'Browserul a primit testul și a creat notificarea. Dacă n-o vezi, sistemul o ascunde: verifică dacă notificările pentru browser sunt permise în setările sistemului și dacă modul Nu deranja e oprit.',
   'Your browser received the test but didn’t keep the notification. Notifications are probably paused in the browser: in Firefox, open Settings, search for “notifications” and make sure they aren’t paused, or restart Firefox.':

@@ -188,7 +188,7 @@ export function FeedbackList() {
     day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Bucharest',
   });
   if (!items) {
-    return <p className="px-1 text-[13px] text-[color:var(--color-text-3)]">{failed ? t('Only for admin devices on the server’s own network.') : t('Loading…')}</p>;
+    return <p className="px-1 text-[13px] text-[color:var(--color-text-3)]">{failed ? t('Only for devices on the server’s own network.') : t('Loading…')}</p>;
   }
   if (items.length === 0) return <p className="px-1 text-[13px] text-[color:var(--color-text-3)]">{t('Nothing sent yet.')}</p>;
   return (

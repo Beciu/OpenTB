@@ -100,7 +100,11 @@ follows *Settings → App logo*. Building it yourself:
   vehicle is, with AC status, passenger count and an inline vehicle
   pictogram. Polls every 10 s while a stop is selected. Metro trains (from
   the timetable) show the six-car train in the line's colours: whole beside
-  the map on wide screens, its front on phones.
+  the map on wide screens, its front on phones. On phones the arrivals
+  sheet drags down to its header or all the way up to fill the screen.
+  The look-ahead window (Settings) runs past midnight into the next day's
+  timetable: weekday, Saturday or Sunday (public holidays run Sunday's),
+  as info.stb gave it on the last day of that kind.
 
   <img src="docs/screenshots/arrivals.webp" alt="Stop arrivals" width="100%">
 
@@ -136,7 +140,8 @@ follows *Settings → App logo*. Building it yourself:
   Eroilor 2, Valea Ialomiței or Râul Doamnei. Your position shows as a blue
   dot, and the locate button centres the map on you. The Timetable button
   shows today's departures at any stop of the line, by hour, with the next
-  one counted down (info.stb's timetable; GTFS where info.stb has none).
+  one counted down (info.stb's timetable; GTFS where info.stb has none). It
+  opens at the line's stop nearest to you.
 
   <img src="docs/screenshots/line-detail.webp" alt="Line detail" width="100%">
 
@@ -167,15 +172,14 @@ follows *Settings → App logo*. Building it yourself:
 - **Bug reports and feedback** — a box at the end of Settings sends a
   bug report or feedback to whoever runs the server, with the device's name.
 
-- **Admin device** — the server owner's phone sees an Admin section in
-  Settings, saying it has admin privileges, with every bug report and
+- **Admin pages** — every device on the server's own network (any number
+  of phones and PCs, in the app or a browser) sees an Admin section in
+  Settings, with every bug report and
   feedback sent, and the info.stb limits: every time info.stb throttled the
   server, how many calls the token had made, and which devices the calls in
-  the minute before came from. Admin devices are listed by device id in
-  `local-data/admin-devices.txt` and only count on the server's own network
+  the minute before came from. It shows whichever address the device uses
   (`PUBLIC_HOST` covers phones reaching the server's internet name from
-  home); the first one can claim the place by giving its device the name in
-  `ADMIN_CLAIM_NAME`. Other devices on the home network don't see it.
+  home); devices outside the home network never see it.
 
   <img src="docs/screenshots/ac.webp" alt="Faulty AC list" width="100%">
 
@@ -378,7 +382,8 @@ All knobs live in `.env`. The most commonly tuned variables:
 | `RATE_LIMIT_MAX` | `1800` | Requests per window per IP. |
 | `INFO_STB_WORKERS` | `1` | Concurrent in-flight calls to info.stb. |
 | `ALERTS_POLLER_ENABLED` | `true` | Background notifications mirror. |
-| `POLYLINE_SWEEP_ENABLED` | `true` | Background sweep refreshing polylines, stops, and the `is_deviated` flag. |
+| `POLYLINE_SWEEP_ENABLED` | `true` | Nightly sweep refreshing polylines, stops, and the `is_deviated` flag (opened lines refresh on their own). |
+| `POLYLINE_SWEEP_CRON` | `30 3 * * *` | When the nightly sweep runs (Bucharest time). |
 | `INFO_STB_POLYLINE_STALE_AFTER_MS` | `1800000` | On-demand polyline refresh threshold (used by `/shape`). |
 | `INFO_STB_STOPS_STALE_AFTER_MS` | `1800000` | On-demand stops refresh threshold (used by `/routes/{id}/stops`). |
 | `LOG_LEVEL` | `info` | `debug` / `info` / `warn` / `error`. |

@@ -50,7 +50,7 @@ let queue: Promise<void> = Promise.resolve();
 // A phone that opened the web app through an older Android app had a
 // browser id ("w…"); the newer app hands over its own ("a…"), and the page
 // says which id it had before. The old id then stands for the new one
-// (its AC reports count for it, an admin stays admin), recorded in
+// (its AC reports count for it), recorded in
 // local-data/device-aliases.csv: old_id,new_id,at.
 const ALIASES_FILE = 'device-aliases.csv';
 const aliases = new Map<string, string>();

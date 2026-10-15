@@ -70,12 +70,23 @@ export function LineTimetable({ name, accent, directions, initialDir, initialSto
     initialStopId && direction?.stops.some((s) => s.stop_id === initialStopId) ? initialStopId : direction?.stops[0]?.stop_id ?? null,
   );
   const stop = direction?.stops.find((s) => s.stop_id === stopId) ?? null;
+  // The line page may name a better start after opening (the phone's
+  // first fix: its nearest stop). Taken until the rider picks anything.
+  const picked = useRef(false);
+  useEffect(() => {
+    if (picked.current || !initialStopId) return;
+    const i = Math.min(Math.max(initialDir, 0), directions.length - 1);
+    if (!directions[i]?.stops.some((s) => s.stop_id === initialStopId)) return;
+    setDirIdx(i);
+    setStopId(initialStopId);
+  }, [initialDir, initialStopId, directions]);
 
   // Another direction keeps the same stop when it calls there too (by
   // name: each side of the street has its own id), else its first stop.
   const pickDirection = (i: number) => {
     const next = directions[i];
     if (!next) return;
+    picked.current = true;
     const same = stop && next.stops.find((s) => s.stop_name === stop.stop_name);
     setDirIdx(i);
     setStopId((same ?? next.stops[0])?.stop_id ?? null);
@@ -216,7 +227,7 @@ export function LineTimetable({ name, accent, directions, initialDir, initialSto
             <span className="sr-only">{t('Stop')}</span>
             <select
               value={stopId ?? ''}
-              onChange={(e) => setStopId(e.target.value)}
+              onChange={(e) => { picked.current = true; setStopId(e.target.value); }}
               className="min-w-0 flex-1 bg-transparent text-[14px] font-semibold outline-none cursor-pointer"
               style={{ color: 'inherit' }}
             >

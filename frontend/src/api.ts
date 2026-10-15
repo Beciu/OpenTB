@@ -256,8 +256,8 @@ export async function postDeviceName(name: string, was: string | null): Promise<
   if (!res.ok) throw new Error(`devices ${res.status}`);
 }
 
-// Whether this device has admin privileges (backend services/admin): one
-// listed in the server's admin file, calling from the server's own network.
+// Whether this device sees the admin pages (backend services/admin): one
+// calling from the server's own network.
 export function fetchAdminMe(signal?: AbortSignal): Promise<{ admin: boolean; own_network: boolean }> {
   return getJSON<{ admin: boolean; own_network: boolean }>('/api/v1/admin/me', { signal });
 }
@@ -302,8 +302,7 @@ export function fetchFeedback(signal?: AbortSignal): Promise<{ total: number; it
   return getJSON<{ total: number; items: FeedbackItem[] }>('/api/v1/admin/feedback', { signal });
 }
 
-// One file sent with feedback (admin devices only: the request carries
-// this device's id, so a plain link can't fetch it).
+// One file sent with feedback (devices on the server's own network only).
 export async function fetchFeedbackFile(feedbackId: string, fileId: string): Promise<Blob> {
   const res = await fetch(`/api/v1/admin/feedback/${feedbackId}/files/${fileId}`, {
     headers: { [DEVICE_HEADER]: deviceId },
@@ -314,7 +313,7 @@ export async function fetchFeedbackFile(feedbackId: string, fileId: string): Pro
 }
 
 // Every time info.stb throttled this server, for its owner: only
-// answered to admin devices (403 elsewhere).
+// answered on the server's own network (403 elsewhere).
 export type ThrottleDevice = { id: string; name: string | null; calls: number };
 export type ThrottleEvent = {
   at: string; kind: 'rotated' | 'paused'; pause_ms: number; calls_on_token: number;

@@ -11,9 +11,13 @@
 //           sub-messages used as separators / continuation markers.
 //
 // We collapse the hour rows into a clean JSON shape and persist it in
-// `info_stb_timetable_cache` keyed by (lineId, stopId, direction).
-// `cached_at_date` carries today's local YMD; reads check this date to
-// detect staleness across midnight.
+// `info_stb_timetable_cache` keyed by (lineId, stopId, direction, day
+// type). info.stb gives only today's timetable (it ignores any date), so
+// the row of today's kind of day (weekday, Saturday, Sunday/holiday,
+// services/dayType) is replaced, and the other two stay from the last
+// day of their kind: a look-ahead window that runs into tomorrow uses
+// tomorrow's kind. `cached_at_date` carries the local YMD the row was
+// fetched on; reads check it to detect staleness across midnight.
 
 import { config } from '../config.js';
 import { sql } from 'drizzle-orm';
@@ -23,6 +27,7 @@ import { log } from '../log.js';
 import * as upstreamHealth from './upstreamHealth.js';
 import { makeSingleFlight } from './singleFlight.js';
 import { fetchWithBackoff } from './stbInfo.js';
+import { dayTypeOf, type DayType } from './dayType.js';
 
 const decoder = new TextDecoder('utf8');
 
@@ -185,21 +190,14 @@ export function localMidnightUnixForYmd(ymd: string): number {
   return noonUtc - (h * 3600 + m * 60 + s);
 }
 
-// Project a TimetableGrid onto a forward-looking time window. Each
-// (hour, minute) pair is anchored to local midnight of `cachedAtDate`
-// in Europe/Bucharest. Returns absolute unix seconds for every
-// scheduled departure that falls in [fromUnix, toUnix], sorted
-// ascending. The caller decides what to do with stale anchor dates —
-// projected times will be in the past and naturally drop out when
-// filtered against a forward-looking window.
-export function projectTimetableToWindow(
-  payload: TimetableGrid,
-  cachedAtDate: string,
-  fromUnix: number,
-  toUnix: number,
-): number[] {
-  const midnightUnix = localMidnightUnixForYmd(cachedAtDate);
-  const out: number[] = [];
+// Project a TimetableGrid onto one local day (YYYYMMDD, Bucharest):
+// each (hour, minute) anchored to that day's local midnight. Returns
+// absolute unix seconds within [fromUnix, toUnix], sorted ascending.
+// Night lines list their hours as 0…5 then 23, 0: the small hours land
+// at the start of the day, the late ones at its end.
+function projectGridOnDay(payload: TimetableGrid, day: string, fromUnix: number, toUnix: number): number[] {
+  const midnightUnix = localMidnightUnixForYmd(day);
+  const out = new Set<number>();
   for (const row of payload.hours) {
     const h = parseInt(row.hour, 10);
     if (!Number.isFinite(h)) continue;
@@ -207,10 +205,85 @@ export function projectTimetableToWindow(
       const m = parseInt(minStr, 10);
       if (!Number.isFinite(m)) continue;
       const t = midnightUnix + h * 3600 + m * 60;
-      if (t >= fromUnix && t <= toUnix) out.push(t);
+      if (t >= fromUnix && t <= toUnix) out.add(t);
     }
   }
-  return out.sort((a, b) => a - b);
+  return [...out].sort((a, b) => a - b);
+}
+
+// The Bucharest date (YYYYMMDD) of an instant.
+function ymdOf(unix: number): string {
+  const parts = Object.fromEntries(_ymdFmt.formatToParts(new Date(unix * 1000)).map((p) => [p.type, p.value]));
+  return `${parts.year}${parts.month}${parts.day}`;
+}
+
+// Every departure of one line at one stop in [fromUnix, toUnix], from
+// its timetables. Today's from `tt` (getTimetable). A window that runs
+// past midnight (late evening, or the 4 h / 8 h look-ahead) takes each
+// following day from the timetable kept for that kind of day (a Friday
+// night reaches Saturday's). With none kept (or an empty one), the
+// local GTFS timetable for that day stands in (`gtfsFor`); when GTFS has
+// nothing that day either, the line doesn't run then, unless GTFS
+// doesn't know the line here at all (nothing today either): only then
+// is today's timetable repeated, as a best guess. Sorted ascending,
+// without duplicates.
+export async function timetableTimesInWindow(
+  lineId: number,
+  stopId: string,
+  direction: 0 | 1,
+  tt: TimetableReadResult,
+  fromUnix: number,
+  toUnix: number,
+  gtfsFor?: (fromUnix: number, toUnix: number) => Promise<number[]>,
+): Promise<number[]> {
+  const today = tt.degraded ? todayLocalYmd() : tt.cachedAtDate;
+  const out = new Set(projectGridOnDay(tt.payload, today, fromUnix, toUnix));
+  // The following days the window reaches (DST days are 23 or 25 hours
+  // long, hence each midnight re-derived from the date 36 h on).
+  let day = today;
+  for (let n = 0; n < 2; n++) {
+    day = ymdOf(localMidnightUnixForYmd(day) + 36 * 3600);
+    if (localMidnightUnixForYmd(day) > toUnix) break;
+    for (const t of await wholeDay(lineId, stopId, direction, tt, today, day, gtfsFor)) {
+      if (t >= fromUnix && t <= toUnix) out.add(t);
+    }
+  }
+  return [...out].sort((a, b) => a - b);
+}
+
+// One following day's departures, worked out once per 10 minutes: the
+// arrivals refresh every few seconds, and the GTFS stand-in is a query.
+const DAY_CACHE_MS = 10 * 60_000;
+const dayCache = new Map<string, { at: number; times: number[] }>();
+async function wholeDay(
+  lineId: number,
+  stopId: string,
+  direction: 0 | 1,
+  tt: TimetableReadResult,
+  today: string,
+  day: string,
+  gtfsFor?: (fromUnix: number, toUnix: number) => Promise<number[]>,
+): Promise<number[]> {
+  const key = `${lineId}|${stopId}|${direction}|${today}|${day}`;
+  const hit = dayCache.get(key);
+  if (hit && Date.now() - hit.at < DAY_CACHE_MS) return hit.times;
+  const start = localMidnightUnixForYmd(day);
+  const end = localMidnightUnixForYmd(ymdOf(start + 36 * 3600)) - 1;
+  const kept = await readCached(lineId, stopId, direction, dayTypeOf(day));
+  let times: number[];
+  if (kept && kept.payload.hours.length > 0) {
+    times = projectGridOnDay(kept.payload, day, start, end);
+  } else {
+    times = gtfsFor ? await gtfsFor(start, end) : [];
+    if (times.length === 0) {
+      const todayStart = localMidnightUnixForYmd(today);
+      const gtfsKnowsIt = gtfsFor ? (await gtfsFor(todayStart, start - 1)).length > 0 : false;
+      if (!gtfsKnowsIt) times = projectGridOnDay(tt.payload, day, start, end);
+    }
+  }
+  if (dayCache.size > 5_000) dayCache.clear();
+  dayCache.set(key, { at: Date.now(), times });
+  return times;
 }
 
 /* ----------------------------- public API ---------------------------------- */
@@ -244,11 +317,13 @@ async function fetchOnce(lineId: number, stopId: string, direction: 0 | 1): Prom
   return parseTimetableResponse(buf);
 }
 
-// Read the cached row.
+// Read the cached row of one kind of day; with none given, the most
+// recently fetched of any kind.
 async function readCached(
   lineId: number,
   stopId: string,
   direction: 0 | 1,
+  dayType?: DayType,
 ): Promise<{ payload: TimetableGrid; cachedAtDate: string } | null> {
   const rows = await db
     .select({
@@ -260,7 +335,9 @@ async function readCached(
       ${infoStbTimetableCache.infoStbLineId} = ${lineId}
       AND ${infoStbTimetableCache.infoStbStopId} = ${stopId}
       AND ${infoStbTimetableCache.direction} = ${direction}
+      ${dayType ? sql`AND ${infoStbTimetableCache.dayType} = ${dayType}` : sql``}
     `)
+    .orderBy(sql`${infoStbTimetableCache.refreshedAt} DESC`)
     .limit(1);
   const r = rows[0];
   if (!r) return null;
@@ -276,9 +353,9 @@ async function upsertRow(
   const today = todayLocalYmd();
   await db.execute(sql`
     INSERT INTO ${infoStbTimetableCache}
-      (info_stb_line_id, info_stb_stop_id, direction, cached_at_date, payload, refreshed_at)
-    VALUES (${lineId}, ${stopId}, ${direction}, ${today}, ${JSON.stringify(payload)}::jsonb, NOW())
-    ON CONFLICT (info_stb_line_id, info_stb_stop_id, direction) DO UPDATE
+      (info_stb_line_id, info_stb_stop_id, direction, cached_at_date, day_type, payload, refreshed_at)
+    VALUES (${lineId}, ${stopId}, ${direction}, ${today}, ${dayTypeOf(today)}, ${JSON.stringify(payload)}::jsonb, NOW())
+    ON CONFLICT (info_stb_line_id, info_stb_stop_id, direction, day_type) DO UPDATE
     SET cached_at_date = EXCLUDED.cached_at_date,
         payload = EXCLUDED.payload,
         refreshed_at = NOW()
@@ -305,7 +382,10 @@ export async function getTimetable(
   direction: 0 | 1,
 ): Promise<TimetableReadResult | null> {
   const today = todayLocalYmd();
-  const cached = await readCached(lineId, stopId, direction);
+  // Today's kind of day; failing a refresh, any kind kept (stale beats
+  // nothing, flagged degraded).
+  const cached = await readCached(lineId, stopId, direction, dayTypeOf(today))
+    ?? await readCached(lineId, stopId, direction);
   if (cached && cached.cachedAtDate === today) {
     return { payload: cached.payload, cachedAtDate: today, degraded: false };
   }

@@ -10,7 +10,7 @@ import { db } from '../db/client.js';
 import { routes as routesTable } from '../db/schema.js';
 import { fetchVehicles, type Vehicle as StbVehicle } from './stbInfo.js';
 import { getDirectionShapesForRoute, getShape } from './gtfs.js';
-import { getTimetable, projectTimetableToWindow, todayLocalYmd } from './istbTimetableSync.js';
+import { getTimetable, timetableTimesInWindow } from './istbTimetableSync.js';
 import { getGtfsScheduleTimes } from './gtfsArrivals.js';
 import { gtfsStandIns } from './stopCatalog.js';
 import { getCachedPolyline } from './polylineSync.js';
@@ -226,7 +226,6 @@ export async function computeUpcomingForLine(
         ? [ctx.direction as 0 | 1]
         : [0, 1];
 
-    const today = todayLocalYmd();
     const allTimes: number[] = [];
     // info.stb occasionally publishes an empty grid for one platform of
     // a line it still lists as serving that stop. Then, and only then,
@@ -237,8 +236,13 @@ export async function computeUpcomingForLine(
       const tt = await getTimetable(ctx.infoStbId, stopId, dir);
       if (!tt) continue;
       if (tt.payload.hours.length > 0) gridPresent = true;
-      const anchor = tt.degraded ? today : tt.cachedAtDate;
-      allTimes.push(...projectTimetableToWindow(tt.payload, anchor, windowStart, windowEnd));
+      // Tomorrow, with no timetable of its kind kept yet: GTFS's.
+      const gtfsFor = async (from: number, to: number) => {
+        const out: number[] = [];
+        for (const gtfsId of await gtfsStandIns(stopId)) out.push(...await getGtfsScheduleTimes(gtfsId, route.routeId, dir, from, to));
+        return out;
+      };
+      allTimes.push(...await timetableTimesInWindow(ctx.infoStbId, stopId, dir, tt, windowStart, windowEnd, gtfsFor));
     }
     if (!gridPresent) {
       for (const gtfsId of await gtfsStandIns(stopId)) {

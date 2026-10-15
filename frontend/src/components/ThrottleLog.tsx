@@ -3,10 +3,15 @@ import { fetchThrottleLog, type ThrottleLog as Log } from '../api';
 import { useLang, useT, type Translate } from '../lib/i18n';
 
 // Settings → info.stb limits: every time info.stb throttled this server
-// (backend services/throttleLog), for the server's owner. Only admin
-// devices (lib/admin) see the page.
+// (backend services/throttleLog), for the server's owner. Only devices on
+// the server's own network (lib/admin) see the page. A search box narrows
+// the devices and the throttles to the devices whose names match.
 
 const REFRESH_MS = 30_000;
+
+// "Tabletă Școală" and "tableta scoala" match: case, Romanian letters and
+// punctuation set aside.
+const fold = (s: string) => s.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replace(/[^a-z0-9]+/g, ' ').trim();
 
 export function ThrottleLog() {
   const t = useT();
@@ -14,6 +19,7 @@ export function ThrottleLog() {
   const [log, setLog] = useState<Log | null>(null);
   const [failed, setFailed] = useState(false);
   const [shown, setShown] = useState(50);
+  const [q, setQ] = useState('');
 
   useEffect(() => {
     let live = true;
@@ -28,7 +34,7 @@ export function ThrottleLog() {
   if (!log) {
     return (
       <p className="px-1 text-[13px] text-[color:var(--color-text-3)]">
-        {failed ? t('Only for admin devices on the server’s own network.') : t('Loading…')}
+        {failed ? t('Only for devices on the server’s own network.') : t('Loading…')}
       </p>
     );
   }
@@ -40,6 +46,10 @@ export function ThrottleLog() {
   const n = (x: number) => x.toLocaleString(lang);
   const who = (d: { id: string; name: string | null }) =>
     d.id === 'server' ? t('The server itself') : d.name ?? t('Unnamed device ({id})', { id: d.id.slice(-6) });
+  const want = fold(q);
+  const matches = (d: { id: string; name: string | null }) => !want || fold(who(d)).includes(want);
+  const devices = log.by_device.filter(matches);
+  const events = want ? log.events.filter((e) => e.devices.some(matches)) : log.events;
 
   return (
     <>
@@ -68,9 +78,35 @@ export function ThrottleLog() {
         ))}
       </Section>
 
+      <label className="
+        flex items-center gap-2 px-3 min-h-[44px]
+        rounded-[var(--radius-xl)] bg-[color:var(--color-surface)]
+        border border-[color:var(--color-line)]
+        focus-within:border-[color:var(--color-primary)]
+      ">
+        <input
+          type="search"
+          value={q}
+          onChange={(e) => { setQ(e.target.value); setShown(50); }}
+          placeholder={t('Search device names')}
+          aria-label={t('Search device names')}
+          enterKeyHint="search"
+          autoComplete="off"
+          className="flex-1 min-w-0 bg-transparent text-[14px] text-[color:var(--color-text-1)] placeholder:text-[color:var(--color-text-3)] focus:outline-none [&::-webkit-search-cancel-button]:hidden"
+        />
+        {q && (
+          <button type="button" onClick={() => setQ('')} aria-label={t('Clear')}
+            className="shrink-0 text-[12px] font-semibold text-[color:var(--color-text-3)] hover:text-[color:var(--color-text-1)]">
+            {t('Clear')}
+          </button>
+        )}
+      </label>
+
       <Section title={t('Devices whose calls came before a throttle')}>
-        {log.by_device.length === 0 && <Empty t={t} />}
-        {log.by_device.map((d) => (
+        {devices.length === 0 && (want
+          ? <p className="px-4 py-3 text-[13px] text-[color:var(--color-text-3)]">{t('No device matches “{q}”.', { q: q.trim() })}</p>
+          : <Empty t={t} />)}
+        {devices.map((d) => (
           <div key={d.id} className="flex items-center justify-between gap-3 px-4 py-2 text-[13px]">
             <span className="min-w-0 break-words text-[color:var(--color-text-1)]">{who(d)}</span>
             <span className="shrink-0 text-right tabular-nums text-[12px] text-[color:var(--color-text-2)]">
@@ -82,8 +118,8 @@ export function ThrottleLog() {
       </Section>
 
       <Section title={t('Every throttle, newest first')}>
-        {log.events.length === 0 && <Empty t={t} />}
-        {log.events.slice(0, shown).map((e, i) => (
+        {events.length === 0 && <Empty t={t} />}
+        {events.slice(0, shown).map((e, i) => (
           <div key={`${e.at}-${i}`} className="px-4 py-2.5 space-y-1">
             <p className="flex items-baseline justify-between gap-3 text-[13px]">
               <span className="font-semibold tabular-nums text-[color:var(--color-text-1)]">
@@ -107,7 +143,7 @@ export function ThrottleLog() {
             <p className="text-[11px] text-[color:var(--color-text-3)] break-all">{e.url}</p>
           </div>
         ))}
-        {log.events.length > shown && (
+        {events.length > shown && (
           <button
             type="button"
             onClick={() => setShown((s) => s + 100)}

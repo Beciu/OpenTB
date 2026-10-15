@@ -108,8 +108,9 @@ export const routeStops = pgTable(
 
 // Per-(line, stop, direction) hour-grid timetable cached from info.stb's
 // /lines/stop?stop_id=&selected_line_id=&direction= endpoint. info.stb's
-// response is implicitly "today's operational schedule" — we anchor
-// freshness on `cached_at_date` (YYYYMMDD in Europe/Bucharest).
+// response is implicitly "today's operational schedule" (it takes no
+// date) — we anchor freshness on `cached_at_date` (YYYYMMDD in
+// Europe/Bucharest) and keep the last one of each day type.
 //
 // Read path (route handler): SELECT row, check cached_at_date == today.
 // If fresh: serve. If stale or missing: trigger single-flight refresh,
@@ -132,11 +133,15 @@ export const infoStbTimetableCache = pgTable(
     // Europe/Bucharest. Treated as opaque text — no calendar arithmetic
     // is done against this column in SQL.
     cachedAtDate: text('cached_at_date').notNull(),
+    // The kind of day it is the timetable of: 'weekday', 'saturday' or
+    // 'sunday' (Sundays and public holidays, services/dayType). One row
+    // per kind, each replaced on the next day of its kind.
+    dayType: text('day_type').notNull(),
     // Decoded hour grid: { hours: [{ hour: 5, minutes: ['34','44'] }, ...] }
     payload: jsonb('payload').notNull(),
     refreshedAt: timestamp('refreshed_at', { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [primaryKey({ columns: [t.infoStbLineId, t.infoStbStopId, t.direction] })],
+  (t) => [primaryKey({ columns: [t.infoStbLineId, t.infoStbStopId, t.direction, t.dayType] })],
 );
 
 // Polyline points for each shape. Composite PK so we never need to

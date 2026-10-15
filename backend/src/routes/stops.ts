@@ -25,7 +25,7 @@ import {
 } from '../services/stopUpcoming.js';
 import { fetchDataset, fetchNextArrivals, indexDatasetByThId } from '../services/mobi.js';
 import * as upstreamHealth from '../services/upstreamHealth.js';
-import { getTimetable, projectTimetableToWindow, todayLocalYmd } from '../services/istbTimetableSync.js';
+import { getTimetable, timetableTimesInWindow } from '../services/istbTimetableSync.js';
 import {
   classifyInfoStbType,
   classifyRouteType,
@@ -668,8 +668,6 @@ stopsRouter.get('/stops/:stopId/arrivals', async (c) => {
     }
   }
 
-  const todayYmd = todayLocalYmd();
-
   // mode-A processing: info.stb hour-grid schedule (no live overlay, below).
   // No GTFS substitution at any step.
   for (const g of stbModeAGroups) {
@@ -691,8 +689,15 @@ stopsRouter.get('/stops/:stopId/arrivals', async (c) => {
         const tt = await getTimetable(g.info_stb_line_id, psid, g.direction_id);
         if (!tt) continue;
         if (tt.payload.hours.length > 0) gridPresent = true;
-        const anchor = tt.degraded ? todayYmd : tt.cachedAtDate;
-        allTimes.push(...projectTimetableToWindow(tt.payload, anchor, windowMin, windowMax));
+        // Tomorrow, with no timetable of its kind kept yet: GTFS's.
+        const gtfsFor = async (from: number, to: number) => {
+          const out: number[] = [];
+          for (const id of onInfoStb ? await gtfsStandIns(stop.stop_id) : gtfsStopIds) {
+            out.push(...await getGtfsScheduleTimes(id, g.route_id, g.direction_id, from, to));
+          }
+          return out;
+        };
+        allTimes.push(...await timetableTimesInWindow(g.info_stb_line_id, psid, g.direction_id, tt, windowMin, windowMax, gtfsFor));
       }
       if (!gridPresent) {
         for (const psid of onInfoStb ? await gtfsStandIns(stop.stop_id) : gtfsStopIds) {

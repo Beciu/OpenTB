@@ -148,11 +148,18 @@ export function NotificationSettings({ Row, Toggle }: {
   // The Android app asks Android itself; there is no browser permission.
   const blocked = supported && !isAndroidApp() && Notification.permission === 'denied';
 
+  // In the Android app the messages speak of the app and the phone, not a
+  // browser.
+  const app = isAndroidApp();
+  const deniedNote = app
+    ? t('Notifications are blocked for OpenTB. Allow them in your phone’s settings, under Apps › OpenTB › Notifications.')
+    : t('Notifications are blocked for OpenTB. Allow them in your browser or phone settings.');
+
   // Turning anything on needs the browser's permission and a subscription.
   const turnOn = async (apply: () => void) => {
     const res = await enablePush();
     if (res === 'ok') { apply(); setNote(null); return; }
-    setNote(res === 'denied' ? t('Notifications are blocked for OpenTB. Allow them in your browser or phone settings.')
+    setNote(res === 'denied' ? deniedNote
       : res === 'unsupported' ? unsupportedNote
       : t('Could not turn notifications on. Try again in a moment.'));
   };
@@ -184,7 +191,7 @@ export function NotificationSettings({ Row, Toggle }: {
       <Row
         title={t('Stops and lines')}
         description={t('A notification when one of your lines, or a line serving one of your favourite stops, is blocked or diverted, and when it runs normally again. Problems only leaves out the all-clear.')}
-        note={note ?? (!supported ? unsupportedNote : blocked ? t('Notifications are blocked for OpenTB. Allow them in your browser or phone settings.') : undefined)}
+        note={note ?? (!supported ? unsupportedNote : blocked ? deniedNote : undefined)}
       >
         <Select<NotifyMode> value={mode} onChange={pickGeneral} options={modeOptions(t)} label={t('Stops and lines')} />
       </Row>
@@ -237,7 +244,9 @@ export function NotificationSettings({ Row, Toggle }: {
             </button>
             {test && test.kind !== 'sending' && (
               <p role="status" className="text-[12px] leading-snug" style={{ color: test.kind === 'shown' ? 'var(--color-ok)' : 'var(--color-danger)' }}>
-                {test.kind === 'shown'
+                {test.kind === 'shown' && app
+                  ? t('The test was sent to the app and should show up in a few seconds. If you can’t see it, check that notifications for OpenTB are allowed in your phone’s settings and Do Not Disturb is off.')
+                  : test.kind === 'shown'
                   ? t('Your browser received the test and created the notification. If you can’t see it, your system is hiding it: check that notifications for your browser are allowed in your system settings and Do Not Disturb is off.')
                   : test.kind === 'hidden'
                     ? t('Your browser received the test but didn’t keep the notification. Notifications are probably paused in the browser: in Firefox, open Settings, search for “notifications” and make sure they aren’t paused, or restart Firefox.')
@@ -246,7 +255,7 @@ export function NotificationSettings({ Row, Toggle }: {
                   : test.kind === 'not-received'
                     ? t('The server sent the test, but it never reached this browser. Press the button below to give this browser a fresh notification address and test again.')
                   : test.kind === 'denied'
-                    ? t('Notifications are blocked for OpenTB. Allow them in your browser or phone settings.')
+                    ? deniedNote
                     : test.kind === 'unsupported'
                       ? t('This browser cannot show notifications.')
                       : t('Could not turn notifications on. Try again in a moment.')}

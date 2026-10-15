@@ -3,16 +3,17 @@
 //                                      `was`, an id it had before, hands that one over
 //   POST /feedback                     {text, page?}: a bug report or feedback (services/feedback);
 //                                      as multipart form data, with up to 10 MB of `files` too
-//   GET  /admin/me                     whether this device has admin privileges (services/admin)
+//   GET  /admin/me                     whether this device sees the admin pages (services/admin)
 //   GET  /admin/info-stb-throttles     every info.stb throttle kept (services/throttleLog)
 //   GET  /admin/feedback               every bug report and feedback sent
 //   GET  /admin/feedback/:id/files/:file one file sent with one
-// The /admin pages answer admin devices only (403 ADMIN_ONLY elsewhere).
+// The /admin pages answer devices on the server's own network only
+// (403 ADMIN_ONLY elsewhere).
 
 import fs from 'node:fs';
 import { Hono } from 'hono';
 import { DEVICE_HEADER, aliasDevice, cleanDeviceId, cleanDeviceName, deviceName, nameDevice } from '../services/devices.js';
-import { fromOwnNetwork, inheritAdmin, isAdmin, maybeClaimAdmin } from '../services/admin.js';
+import { isAdmin } from '../services/admin.js';
 import {
   MAX_FILES, MAX_FILES_BYTES, MAX_PER_DAY, MAX_TEXT,
   addFeedback, allFeedback, feedbackFile, newFeedbackId, saveFeedbackFiles, sentToday, type FeedbackFile,
@@ -30,8 +31,7 @@ devicesRouter.post('/devices', async (c) => {
   nameDevice(id, name);
   // The id this device had before (a browser id, now the Android app's).
   const was = cleanDeviceId(body?.was);
-  if (was && aliasDevice(was, id)) await inheritAdmin(c, was, id);
-  await maybeClaimAdmin(c, id, name);
+  if (was) aliasDevice(was, id);
   return c.body(null, 204);
 });
 
@@ -80,7 +80,10 @@ devicesRouter.post('/feedback', async (c) => {
   return c.json({ ok: true }, 201);
 });
 
-devicesRouter.get('/admin/me', async (c) => c.json({ admin: await isAdmin(c), own_network: await fromOwnNetwork(c) }));
+devicesRouter.get('/admin/me', async (c) => {
+  const admin = await isAdmin(c);
+  return c.json({ admin, own_network: admin });
+});
 
 devicesRouter.use('/admin/*', async (c, next) => {
   if (c.req.path.endsWith('/admin/me')) return next();

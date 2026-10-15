@@ -1,6 +1,6 @@
 // Bug reports and feedback sent from Settings, kept for the server's
 // owner in local-data/feedback.jsonl (one JSON line each), never in the
-// database or anything shared. Admin devices read them in Settings.
+// database or anything shared. Devices on the server's own network read them in Settings.
 // Files sent with one (screenshots, a screen recording) go next to it, in
 // local-data/feedback-files/<its id>/.
 
