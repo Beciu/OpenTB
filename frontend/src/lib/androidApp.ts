@@ -59,7 +59,7 @@ export const appVersion = (): string | null =>
 const RELEASES = 'https://api.github.com/repos/Beciu/OpenTB/releases/latest';
 
 // 1 if a > b, -1 if a < b, 0 if equal ("0.2.10" > "0.2.9").
-function compareVersions(a: string, b: string): number {
+export function compareVersions(a: string, b: string): number {
   const pa = a.split('.').map((n) => parseInt(n, 10) || 0);
   const pb = b.split('.').map((n) => parseInt(n, 10) || 0);
   for (let i = 0; i < Math.max(pa.length, pb.length); i++) {

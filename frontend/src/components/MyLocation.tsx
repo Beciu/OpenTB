@@ -67,6 +67,20 @@ export function useMyLocation({ centreOnOpen }: { centreOnOpen: boolean }) {
   // False once the page is gone, so a fix arriving late starts no watch.
   const aliveRef = useRef(true);
 
+  // The newest fix shown: its own time (a late reply to an older request
+  // must not move the dot back) and when it came.
+  const fixTimeRef = useRef(0);
+  const fixSeenRef = useRef(0);
+  const applyFix = (p: GeolocationPosition) => {
+    // A clock running ahead could otherwise hold every later fix back.
+    const at = Math.min(p.timestamp, Date.now());
+    if (at < fixTimeRef.current) return false;
+    fixTimeRef.current = at;
+    fixSeenRef.current = Date.now();
+    setUserLoc({ lat: p.coords.latitude, lon: p.coords.longitude });
+    return true;
+  };
+
   const rewatchRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const unwatch = () => {
     if (rewatchRef.current) { clearTimeout(rewatchRef.current); rewatchRef.current = null; }
@@ -86,8 +100,7 @@ export function useMyLocation({ centreOnOpen }: { centreOnOpen: boolean }) {
     watchIdRef.current = navigator.geolocation.watchPosition(
       (pp) => {
         if (rewatchRef.current) { clearTimeout(rewatchRef.current); rewatchRef.current = null; }
-        setUserLoc({ lat: pp.coords.latitude, lon: pp.coords.longitude });
-        fixRef.current?.(pp);
+        if (applyFix(pp)) fixRef.current?.(pp);
       },
       (err) => {
         if (err.code === 1) { unwatch(); return; }
@@ -98,22 +111,54 @@ export function useMyLocation({ centreOnOpen }: { centreOnOpen: boolean }) {
     );
   };
 
+  // A followed position that went quiet: the watch starts again and a
+  // one-shot fix is asked for, which is what opening the page does (a
+  // restarted watch alone can stay silent for minutes, leaving the dot
+  // where the rider was before switching apps). Quietly: no spinner, no
+  // flying the map.
+  const lastRefreshRef = useRef(0);
+  const refresh = () => {
+    if (!aliveRef.current || watchIdRef.current == null) return;
+    if (Date.now() - lastRefreshRef.current < REFRESH_GAP_MS) return;
+    lastRefreshRef.current = Date.now();
+    unwatch();
+    watch();
+    navigator.geolocation.getCurrentPosition(
+      applyFix,
+      (err) => {
+        if (err.code === 1) return;
+        navigator.geolocation.getCurrentPosition(applyFix, () => {},
+          { enableHighAccuracy: false, timeout: 15_000, maximumAge: 30_000 });
+      },
+      { enableHighAccuracy: true, timeout: 15_000, maximumAge: 10_000 },
+    );
+  };
+
   // Clean up any watch on unmount. React can run this cleanup and the
   // setup again while the page stays (seen in WebKit), so the setup marks
   // it alive afresh.
   useEffect(() => {
     aliveRef.current = true;
     // Back from the background (another app, the screen off), browsers
-    // may have paused or dropped the watch: start it again.
+    // may have paused or dropped the watch. Some don't tell the page it
+    // was hidden at all (an app's web view can stay "visible"), so a
+    // watch with no fix for STALE_MS is refreshed too.
     const onVisible = () => {
-      if (document.visibilityState !== 'visible' || watchIdRef.current == null) return;
-      unwatch();
-      watch();
+      if (document.visibilityState === 'visible') refresh();
     };
     document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('focus', onVisible);
+    window.addEventListener('pageshow', onVisible);
+    const staleCheck = setInterval(() => {
+      if (document.visibilityState === 'visible' && fixSeenRef.current
+        && Date.now() - fixSeenRef.current > STALE_MS) refresh();
+    }, STALE_CHECK_MS);
     return () => {
       aliveRef.current = false;
       document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('focus', onVisible);
+      window.removeEventListener('pageshow', onVisible);
+      clearInterval(staleCheck);
       if (errorTimer.current) clearTimeout(errorTimer.current);
       if (watchdogRef.current) clearTimeout(watchdogRef.current);
       unwatch();
@@ -158,7 +203,7 @@ export function useMyLocation({ centreOnOpen }: { centreOnOpen: boolean }) {
     };
 
     const onSuccess = (p: GeolocationPosition) => {
-      setUserLoc({ lat: p.coords.latitude, lon: p.coords.longitude });
+      applyFix(p);
       watch();
       if (!current()) return;
       if (fixRef.current === onSuccess) fixRef.current = null;
@@ -241,6 +286,11 @@ export type LocateFailure = 'denied' | 'failed' | 'insecure';
 const LOCATE_WATCHDOG_MS = 25_000;
 // A watch that errored and then gave no fix for this long is started again.
 const REWATCH_MS = 15_000;
+// A followed position with no fix for this long is refreshed (refresh),
+// checked this often, and refreshed at most once per REFRESH_GAP_MS.
+const STALE_MS = 30_000;
+const STALE_CHECK_MS = 5_000;
+const REFRESH_GAP_MS = 5_000;
 
 // What a tap on the locate button that found nothing says, at the top of
 // the screen. A refusal points at the setting that refuses: on Apple

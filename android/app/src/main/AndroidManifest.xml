@@ -10,6 +10,11 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Updates itself from GitHub releases (Settings > App updates). -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- SMS tickets sent by the app itself, after its own dialog, so it
+         knows they were sent (SmsTicket). It never reads messages. -->
+    <uses-permission android:name="android.permission.SEND_SMS" />
+    <!-- Tablets without a phone can still install it. -->
+    <uses-feature android:name="android.hardware.telephony" android:required="false" />
 
     <!-- Open SMS ticket links, the weather app and other links outside. -->
     <queries>
@@ -21,6 +26,12 @@
             <action android:name="android.intent.action.SENDTO" />
             <data android:scheme="sms" />
         </intent>
+        <!-- Home-screen apps, to find the phone's weather app (WeatherApp). -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+        <package android:name="com.google.android.googlequicksearchbox" />
     </queries>
 
     <application

@@ -9,7 +9,7 @@ import { useT } from '../lib/i18n';
 // OpenTB for the first time skips it: nothing changed for it.
 //
 // Bump CHANGES_ID whenever CHANGES gets a new list.
-export const CHANGES_ID = '0.2.14';
+export const CHANGES_ID = '0.2.15';
 const SEEN_KEY = 'opentb-whats-new-seen';
 
 type Change = { icon: Icon; text: string };
@@ -17,11 +17,10 @@ type Icon = 'stop' | 'clock' | 'snow' | 'bus' | 'pin' | 'phone';
 
 // English is the key; the Romanian is in lib/i18n.
 const CHANGES: Change[] = [
-  { icon: 'clock', text: 'The look-ahead window now reaches past midnight: late in the evening you see the first trips of the morning, with Saturday’s and Sunday’s timetables when the next day is one.' },
-  { icon: 'stop', text: 'On phones, drag the arrivals all the way up to fill the screen.' },
-  { icon: 'pin', text: 'The locate button sits in the same place on line pages as on the map.' },
-  { icon: 'pin', text: 'A line’s Timetable opens at the stop nearest to you.' },
-  { icon: 'phone', text: 'In the app: the notification test says what to check when nothing shows up.' },
+  { icon: 'clock', text: 'SMS tickets get a timer: after you buy one, the map’s ticket button counts down how long it’s still valid.' },
+  { icon: 'phone', text: 'In the app: OpenTB can send the ticket SMS itself, after asking you, so it knows it was sent. It never reads your messages.' },
+  { icon: 'pin', text: 'Your location catches up straight away when you come back to OpenTB from another app.' },
+  { icon: 'phone', text: 'The weather on the map opens your phone’s weather app on iPhones and on Samsung, Xiaomi and Huawei phones, and on any phone in the app.' },
 ];
 
 function seen(): string | null {

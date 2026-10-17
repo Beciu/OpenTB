@@ -1,20 +1,22 @@
-import { useState, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useLang, useT, type Translate } from '../lib/i18n';
 import { SYMBOLS } from '../lib/materialSymbols';
 import { phoneOs } from '../lib/device';
 import { OnBoardCard, OnBoardGuide } from './OnBoardGuide';
+import { SmsTicketsSection, startSms } from './SmsTickets';
+import { appCanSend, smsHref, SMS_NUMBER, type SmsCode } from '../lib/smsTicket';
 
 // Ways to buy a ticket, as STB lists them on stb.ro/modplata (checked
 // 2026-09-25): its sales points, the Bilet TB app, SMS to 7458, the 24pay
 // app and online top-up of a personal card. OpenTB sells nothing and
 // handles no payments; every option hands over to STB or its partner.
 
-type View = 'menu' | 'onboard' | 'sms' | 'bilettb' | '24pay' | 'online';
+export type TicketsView = 'menu' | 'onboard' | 'sms' | 'bilettb' | '24pay' | 'online';
+type View = TicketsView;
 
-const SMS_NUMBER = '7458';
 // STB's SMS poster: code, what it buys, price in EUR + VAT. The 72-hour
 // and 7-day passes ask for the same text again with "DA" to confirm.
-const SMS_TICKETS: Array<{ code: string; what: string; valid?: string; price: string; confirm?: boolean }> = [
+const SMS_TICKETS: Array<{ code: SmsCode; what: string; valid?: string; price: string; confirm?: boolean }> = [
   { code: 'C', what: 'One journey', valid: '90 minutes', price: '0.65' },
   { code: 'AB1', what: '24-hour pass', price: '1.50' },
   { code: 'AB3', what: '72-hour pass', price: '4.10', confirm: true },
@@ -42,19 +44,25 @@ const TITLES: Record<Exclude<View, 'menu'>, string> = {
   online: 'Top up online',
 };
 
-export function TicketsPanel({ onClose, onBack, onPointsOfSale }: {
+export function TicketsPanel({ onClose, onBack, onPointsOfSale, initialView = 'menu' }: {
   onClose: () => void;
   // Set when opened from a ticket office: the back arrow returns to it.
   onBack?: () => void;
   // Closes the panel and shows the sales points on the map.
   onPointsOfSale: () => void;
+  // Opened to answer the SMS question (MapPage): straight to SMS.
+  initialView?: View;
 }) {
   const t = useT();
-  const [view, setView] = useState<View>('menu');
+  const [view, setView] = useState<View>(initialView);
   const back = view !== 'menu' ? () => setView('menu') : onBack;
+  // Every view, the menu included, starts at its top.
+  const scrollRef = useRef<HTMLElement>(null);
+  useLayoutEffect(() => { scrollRef.current?.scrollTo({ top: 0 }); }, [view]);
 
   return (
     <aside
+      ref={scrollRef}
       className="
         opentb-scroll
         pointer-events-auto z-10
@@ -107,6 +115,8 @@ export function TicketsPanel({ onClose, onBack, onPointsOfSale }: {
       <div className="px-4 py-4 space-y-3">
         {view === 'menu' && (
           <>
+            {/* SMS tickets still running, with their time left. */}
+            <SmsTicketsSection t={t} />
             {/* Paying on the vehicle itself, first: what riders ask about most. */}
             <OnBoardCard onOpen={() => setView('onboard')} t={t} />
             <BigButton onClick={onPointsOfSale}>{t('Points of sale')}</BigButton>
@@ -160,19 +170,27 @@ function SmsView({ t }: { t: Translate }) {
       <p className="text-[14px] text-[color:var(--color-text-2)] leading-relaxed">
         {t('Send the code by SMS to {number} before you board. The ticket is valid from the moment the confirmation SMS arrives.', { number: SMS_NUMBER })}
       </p>
+      <SmsTicketsSection t={t} />
       <p className="text-[12px] text-[color:var(--color-text-3)]">
-        {t('Tap a code: your SMS app opens with the message written, ready to send.')}
+        {appCanSend()
+          ? t('Tap a code: OpenTB asks you first, then sends it from your phone and starts the timer. It never reads your messages.')
+          : t('Tap a code: your SMS app opens with the message written, ready to send. Come back here afterwards to start the timer.')}
       </p>
       <ul className="space-y-2">
         {SMS_TICKETS.map((x) => (
           <li key={x.code}>
-            {/* Opens the SMS app with the number and the code filled in;
-                "?&body=" is the form both Android and iOS read. On a
+            {/* Opens the SMS app with the number and the code filled in
+                (or, in the app that can, sends it after asking). On a
                 computer the system offers whatever handles SMS links. */}
             <a
-              href={`sms:${SMS_NUMBER}?&body=${encodeURIComponent(x.code)}`}
+              href={appCanSend() ? undefined : smsHref(x.code)}
+              role={appCanSend() ? 'button' : undefined}
+              tabIndex={0}
+              // Notes the tap first (lib/smsTicket: the visit to the SMS
+              // app, or the app sending it itself).
+              onClick={(e) => { if (!startSms(x.code, x.code)) e.preventDefault(); }}
               aria-label={t('Write SMS {code} to {number}', { code: x.code, number: SMS_NUMBER })}
-              className="card p-3 flex items-center gap-3 hover:bg-[color:var(--color-surface-2)] active:bg-[color:var(--color-surface-2)]"
+              className="card p-3 flex items-center gap-3 cursor-pointer hover:bg-[color:var(--color-surface-2)] active:bg-[color:var(--color-surface-2)]"
             >
               <span className="shrink-0 w-14 text-center text-[20px] font-bold text-[color:var(--color-primary)]">{x.code}</span>
               <span className="min-w-0 flex-1">

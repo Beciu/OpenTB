@@ -78,6 +78,7 @@ public class MainActivity extends Activity {
     private boolean checkedLocation;   // asked about Location once this open
     private ConnectivityManager.NetworkCallback netCallback;
     private OnBackInvokedCallback backCallback;
+    private SmsTicket sms;   // SMS tickets the app sends itself
 
     private final ExecutorService io = Executors.newSingleThreadExecutor();
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -86,6 +87,7 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         setContentView(R.layout.activity_main);
+        sms = new SmsTicket(this);
         Insets.fitSystemBars(this);
         offline = findViewById(R.id.offline);
         loading = findViewById(R.id.loading);
@@ -465,8 +467,10 @@ public class MainActivity extends Activity {
             i = sel;
         }
         if (tryStart(i)) return;
-        // Nothing on the phone answers (most phones mark no weather app):
-        // the page's own fallback, in the browser, like Chrome does.
+        // Most phones mark no app as their weather app: look for it.
+        if (cats != null && cats.contains(Intent.CATEGORY_APP_WEATHER) && WeatherApp.open(this)) return;
+        // Nothing on the phone answers: the page's own fallback, in the
+        // browser, like Chrome does.
         String fallback = i.getStringExtra("browser_fallback_url");
         if (fallback != null && tryStart(new Intent(Intent.ACTION_VIEW, Uri.parse(fallback)))) return;
         Toast.makeText(this, R.string.no_app, Toast.LENGTH_SHORT).show();
@@ -497,6 +501,10 @@ public class MainActivity extends Activity {
     public void onRequestPermissionsResult(int request, String[] perms, int[] results) {
         super.onRequestPermissionsResult(request, perms, results);
         if (request == Updater.REQ_NOTIFY) { Updater.resume(this); return; }
+        if (request == SmsTicket.REQ_SMS) {
+            sms.onPermission(results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED);
+            return;
+        }
         if (request != REQ_PERMS || pendingPerms == null) return;
         boolean all = results.length > 0;
         for (int r : results) all &= r == PackageManager.PERMISSION_GRANTED;
@@ -511,6 +519,7 @@ public class MainActivity extends Activity {
         if (Build.VERSION.SDK_INT >= 33 && backCallback != null)
             getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(backCallback);
         if (session != null) session.close();
+        sms.close();
         io.shutdownNow();
         super.onDestroy();
     }
@@ -655,6 +664,11 @@ public class MainActivity extends Activity {
 
         @Override
         public GeckoResult<PromptResponse> onTextPrompt(GeckoSession s, TextPrompt p) {
+            // The page asking the app something (lib/smsTicket): answered
+            // at once, with nothing shown.
+            if (p.message != null && p.message.startsWith(APP_SCHEME)) {
+                return GeckoResult.fromValue(p.confirm(sms.answer(p.message.substring(APP_SCHEME.length()))));
+            }
             GeckoResult<PromptResponse> res = new GeckoResult<>();
             EditText input = new EditText(MainActivity.this);
             input.setInputType(InputType.TYPE_CLASS_TEXT);

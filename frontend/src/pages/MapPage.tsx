@@ -13,7 +13,9 @@ import { approachingVehicleKey, type ApproachingVehicle } from '../components/Ap
 import { ArrivalsPanel } from '../components/ArrivalsPanel';
 import { VehicleInfoPanel } from '../components/VehicleInfoPanel';
 import { TicketOfficePanel } from '../components/TicketOfficePanel';
-import { TicketIcon, TicketsPanel } from '../components/TicketsPanel';
+import { TicketIcon, TicketsPanel, type TicketsView } from '../components/TicketsPanel';
+import { shortLeft, useActiveTickets, useNow, useSmsQuestion } from '../components/SmsTickets';
+import { useSmsTickets, watchSmsVisits } from '../lib/smsTicket';
 import { Wordmark } from '../components/Wordmark';
 import { WeatherStrip } from '../components/WeatherStrip';
 import { useMeasureTopBar, useWeatherFit } from '../lib/weatherFit';
@@ -170,6 +172,7 @@ export function MapPage() {
   // The ways to buy a ticket (TicketsPanel), from the ticket button on the
   // map or from a ticket office's panel; over an office it steps back to it.
   const [ticketsOpen, setTicketsOpen] = useState(false);
+  const [ticketsView, setTicketsView] = useState<TicketsView>('menu');
   // The stops open together (ArrivalsPanel), `selected` among them: the
   // one whose vehicles the map shows. Picking a stop that isn't open
   // starts over with that stop alone.
@@ -593,11 +596,33 @@ export function MapPage() {
   // The ticket button on the map: the ways to buy, in place of any other
   // panel. Pressed again, it closes them.
   const toggleTickets = useCallback(() => {
+    setTicketsView('menu');
     setTicketsOpen((open) => !open);
     setSelected(null);
     setSelectedVehicle(null);
     setSelectedOffice(null);
   }, []);
+
+  // SMS tickets (lib/smsTicket): the visit to the SMS app is measured
+  // from here; a question waiting for the rider (back from the SMS app,
+  // or the page opened afresh meanwhile) opens the SMS page to ask it.
+  useEffect(() => { watchSmsVisits(); }, []);
+  const smsQuestion = useSmsQuestion();
+  const ticketsOpenRef = useRef(ticketsOpen);
+  ticketsOpenRef.current = ticketsOpen;
+  useEffect(() => {
+    if (!smsQuestion || ticketsOpenRef.current) return;
+    setTicketsView('sms');
+    setTicketsOpen(true);
+    setSelected(null);
+    setSelectedVehicle(null);
+    setSelectedOffice(null);
+  }, [smsQuestion]);
+  // The ticket button shows the time left on the ticket that ends first.
+  const smsTickets = useSmsTicketsCount();
+  const ticketNow = useNow(smsTickets > 0);
+  const runningTicket = useActiveTickets(ticketNow)[0];
+  useEffect(() => { useSmsTickets.getState().prune(); }, [ticketNow]);
 
   // "Points of sale": the map shows only ticket offices and machines,
   // framed on the three nearest to the user when their location is known.
@@ -723,7 +748,9 @@ export function MapPage() {
         <button
           type="button"
           onClick={toggleTickets}
-          aria-label={t('Buy a ticket')}
+          aria-label={runningTicket
+            ? t('Tickets: {code} valid for {left}', { code: runningTicket.code, left: shortLeft(runningTicket.until - ticketNow, t) })
+            : t('Buy a ticket')}
           aria-pressed={ticketsOpen}
           title={t('Buy a ticket')}
           // Bottom-left, above the filter bar and level with the locate
@@ -731,9 +758,10 @@ export function MapPage() {
           // as that button does.
           className={`
             absolute left-4 z-10
-            w-10 h-10 rounded-full
+            h-10 rounded-full
+            ${runningTicket ? 'pl-2 pr-3 gap-1.5' : 'w-10'}
             bg-[color:var(--color-canvas-2)]
-            border border-[color:var(--color-line)]
+            border ${runningTicket && runningTicket.until - ticketNow < 10 * 60_000 ? 'border-[color:var(--color-warn)]' : 'border-[color:var(--color-line)]'}
             hover:bg-[color:var(--color-surface-2)]
             shadow-[var(--shadow-pop)]
             flex items-center justify-center
@@ -744,6 +772,11 @@ export function MapPage() {
           `}
         >
           <TicketIcon size={22} color={PLACE_COLOR.ticket} />
+          {runningTicket && (
+            <span className="text-[13px] font-bold tabular-nums text-[color:var(--color-text-1)]">
+              {shortLeft(runningTicket.until - ticketNow, t)}
+            </span>
+          )}
         </button>
         {canLocate && (
           <button
@@ -789,6 +822,7 @@ export function MapPage() {
         >
           {ticketsOpen ? (
             <TicketsPanel
+              initialView={ticketsView}
               onClose={() => { setTicketsOpen(false); setSelectedOffice(null); }}
               onBack={selectedOffice ? () => setTicketsOpen(false) : undefined}
               onPointsOfSale={showPointsOfSale}
@@ -1021,4 +1055,10 @@ function TopBar({ hideWordmark, hideOnPhone = false, children }: {
       {children}
     </div>
   );
+}
+
+// How many SMS tickets are kept (running or just ended): the map's ticket
+// button only ticks while there is one.
+function useSmsTicketsCount(): number {
+  return useSmsTickets((s) => s.tickets.length);
 }

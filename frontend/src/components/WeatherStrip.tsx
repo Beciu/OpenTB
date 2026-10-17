@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { HOUR_PX } from '../lib/weatherFit';
 import { fetchWeather } from '../api';
-import { phoneOs } from '../lib/device';
+import { phoneMaker, phoneOs, type PhoneMaker } from '../lib/device';
+import { isAndroidApp } from '../lib/androidApp';
 import { useLang, useT, type Lang } from '../lib/i18n';
 import type { WeatherHour } from '../types';
 
@@ -18,24 +19,69 @@ const RETRY_MS = 60_000;
 // Where a tap goes. There is no web link for "the default weather app",
 // so each platform gets its own way in:
 //  - iOS: weather:// opens Apple Weather.
-//  - Android: an intent for whichever app the phone has marked as its
-//    weather app (CATEGORY_APP_WEATHER, Android 12+). Chrome opens the
-//    search below instead when nothing answers to it.
+//  - The Android app: an intent for the phone's weather app, which the
+//    app looks up itself (WeatherApp.java), since most phones
+//    mark none as CATEGORY_APP_WEATHER.
+//  - Android browsers: the maker's weather app, through the one link it
+//    takes from a browser (WEB_LINKS). Browsers only open apps that take
+//    web links, one app per tap (a second try, even from the fallback
+//    page, is refused), so the maker is guessed (phoneMaker), Samsung when
+//    the browser hides it. No package is named, so a phone without that
+//    app goes straight to the search below instead of an app store.
 //  - Anything else: that search in a new tab, which shows a forecast.
-function weatherAppLink(lang: Lang): { href: string; newTab: boolean } {
+//
+// The top Android makers in Romania (StatCounter, Oct 2025–Sep 2026):
+// Samsung, Xiaomi, Motorola, Huawei, Honor, Oppo, Google, OnePlus, Realme,
+// Nokia. Of their weather apps only these take a web link (read from each
+// app's manifest and code, Oct 2026); Moto Widget, ColorOS Weather (Oppo,
+// Realme), OnePlus Weather, Pixel Weather and Nothing Weather take none,
+// and Honor Weather couldn't be checked.
+const WEB_LINKS: Record<PhoneMaker, { path: string; scheme: string }> = {
+  // Samsung Weather 1.7.30.50: the forecast, or its city search with no city yet.
+  samsung: { path: 'detail', scheme: 'samsungweather' },
+  // Weather by Xiaomi 17.1.0.26: the main screen.
+  xiaomi: { path: 'weather2.miui.com/main', scheme: 'weather' },
+  // HUAWEI Weather 11.0.3: no route given, so the main screen.
+  huawei: { path: 'www.huawei.com/totemweather', scheme: 'hww' },
+};
+
+type WeatherLink = { href: string; newTab: boolean; app: boolean };
+
+function weatherAppLink(lang: Lang, maker: PhoneMaker | null): WeatherLink {
   const search = `https://www.google.com/search?q=${encodeURIComponent(lang === 'ro' ? 'vremea București' : 'weather Bucharest')}`;
+  const fallback = `S.browser_fallback_url=${encodeURIComponent(search)};end`;
+  if (isAndroidApp()) {
+    return {
+      href: `intent:#Intent;action=android.intent.action.MAIN;category=android.intent.category.APP_WEATHER;${fallback}`,
+      newTab: false,
+      app: true,
+    };
+  }
   switch (phoneOs()) {
     case 'ios':
-      return { href: 'weather://', newTab: false };
-    case 'android':
-      return {
-        href: 'intent:#Intent;action=android.intent.action.MAIN;category=android.intent.category.APP_WEATHER;'
-          + `S.browser_fallback_url=${encodeURIComponent(search)};end`,
-        newTab: false,
-      };
+      return { href: 'weather://', newTab: false, app: true };
+    case 'android': {
+      const web = WEB_LINKS[maker ?? 'samsung'];
+      return { href: `intent://${web.path}#Intent;scheme=${web.scheme};${fallback}`, newTab: false, app: true };
+    }
     default:
-      return { href: search, newTab: true };
+      return { href: search, newTab: true, app: false };
   }
+}
+
+// The phone's maker, asked once (the model needs a promise).
+let makerAsked: Promise<PhoneMaker | null> | null = null;
+
+function useWeatherLink(lang: Lang): WeatherLink {
+  const [maker, setMaker] = useState<PhoneMaker | null>(null);
+  useEffect(() => {
+    if (phoneOs() !== 'android' || isAndroidApp()) return;
+    let live = true;
+    makerAsked ??= phoneMaker();
+    void makerAsked.then((m) => { if (live) setMaker(m); });
+    return () => { live = false; };
+  }, []);
+  return weatherAppLink(lang, maker);
 }
 
 type Sky = 'clear' | 'mostly-clear' | 'partly-cloudy' | 'cloudy' | 'fog' | 'drizzle' | 'rain' | 'snow' | 'thunder';
@@ -72,6 +118,7 @@ const SKY_LABEL: Record<Sky, string> = {
 export function WeatherStrip({ count, visible, className = '' }: { count: number; visible: number; className?: string }) {
   const t = useT();
   const lang = useLang();
+  const link = useWeatherLink(lang);
   const [hours, setHours] = useState<WeatherHour[] | null>(null);
   const scrollerRef = useRef<HTMLAnchorElement>(null);
   // Scroll position as a share of the way (0..1), for the slider.
@@ -152,7 +199,6 @@ export function WeatherStrip({ count, visible, className = '' }: { count: number
     .map((h) => `${h.time.slice(11, 16)} ${t(SKY_LABEL[skyOf(h.weather_code)])} ${Math.round(h.temp_c)}°C`)
     .join(', ');
 
-  const link = weatherAppLink(lang);
   const thumbShare = inView / shown.length;
 
   return (
@@ -173,8 +219,10 @@ export function WeatherStrip({ count, visible, className = '' }: { count: number
         ref={scrollerRef}
         href={link.href}
         {...(link.newTab ? { target: '_blank', rel: 'noopener noreferrer' } : {})}
-        aria-label={t('Weather in Bucharest: {summary}. Forecast by Open-Meteo. Opens your weather app', { summary })}
-        title={t('Forecast by Open-Meteo · tap to open your weather app')}
+        aria-label={link.app
+          ? t('Weather in Bucharest: {summary}. Forecast by Open-Meteo. Opens your weather app', { summary })
+          : t('Weather in Bucharest: {summary}. Forecast by Open-Meteo. Opens a forecast page', { summary })}
+        title={link.app ? t('Forecast by Open-Meteo · tap to open your weather app') : t('Forecast by Open-Meteo · tap for a forecast page')}
         onScroll={scrolls ? onScroll : undefined}
         style={{ width: inView * HOUR_PX }}
         className={`

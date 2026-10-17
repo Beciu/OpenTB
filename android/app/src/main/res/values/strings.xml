@@ -52,4 +52,8 @@
     <string name="location_off_text">Turn on Location to see where you are on the map and the stops near you.</string>
     <string name="location_off_open">Turn on</string>
     <string name="location_off_later">Not now</string>
+    <string name="sms_title">Send “%1$s” to %2$s?</string>
+    <string name="sms_text">OpenTB sends this SMS from your phone, just as your messages app would, and shows how long the ticket is valid. STB adds the price to your phone bill or takes it from your credit. OpenTB never reads your messages.</string>
+    <string name="sms_send">Send</string>
+    <string name="sms_use_app">Messages app</string>
 </resources>

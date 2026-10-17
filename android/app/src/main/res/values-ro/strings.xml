@@ -50,4 +50,8 @@
     <string name="location_off_text">Pornește Locația ca să vezi unde ești pe hartă și stațiile din apropiere.</string>
     <string name="location_off_open">Pornește</string>
     <string name="location_off_later">Nu acum</string>
+    <string name="sms_title">Trimiți „%1$s” la %2$s?</string>
+    <string name="sms_text">OpenTB trimite acest SMS de pe telefonul tău, la fel ca aplicația de mesaje, și îți arată cât timp e valabil biletul. STB adaugă prețul pe factura de telefon sau îl scade din credit. OpenTB nu îți citește niciodată mesajele.</string>
+    <string name="sms_send">Trimite</string>
+    <string name="sms_use_app">Aplicația de mesaje</string>
 </resources>

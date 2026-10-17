@@ -50,16 +50,14 @@ const RO: Record<string, string> = {
   'What’s new in OpenTB': 'Ce e nou în OpenTB',
   'Here’s what got better since your last visit.': 'Iată ce s-a îmbunătățit de la ultima vizită.',
   'Great, got it': 'Super, am înțeles',
-  'The look-ahead window now reaches past midnight: late in the evening you see the first trips of the morning, with Saturday’s and Sunday’s timetables when the next day is one.':
-    'Intervalul de căutare trece acum de miezul nopții: seara târziu vezi primele curse de dimineață, cu programul de sâmbătă sau de duminică atunci când a doua zi e una dintre ele.',
-  'On phones, drag the arrivals all the way up to fill the screen.':
-    'Pe telefon, trage sosirile până sus ca să umple tot ecranul.',
-  'The locate button sits in the same place on line pages as on the map.':
-    'Butonul de localizare stă în același loc pe paginile liniilor ca pe hartă.',
-  'A line’s Timetable opens at the stop nearest to you.':
-    'Programul unei linii se deschide la stația cea mai apropiată de tine.',
-  'In the app: the notification test says what to check when nothing shows up.':
-    'În aplicație: testul de notificări îți spune ce să verifici când nu apare nimic.',
+  'SMS tickets get a timer: after you buy one, the map’s ticket button counts down how long it’s still valid.':
+    'Biletele prin SMS au cronometru: după ce cumperi unul, butonul de bilete de pe hartă arată cât timp mai e valabil.',
+  'In the app: OpenTB can send the ticket SMS itself, after asking you, so it knows it was sent. It never reads your messages.':
+    'În aplicație: OpenTB poate trimite singur SMS-ul pentru bilet, după ce te întreabă, așa că știe că a fost trimis. Nu îți citește niciodată mesajele.',
+  'Your location catches up straight away when you come back to OpenTB from another app.':
+    'Locația ta se actualizează imediat când revii în OpenTB din altă aplicație.',
+  'The weather on the map opens your phone’s weather app on iPhones and on Samsung, Xiaomi and Huawei phones, and on any phone in the app.':
+    'Vremea de pe hartă deschide aplicația de vreme a telefonului pe iPhone și pe telefoanele Samsung, Xiaomi și Huawei, iar în aplicație pe orice telefon.',
   // --- Navigation / page titles
   'Map': 'Hartă',
   'Lines': 'Linii',
@@ -639,7 +637,59 @@ const RO: Record<string, string> = {
   'All payment methods on stb.ro': 'Toate modalitățile de plată pe stb.ro',
   'Send the code by SMS to {number} before you board. The ticket is valid from the moment the confirmation SMS arrives.':
     'Trimite codul prin SMS la {number} înainte să urci. Biletul e valabil din momentul în care primești SMS-ul de confirmare.',
-  'Tap a code: your SMS app opens with the message written, ready to send.': 'Apasă pe un cod: se deschide aplicația de SMS cu mesajul scris, gata de trimis.',
+  'Tap a code: your SMS app opens with the message written, ready to send. Come back here afterwards to start the timer.':
+    'Apasă pe un cod: se deschide aplicația de SMS cu mesajul scris, gata de trimis. Revino apoi aici ca să pornești cronometrul.',
+  'Tap a code: OpenTB asks you first, then sends it from your phone and starts the timer. It never reads your messages.':
+    'Apasă pe un cod: OpenTB te întreabă întâi, apoi îl trimite de pe telefon și pornește cronometrul. Nu îți citește niciodată mesajele.',
+
+  // --- SMS tickets' timers (components/SmsTickets)
+  '{d} d {h} h': '{d} z {h} h',
+  '{h} h {m}': '{h} h {m}',
+  'Tickets: {code} valid for {left}': 'Bilete: {code} valabil încă {left}',
+  'Answer OpenTB’s question to send the SMS.': 'Răspunde la întrebarea OpenTB ca să trimiți SMS-ul.',
+  'Sending the SMS…': 'Se trimite SMS-ul…',
+  'The SMS wasn’t sent': 'SMS-ul nu a fost trimis',
+  'Use the SMS app': 'Folosește aplicația de SMS',
+  'No ticket started': 'Niciun bilet pornit',
+  'You were back after {s} s, so the SMS was most likely not sent.': 'Te-ai întors după {s} s, deci cel mai probabil SMS-ul nu a fost trimis.',
+  'I did send it': 'L-am trimis',
+  'OK': 'OK',
+  'Waiting for STB’s SMS': 'Se așteaptă SMS-ul de la STB',
+  'It usually comes within a minute. Tap below when it arrives; the timer counts from when you went to send it.':
+    'De obicei vine într-un minut. Apasă mai jos când ajunge; cronometrul numără din momentul în care ai mers să-l trimiți.',
+  'It arrived': 'A ajuns',
+  'It didn’t come': 'Nu a venit',
+  'Did STB’s confirmation SMS arrive?': 'Ai primit SMS-ul de confirmare de la STB?',
+  'OpenTB doesn’t read your messages. Tell it, and it shows how long the ticket is valid.':
+    'OpenTB nu îți citește mesajele. Spune-i tu și îți arată cât timp mai e valabil biletul.',
+  'Yes, start the timer': 'Da, pornește cronometrul',
+  'Not yet': 'Încă nu',
+  'I didn’t send it': 'Nu l-am trimis',
+  'Sent. Now confirm it': 'Trimis. Acum confirmă',
+  'Now confirm it': 'Acum confirmă',
+  'STB replies asking you to confirm. Send {text} once its SMS arrives; the pass starts with that.':
+    'STB răspunde și îți cere confirmarea. Trimite {text} după ce primești SMS-ul; abonamentul începe de atunci.',
+  'Send {text}': 'Trimite {text}',
+  'Write {text}': 'Scrie {text}',
+  'The phone has no mobile signal right now.': 'Telefonul nu are semnal acum.',
+  'The phone’s mobile network is off (airplane mode?).': 'Rețeaua mobilă a telefonului e oprită (modul avion?).',
+  'Android blocked messages to {number}. Allow them when it asks, or use the SMS app.':
+    'Android a blocat mesajele către {number}. Permite-le când te întreabă sau folosește aplicația de SMS.',
+  'This device can’t send SMS.': 'Acest dispozitiv nu poate trimite SMS.',
+  'Android couldn’t send it, so it never reached STB and no ticket was bought.':
+    'Android nu l-a putut trimite, deci nu a ajuns la STB și nu s-a cumpărat niciun bilet.',
+  'Counted from {time}, when your SMS reached STB.': 'Numărat de la {time}, când SMS-ul tău a ajuns la STB.',
+  'Counted from {time}, when your phone sent the SMS.': 'Numărat de la {time}, când telefonul a trimis SMS-ul.',
+  'Counted from {time}, when you went to send it.': 'Numărat de la {time}, când ai mers să-l trimiți.',
+  'The real ticket may last a little longer, never less.': 'Biletul real poate ține puțin mai mult, niciodată mai puțin.',
+  'Expired at {time}': 'A expirat la {time}',
+  'Valid until {time}': 'Valabil până la {time}',
+  'Time in STB’s SMS': 'Ora din SMS-ul STB',
+  'Done': 'Gata',
+  'Set the time from STB’s SMS': 'Pune ora din SMS-ul STB',
+  'Remove': 'Șterge',
+  'Android didn’t let OpenTB send SMS, so your SMS app opened instead. To let OpenTB send them: Settings › Apps › OpenTB › ⋮ › Allow restricted settings (on Android 15 and newer), then Permissions › SMS › Allow.':
+    'Android nu i-a permis OpenTB să trimită SMS, așa că s-a deschis aplicația de SMS. Ca OpenTB să le poată trimite: Setări › Aplicații › OpenTB › ⋮ › Permite setările restricționate (pe Android 15 și mai nou), apoi Permisiuni › SMS › Permite.',
   'Write SMS {code} to {number}': 'Scrie SMS-ul {code} către {number}',
   'One journey': 'O călătorie',
   '90 minutes': '90 de minute',
@@ -708,6 +758,9 @@ const RO: Record<string, string> = {
   'Weather in Bucharest: {summary}. Forecast by Open-Meteo. Opens your weather app':
     'Vremea în București: {summary}. Prognoză de la Open-Meteo. Deschide aplicația de vreme',
   'Forecast by Open-Meteo · tap to open your weather app': 'Prognoză de la Open-Meteo · apasă pentru aplicația de vreme',
+  'Weather in Bucharest: {summary}. Forecast by Open-Meteo. Opens a forecast page':
+    'Vremea în București: {summary}. Prognoză de la Open-Meteo. Deschide o pagină cu prognoza',
+  'Forecast by Open-Meteo · tap for a forecast page': 'Prognoză de la Open-Meteo · apasă pentru o pagină cu prognoza',
   'Clear sky': 'Senin',
   'Mostly clear': 'Predominant senin',
   'Partly cloudy': 'Parțial noros',
