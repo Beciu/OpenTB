@@ -8,11 +8,14 @@ import { useT } from '../lib/i18n';
 // for good; the next list (a new CHANGES_ID) shows again. A device seeing
 // OpenTB for the first time skips it: nothing changed for it.
 //
-// Bump CHANGES_ID whenever CHANGES gets a new list.
-export const CHANGES_ID = '0.2.15';
+// A new version gets a new list and VERSION. Changes pushed later under
+// the same version are added with `added` (1 for the first such push, 2
+// for the next…): they make the card show again, sit at the top, and
+// stand out in their own colour wherever this device hasn't seen them.
+const VERSION = '0.2.15';
 const SEEN_KEY = 'opentb-whats-new-seen';
 
-type Change = { icon: Icon; text: string };
+type Change = { icon: Icon; text: string; added?: number };
 type Icon = 'stop' | 'clock' | 'snow' | 'bus' | 'pin' | 'phone';
 
 // English is the key; the Romanian is in lib/i18n.
@@ -21,7 +24,20 @@ const CHANGES: Change[] = [
   { icon: 'phone', text: 'In the app: OpenTB can send the ticket SMS itself, after asking you, so it knows it was sent. It never reads your messages.' },
   { icon: 'pin', text: 'Your location catches up straight away when you come back to OpenTB from another app.' },
   { icon: 'phone', text: 'The weather on the map opens your phone’s weather app on iPhones and on Samsung, Xiaomi and Huawei phones, and on any phone in the app.' },
+  { icon: 'phone', added: 1, text: 'Updates now install by themselves in the background: no more closing and reopening OpenTB to get them.' },
+  { icon: 'stop', added: 1, text: 'Fixed: opening a tab right after an update could leave a black screen until OpenTB was closed.' },
 ];
+
+const ROUND = Math.max(0, ...CHANGES.map((c) => c.added ?? 0));
+// "0.2.15", then "0.2.15+1", "0.2.15+2" as changes are added.
+export const CHANGES_ID = ROUND ? `${VERSION}+${ROUND}` : VERSION;
+
+// The additions this device hasn't seen: all of them after an older
+// version, the later ones after an earlier list of this version.
+function freshFrom(last: string | null): number {
+  const [version, round] = (last ?? '').split('+');
+  return version === VERSION ? Number(round) || 0 : 0;
+}
 
 function seen(): string | null {
   try { return localStorage.getItem(SEEN_KEY); } catch { return CHANGES_ID; }
@@ -34,9 +50,11 @@ function markSeen(): void {
 // is new to OpenTB (the name is asked first thing), so it has nothing
 // to catch up on.
 let decided: boolean | null = null;
+let seenRound = 0;
 function shouldShow(): boolean {
   if (decided == null) {
     const last = seen();
+    seenRound = freshFrom(last);
     if (last === CHANGES_ID) decided = false;
     else if (last == null && !useSettings.getState().deviceNameConfirmed) { markSeen(); decided = false; }
     else decided = true;
@@ -74,12 +92,15 @@ export function WhatsNew() {
           <p className="relative mt-1 text-[13px] leading-snug opacity-95">{t('Here’s what got better since your last visit.')}</p>
         </div>
         <ul className="opentb-scroll max-h-[46dvh] overflow-y-auto px-4 py-3 space-y-2.5">
-          {CHANGES.map((c) => (
-            <li key={c.text} className="flex items-start gap-3">
+          {listed().map((c) => (
+            <li key={c.text} className={`flex items-start gap-3 ${isFresh(c) ? 'opentb-whats-new-added -mx-2 px-2 py-2 rounded-[10px]' : ''}`}>
               <span className="shrink-0 w-8 h-8 grid place-items-center rounded-full bg-[color:var(--color-primary-soft)] text-[color:var(--color-primary-text)]">
                 <ChangeIcon icon={c.icon} />
               </span>
-              <span className="pt-1 text-[13px] leading-snug text-[color:var(--color-text-1)]">{t(c.text)}</span>
+              <span className="pt-1 text-[13px] leading-snug text-[color:var(--color-text-1)]">
+                {isFresh(c) && <span className="mr-1.5 align-[1px] text-[10px] font-bold uppercase tracking-[0.08em] text-[color:var(--color-warn)]">{t('Just added')}</span>}
+                {t(c.text)}
+              </span>
             </li>
           ))}
         </ul>
@@ -91,6 +112,13 @@ export function WhatsNew() {
       </div>
     </div>
   );
+}
+
+const isFresh = (c: Change) => (c.added ?? 0) > seenRound;
+
+// The newest additions first, the version's first list after them.
+function listed(): Change[] {
+  return [...CHANGES].sort((a, b) => (b.added ?? 0) - (a.added ?? 0));
 }
 
 // A few dots of colour in the header, in the modes' colours.

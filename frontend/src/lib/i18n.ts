@@ -37,6 +37,7 @@ const RO: Record<string, string> = {
   'No timetable for this stop today': 'Niciun program azi pentru această stație',
   'Couldn’t load the timetable': 'Programul nu s-a putut încărca',
   'Try again': 'Încearcă din nou',
+  'This page didn’t load. Check your connection and try again.': 'Pagina nu s-a încărcat. Verifică conexiunea și încearcă din nou.',
   'Morning': 'Dimineața',
   'Daytime': 'Ziua',
   'Evening': 'Seara',
@@ -58,6 +59,11 @@ const RO: Record<string, string> = {
     'Locația ta se actualizează imediat când revii în OpenTB din altă aplicație.',
   'The weather on the map opens your phone’s weather app on iPhones and on Samsung, Xiaomi and Huawei phones, and on any phone in the app.':
     'Vremea de pe hartă deschide aplicația de vreme a telefonului pe iPhone și pe telefoanele Samsung, Xiaomi și Huawei, iar în aplicație pe orice telefon.',
+  'Updates now install by themselves in the background: no more closing and reopening OpenTB to get them.':
+    'Actualizările se instalează acum singure, în fundal: nu mai trebuie să închizi și să redeschizi OpenTB ca să le primești.',
+  'Fixed: opening a tab right after an update could leave a black screen until OpenTB was closed.':
+    'Reparat: deschiderea unui tab imediat după o actualizare putea lăsa un ecran negru până la închiderea OpenTB.',
+  'Just added': 'Adăugat acum',
   // --- Navigation / page titles
   'Map': 'Hartă',
   'Lines': 'Linii',

@@ -642,6 +642,8 @@ body,
   to   { transform: translateY(0); opacity: 1; }
 }
 .opentb-sheet-in { animation: opentb-sheet-in 260ms cubic-bezier(0.22, 1, 0.36, 1); }
+/* What's new: changes added later under the same version (WhatsNew). */
+.opentb-whats-new-added { background: color-mix(in srgb, var(--color-warn) 16%, transparent); }
 @keyframes opentb-next-ring {
   0%   { box-shadow: 0 0 0 0 color-mix(in srgb, var(--tt-accent) 55%, transparent); }
   70%  { box-shadow: 0 0 0 9px color-mix(in srgb, var(--tt-accent) 0%, transparent); }

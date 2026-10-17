@@ -11,12 +11,14 @@ import { lazy, StrictMode, Suspense } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Route, Routes, Navigate } from 'react-router-dom';
 import { Layout } from './components/Layout';
+import { loadPage } from './components/PageLoad';
 import { MapPage } from './pages/MapPage';
 import { loadImageScaling } from './lib/imageScaling';
 import { applyBrand } from './lib/brand';
 import { resolveLang } from './lib/i18n';
 import { useSettings } from './store';
 import { startPushSync } from './lib/push';
+import { startAppUpdates } from './lib/appUpdate';
 import { syncAppIcon, takeDeviceNameFromApp } from './lib/androidApp';
 import { startDeviceNameSync } from './components/DeviceNameDialog';
 import './styles.css';
@@ -48,6 +50,7 @@ useSettings.subscribe(applySettings);
 startDeviceNameSync();
 window.addEventListener('languagechange', () => applySettings(useSettings.getState()));
 startPushSync();
+startAppUpdates();
 
 // Code-splitting. MapPage is the landing route (`/`) so it stays
 // eager — pre-loading it lets the map render without a flicker on
@@ -57,13 +60,14 @@ startPushSync();
 // is heavy (it also pulls Leaflet for the route map) and was
 // previously bundled into the initial payload even for users who
 // never opened a line detail.
-const LinesPage = lazy(() => import('./pages/LinesPage').then((m) => ({ default: m.LinesPage })));
-const LineDetailPage = lazy(() => import('./pages/LineDetailPage').then((m) => ({ default: m.LineDetailPage })));
-const AlertsPage = lazy(() => import('./pages/AlertsPage').then((m) => ({ default: m.AlertsPage })));
-const FaultyPage = lazy(() => import('./pages/FaultyPage').then((m) => ({ default: m.FaultyPage })));
-const SettingsPage = lazy(() => import('./pages/SettingsPage').then((m) => ({ default: m.SettingsPage })));
-const GuidePage = lazy(() => import('./pages/GuidePage').then((m) => ({ default: m.GuidePage })));
-const NotFoundPage = lazy(() => import('./pages/NotFoundPage').then((m) => ({ default: m.NotFoundPage })));
+// A tab that fails to load after an update reloads once (PageLoad).
+const LinesPage = lazy(loadPage(() => import('./pages/LinesPage').then((m) => ({ default: m.LinesPage }))));
+const LineDetailPage = lazy(loadPage(() => import('./pages/LineDetailPage').then((m) => ({ default: m.LineDetailPage }))));
+const AlertsPage = lazy(loadPage(() => import('./pages/AlertsPage').then((m) => ({ default: m.AlertsPage }))));
+const FaultyPage = lazy(loadPage(() => import('./pages/FaultyPage').then((m) => ({ default: m.FaultyPage }))));
+const SettingsPage = lazy(loadPage(() => import('./pages/SettingsPage').then((m) => ({ default: m.SettingsPage }))));
+const GuidePage = lazy(loadPage(() => import('./pages/GuidePage').then((m) => ({ default: m.GuidePage }))));
+const NotFoundPage = lazy(loadPage(() => import('./pages/NotFoundPage').then((m) => ({ default: m.NotFoundPage }))));
 
 // Touch-device detection. Tablets have viewport widths in the same
 // range as desktop browsers (≥ 768 px), so the `md:` breakpoint alone

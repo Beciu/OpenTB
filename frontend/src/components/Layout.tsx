@@ -2,6 +2,7 @@ import { NavLink, Outlet } from 'react-router-dom';
 import { useT } from '../lib/i18n';
 import { DeviceNameGate } from './DeviceNameDialog';
 import { WhatsNew } from './WhatsNew';
+import { PageLoad } from './PageLoad';
 
 type TabDef = {
   to: string;
@@ -22,7 +23,9 @@ export function Layout() {
   return (
     <div className="flex flex-col h-full w-full bg-[color:var(--color-canvas)]">
       <main className="flex-1 min-h-0 relative">
-        <Outlet />
+        <PageLoad>
+          <Outlet />
+        </PageLoad>
       </main>
       {/* A device with no name yet is asked for one first. */}
       <DeviceNameGate />
