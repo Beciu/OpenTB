@@ -68,7 +68,7 @@ export function DeviceNameDialog({ required = false, onClose }: { required?: boo
   const t = useT();
   const [value, setValue] = useState(() => useSettings.getState().deviceName.trim() || suggestedDeviceName());
   const input = useRef<HTMLInputElement>(null);
-  useBackCloses(!required, () => onClose?.());
+  useBackCloses(!required, () => onClose?.(), true);
   useEffect(() => { if (!required) input.current?.focus(); }, [required]);
   const ok = validDeviceName(value);
   const save = () => {

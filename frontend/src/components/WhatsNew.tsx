@@ -26,6 +26,11 @@ const CHANGES: Change[] = [
   { icon: 'phone', text: 'The weather on the map opens your phone’s weather app on iPhones and on Samsung, Xiaomi and Huawei phones, and on any phone in the app.' },
   { icon: 'phone', added: 1, text: 'Updates now install by themselves in the background: no more closing and reopening OpenTB to get them.' },
   { icon: 'stop', added: 1, text: 'Fixed: opening a tab right after an update could leave a black screen until OpenTB was closed.' },
+  { icon: 'stop', added: 2, text: 'Your favourite stops show on the map as gold stars, even zoomed out, so they’re easy to find.' },
+  { icon: 'bus', added: 2, text: 'On computers, metro arrivals show the train in its line’s colours, as on phones.' },
+  { icon: 'stop', added: 2, text: 'Fixed: with several stops open, closing or adding one, or changing the vehicle filter, could close the others.' },
+  { icon: 'phone', added: 2, text: 'Fixed: after an update in the background, the stops you had open stay open, and the What’s new card no longer closes by itself.' },
+  { icon: 'phone', added: 2, text: 'Fixed: the back button closes only the panel on top, such as a line’s timetable over its stop.' },
 ];
 
 const ROUND = Math.max(0, ...CHANGES.map((c) => c.added ?? 0));
@@ -69,7 +74,7 @@ export function WhatsNew() {
   const nameDone = useSettings((s) => s.deviceNameConfirmed);
   const close = () => { markSeen(); decided = false; setOpen(false); };
   const showing = open && nameDone;
-  useBackCloses(showing, close);
+  useBackCloses(showing, close, true);
   if (!showing) return null;
 
   return (

@@ -3,9 +3,10 @@ import L from 'leaflet';
 import { MapContainer, TileLayer, useMap, useMapEvents } from 'react-leaflet';
 import type { Stop, TicketOffice } from '../types';
 import { BUCHAREST_CENTER, BUCHAREST_MAX_BOUNDS, CLUSTER_OFF_ZOOM, MAP_TILE, bigHitsAt, type StopMode } from './mapConfig';
-import { isMapPlace, nearestHits, officeLook, placeMarker, placeOptions, stopLook, type PlaceLook } from './stopMarkers';
+import { FAVOURITE_HIT_RADIUS, FAVOURITE_LOOK, drawFavouriteStar, isMapPlace, nearestHits, officeLook, placeMarker, placeOptions, sameLook, stopLook, type PlaceLook } from './stopMarkers';
 import { ClusterCanvasLayer } from './clusterCanvas';
 import { useSettings } from '../store';
+import { useFavourites } from '../lib/favourites';
 import { ModeBadges } from './ModeBadges';
 import { FastZoom } from './FastZoom';
 import { cancelTapOf, delayTap, tapThenAct } from '../lib/mapTap';
@@ -116,6 +117,9 @@ function PlaceCluster({
   // Every place's position by key, for handing over the lone ones.
   const posByKey = useRef(new Map<string, [number, number]>());
   const animate = useSettings((s) => s.clusterAnimation);
+  // Saved stops wear the favourites star and stay out of the bubbles, so
+  // they show at every zoom.
+  const favouriteIds = useFavourites((s) => s.ids);
   // Places drawn one by one, on one canvas.
   const groupRef = useRef<L.LayerGroup | null>(null);
   const clustersRef = useRef<ClusterCanvasLayer | null>(null);
@@ -234,25 +238,46 @@ function PlaceCluster({
 
   // Every place on the map, stops then ticket offices.
   const places = useMemo(() => {
+    const favourite = new Set(favouriteIds);
     const out: Place[] = [];
     for (const s of stops) {
       // Skip GTFS sub-entries (entrance, node, boarding-area) — only
       // top-level stops/stations are clickable on the catalog map.
       if (!isMapPlace(s)) continue;
-      out.push({ key: `s:${s.stop_id}`, lat: s.stop_lat, lon: s.stop_lon, look: stopLook(s), onClick: () => onSelect(s) });
+      const look = favourite.has(s.stop_id) ? FAVOURITE_LOOK : stopLook(s);
+      out.push({ key: `s:${s.stop_id}`, lat: s.stop_lat, lon: s.stop_lon, look, onClick: () => onSelect(s) });
     }
     for (const o of ticketOffices ?? []) {
       if (!Number.isFinite(o.lat) || !Number.isFinite(o.lon)) continue;
       out.push({ key: `o:${o.id}`, lat: o.lat, lon: o.lon, look: officeLook(o), onClick: () => onSelectOffice?.(o) });
     }
     return out;
-  }, [stops, onSelect, ticketOffices, onSelectOffice]);
+  }, [stops, onSelect, ticketOffices, onSelectOffice, favouriteIds]);
 
-  // The bubbles are worked out from every place.
+  // The bubbles are worked out from every place but the favourites,
+  // which are painted over them (a selected one is drawn as selected
+  // below instead).
+  const clustered = useMemo(() => places.filter((p) => p.look.kind !== 'favourite'), [places]);
   useEffect(() => {
     posByKey.current = new Map(places.map((p) => [p.key, [p.lat, p.lon]]));
-    clustersRef.current?.setPlaces(places.map(({ key, lat, lon }) => ({ key, lat, lon })));
-  }, [places]);
+    clustersRef.current?.setPlaces(clustered.map(({ key, lat, lon }) => ({ key, lat, lon })));
+  }, [places, clustered]);
+  useEffect(() => {
+    const onTop = places.filter((p) => p.look.kind === 'favourite' && !selectedKeys.has(p.key));
+    clustersRef.current?.setOnTop(onTop.map(({ lat, lon }) => ({ lat, lon })), drawFavouriteStar, FAVOURITE_HIT_RADIUS);
+  }, [places, selectedKeys]);
+
+  // A stop starred or unstarred: its marker, built earlier, changes look,
+  // as does its stand-in while zoomed out with it open (below).
+  useEffect(() => {
+    for (const p of places) {
+      soloRef.current.get(p.key)?.setStyle(placeOptions(p.look, true));
+      const was = lookByKey.current.get(p.key);
+      if (!was || sameLook(was, p.look)) continue;
+      lookByKey.current.set(p.key, p.look);
+      markerPool.current.get(p.key)?.setStyle(placeOptions(p.look, selectedKeys.has(p.key)));
+    }
+  }, [places, selectedKeys]);
 
   // Places drawn one by one: those in the area when near, the ticket
   // offices the bubbles leave alone otherwise. Diffed against the group.
@@ -264,7 +289,7 @@ function PlaceCluster({
     for (const p of places) {
       const show = near
         ? selectedKeys.has(p.key) || !area || area.contains([p.lat, p.lon])
-        : singles.has(p.key);
+        : singles.has(p.key) || p.look.kind === 'favourite';
       if (show) wanted.set(p.key, p);
     }
     for (const key of inGroup.current) {

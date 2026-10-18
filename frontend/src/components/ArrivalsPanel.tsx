@@ -493,28 +493,36 @@ export function ArrivalsPanel({
         {(onAddStop || (onAddSiblings && siblings > 0) || (group && full)) && (
           <AddStops onAddStop={onAddStop} siblings={siblings} onAddSiblings={onAddSiblings} full={full} maxStops={maxStops} t={t} />
         )}
-        {group ? group.map(({ stop, state }) => {
-          const active = stop.stop_id === activeId;
+        {/* One stop or several, each stop's lines sit in a section keyed
+            by the stop, so opening a second stop or closing back to one
+            keeps the first one's line order and folded lines. */}
+        {(group ?? [null]).map((g) => {
+          const active = !g || g.stop.stop_id === activeId;
           return (
-            <section key={stop.stop_id} data-open-stop={stop.stop_id} className="space-y-3" aria-label={stop.stop_name}>
-              <StopSectionHeader
-                stop={stop}
-                active={active}
-                onActivate={() => onActivate?.(stop)}
-                onRemove={() => onRemove?.(stop.stop_id)}
-                t={t}
-              />
-              {active && mode && <ModeChip mode={mode} modeColor={modeColor} onClearMode={onClearMode} t={t} />}
-              {active ? (
+            <section
+              key={g?.stop.stop_id ?? stopId ?? ''}
+              data-open-stop={g?.stop.stop_id}
+              className="space-y-3"
+              aria-label={g?.stop.stop_name}
+            >
+              {g && (
+                <StopSectionHeader
+                  stop={g.stop}
+                  active={active}
+                  onActivate={() => onActivate?.(g.stop)}
+                  onRemove={() => onRemove?.(g.stop.stop_id)}
+                  t={t}
+                />
+              )}
+              {g && active && mode && <ModeChip mode={mode} modeColor={modeColor} onClearMode={onClearMode} t={t} />}
+              {active || !g ? (
                 <StopLines data={data} loading={loading} error={error} timetableOnly={timetableOnly} mode={mode ?? null} notices={noticeByLine} t={t} />
               ) : (
-                <StopLines data={state.data} loading={state.loading} error={state.error} timetableOnly={state.timetableOnly} mode={null} notices={noticeByLine} t={t} />
+                <StopLines data={g.state.data} loading={g.state.loading} error={g.state.error} timetableOnly={g.state.timetableOnly} mode={null} notices={noticeByLine} t={t} />
               )}
             </section>
           );
-        }) : (
-          <StopLines data={data} loading={loading} error={error} timetableOnly={timetableOnly} mode={mode ?? null} notices={noticeByLine} t={t} />
-        )}
+        })}
       </div>
     </aside>
   );
@@ -938,11 +946,10 @@ function ScheduledRow({ entry, t }: { entry: UpcomingEntry; t: Translate }) {
 
 // A metro train from the timetable (the metro has no live positions):
 // its time and the six-car Bombardier train in the line's colours,
-// drawn for OpenTB (public/metro/m1…m6.png). Beside the map (md and up)
-// the whole train shows, under the time, as wide as the card. On a
-// phone that would be about 11 px tall, so there the front of the train
-// shows instead, as tall as the other vehicles' pictures, fading in from
-// the left as if pulling into the station.
+// drawn for OpenTB (public/metro/m1…m6.png). The whole train would be
+// about 11 px tall, so the front of the train shows instead, beside the
+// time and as tall as the other vehicles' pictures, fading in from the
+// left as if pulling into the station. Phones and computers alike.
 const METRO_TRAIN = { w: 1789, h: 58 };
 function metroTrain(lineName: string): string | null {
   const n = /^M([1-6])(?!\d)/i.exec(lineName.trim())?.[1];
@@ -958,26 +965,18 @@ function MetroTrainCard({ entry, src, t }: { entry: UpcomingEntry; src: string; 
         </span>
         <ClockTime unix={entry.arriving_unix} />
         <span
-          aria-hidden
-          className="md:hidden ml-2 min-w-0 flex-1 flex justify-end overflow-hidden"
+          className="ml-2 min-w-0 flex-1 flex justify-end overflow-hidden"
           style={{ maskImage: 'linear-gradient(to right, transparent, #000 48px)', WebkitMaskImage: 'linear-gradient(to right, transparent, #000 48px)' }}
         >
           <img
             src={src}
-            alt=""
+            alt={t('Metro train')}
             draggable={false}
             className="shrink-0 max-w-none"
             style={{ height: GLYPH_BODY_PX, width: Math.round((GLYPH_BODY_PX * METRO_TRAIN.w) / METRO_TRAIN.h) }}
           />
         </span>
       </div>
-      <img
-        src={src}
-        alt={t('Metro train')}
-        draggable={false}
-        className="hidden md:block w-full h-auto mt-1.5 mb-0.5"
-        style={{ aspectRatio: `${METRO_TRAIN.w} / ${METRO_TRAIN.h}` }}
-      />
     </li>
   );
 }

@@ -63,6 +63,16 @@ const RO: Record<string, string> = {
     'Actualizările se instalează acum singure, în fundal: nu mai trebuie să închizi și să redeschizi OpenTB ca să le primești.',
   'Fixed: opening a tab right after an update could leave a black screen until OpenTB was closed.':
     'Reparat: deschiderea unui tab imediat după o actualizare putea lăsa un ecran negru până la închiderea OpenTB.',
+  'Your favourite stops show on the map as gold stars, even zoomed out, so they’re easy to find.':
+    'Stațiile tale favorite apar pe hartă ca stele aurii, chiar și de departe, ca să le găsești ușor.',
+  'On computers, metro arrivals show the train in its line’s colours, as on phones.':
+    'Pe calculator, sosirile de metrou arată trenul în culorile liniei, ca pe telefon.',
+  'Fixed: with several stops open, closing or adding one, or changing the vehicle filter, could close the others.':
+    'Reparat: cu mai multe stații deschise, închiderea sau adăugarea uneia ori schimbarea filtrului de vehicule le putea închide pe celelalte.',
+  'Fixed: after an update in the background, the stops you had open stay open, and the What’s new card no longer closes by itself.':
+    'Reparat: după o actualizare în fundal, stațiile deschise rămân deschise, iar cardul „Ce e nou” nu se mai închide singur.',
+  'Fixed: the back button closes only the panel on top, such as a line’s timetable over its stop.':
+    'Reparat: butonul Înapoi închide doar panoul de deasupra, de exemplu programul unei linii peste stația ei.',
   'Just added': 'Adăugat acum',
   // --- Navigation / page titles
   'Map': 'Hartă',

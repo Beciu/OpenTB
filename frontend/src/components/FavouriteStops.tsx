@@ -4,6 +4,7 @@ import { streetOf } from '../lib/stopSearch';
 import { useLang, useT, vehicleClassLabel } from '../lib/i18n';
 import type { Stop } from '../types';
 import { PinIcon } from './StopSearch';
+import { STAR_GOLD, STAR_PATH } from './mapConfig';
 
 // Favourite stops. The star at the top right of the map opens the one
 // saved stop straight away (flies there and selects it, as a search pick
@@ -13,7 +14,6 @@ import { PinIcon } from './StopSearch';
 // single stops; picking a group opens all its stops. With nothing saved,
 // the star sends out a short hint instead (EmptyHint).
 
-const STAR_GOLD = '#F5B400';
 // How long the no-favourites hint stays out.
 const HINT_MS = 3000;
 // Match .opentb-pop's transitions in styles.css.
@@ -382,7 +382,7 @@ function StarIcon({ filled, size }: { filled: boolean; size: number }) {
       strokeWidth="1.8" strokeLinejoin="round" aria-hidden
       className="shrink-0 text-[color:var(--color-text-2)]"
     >
-      <path d="M12 3.6l2.55 5.2 5.7.83-4.13 4.02.98 5.68L12 16.64l-5.1 2.69.98-5.68L3.75 9.63l5.7-.83z" />
+      <path d={STAR_PATH} />
     </svg>
   );
 }

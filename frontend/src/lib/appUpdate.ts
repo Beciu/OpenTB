@@ -10,6 +10,11 @@
 const CHECK_EVERY_MS = 30 * 60_000;
 const MIN_GAP_MS = 60_000;
 
+// Set just before reloading into a new version, with the address and
+// the time, so the page coming back can put back what was open (MapPage
+// reopens its stops).
+export const UPDATE_RELOAD_KEY = 'opentb-update-reload';
+
 let ready = false;
 let lastCheck = 0;
 let typedIn: EventTarget | null = null;
@@ -28,6 +33,11 @@ function busy(): boolean {
   return !!el && el.isConnected && !!el.value;
 }
 
+function reloadNow(): void {
+  try { sessionStorage.setItem(UPDATE_RELOAD_KEY, JSON.stringify({ path: location.pathname, at: Date.now() })); } catch { /* reloads all the same */ }
+  location.reload();
+}
+
 /** True once a new version has taken over and the page should reload into it. */
 export function updateReady(): boolean {
   return ready;
@@ -41,14 +51,14 @@ export function startAppUpdates(): void {
   sw.addEventListener('controllerchange', () => {
     if (controlled) {
       ready = true;
-      if (document.visibilityState === 'hidden' && !busy()) location.reload();
+      if (document.visibilityState === 'hidden' && !busy()) reloadNow();
     }
     controlled = true;
   });
   document.addEventListener('input', (e) => { typedIn = e.target; }, true);
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') check();
-    else if (ready && !busy()) location.reload();
+    else if (ready && !busy()) reloadNow();
   });
   setInterval(() => { if (document.visibilityState === 'visible') check(); }, CHECK_EVERY_MS);
   // A tap on a link while an update waits becomes a plain page load, so

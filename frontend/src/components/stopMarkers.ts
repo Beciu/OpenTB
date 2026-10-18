@@ -2,7 +2,7 @@ import L from 'leaflet';
 import type { Stop, TicketOffice } from '../types';
 import {
   BIG_HIT_SCALE, bigHitsAt,
-  METRO_LINE_COLOR, MODE_COLOR, PLACE_COLOR, REGIONAL_BUS_COLOR, SURFACE_MODES,
+  METRO_LINE_COLOR, MODE_COLOR, PLACE_COLOR, REGIONAL_BUS_COLOR, STAR_GOLD, STAR_PATH, SURFACE_MODES,
   isMetroLine, metroLineColors, type StopMode, type SurfaceMode,
 } from './mapConfig';
 import { SYMBOLS } from '../lib/materialSymbols';
@@ -22,6 +22,8 @@ import { SYMBOLS } from '../lib/materialSymbols';
 //   (confirmation_number), in STB green for offices and red for
 //   machines (the colours STB's own map of sales points uses), with no
 //   circle around it.
+// - favourite stops: the gold star of the favourites button, whatever
+//   serves them, and at every zoom (MapView keeps them out of the bubbles).
 
 export const STOP_RADIUS = 6;
 export const SELECTED_RADIUS = 10;
@@ -76,13 +78,23 @@ export type PlaceLook =
   | { kind: 'ring'; colors: string[] }
   | { kind: 'metro'; colors: string[] }
   | { kind: 'office' }
-  | { kind: 'machine' };
+  | { kind: 'machine' }
+  | { kind: 'favourite' };
 
 export function stopLook(s: Stop): PlaceLook {
   if (s.classes?.includes('metro')) return { kind: 'metro', colors: metroLineColors(s.metro_lines) };
   const modes = stopModes(s);
   // No known mode (a stop the feed gives no service for): the old red.
   return { kind: 'ring', colors: modes.length ? modes.map((m) => modeColor(s, m)) : [PLACE_COLOR.surface] };
+}
+
+export const FAVOURITE_LOOK: PlaceLook = { kind: 'favourite' };
+
+export function sameLook(a: PlaceLook, b: PlaceLook): boolean {
+  if (a.kind !== b.kind) return false;
+  const ca = 'colors' in a ? a.colors : [];
+  const cb = 'colors' in b ? b.colors : [];
+  return ca.length === cb.length && ca.every((c, i) => c === cb[i]);
 }
 
 export function officeLook(o: TicketOffice): PlaceLook {
@@ -95,6 +107,11 @@ export function placeOptions(look: PlaceLook, selected: boolean): PlaceOptions {
   if (look.kind === 'metro') {
     // `weight` only widens Leaflet's redraw box to cover the sign's shadow.
     return { look, selected, radius: selected ? METRO_SELECTED_RADIUS : METRO_RADIUS, weight: 4, color: PAPER, fillOpacity: 1 };
+  }
+  if (look.kind === 'favourite') {
+    // `weight` only widens Leaflet's redraw box to cover the star's points
+    // and shadow.
+    return { look, selected, radius: selected ? ICON_SELECTED_RADIUS : ICON_RADIUS, weight: selected ? 10 : 6, color: PAPER, fillOpacity: 1 };
   }
   if (look.kind !== 'ring') {
     // `weight` only widens Leaflet's redraw box to cover the icon's halo.
@@ -265,6 +282,38 @@ function drawIcon(ctx: CanvasRenderingContext2D, x: number, y: number, rad: numb
   ctx.fill(ticketPath);
 }
 
+let starPath: Path2D | null = null;
+// The star's middle on its grid, and its width there.
+const STAR_MID = { x: 12, y: 11.6 };
+const STAR_W = 16.5;
+
+function drawStar(ctx: CanvasRenderingContext2D, x: number, y: number, rad: number, selected: boolean): void {
+  starPath ??= new Path2D(STAR_PATH);
+  // A little wider than the hit circle: a star's points leave room.
+  const k = (2.2 * rad) / STAR_W;
+  ctx.translate(x - STAR_MID.x * k, y - STAR_MID.y * k);
+  ctx.scale(k, k);
+  ctx.shadowColor = selected ? 'rgb(0 0 0 / 0.55)' : 'rgb(0 0 0 / 0.35)';
+  ctx.shadowBlur = (selected ? 8 : 3) / k;
+  // A white halo, as round the tickets, keeps it clear on any tile.
+  ctx.lineJoin = 'round';
+  ctx.lineWidth = 2.6 / k;
+  ctx.strokeStyle = PAPER;
+  ctx.stroke(starPath);
+  ctx.shadowColor = 'transparent';
+  ctx.fillStyle = STAR_GOLD;
+  ctx.fill(starPath);
+}
+
+// The favourite star on another canvas (the bubbles' layer paints the
+// favourites over them), at its unselected size.
+export const FAVOURITE_HIT_RADIUS = ICON_RADIUS + 2;
+export function drawFavouriteStar(ctx: CanvasRenderingContext2D, x: number, y: number): void {
+  ctx.save();
+  drawStar(ctx, x, y, ICON_RADIUS, false);
+  ctx.restore();
+}
+
 function drawPlace(this: CanvasInternals): void {
   const r = this._renderer;
   if (!r._drawing || this._empty()) return;
@@ -276,6 +325,7 @@ function drawPlace(this: CanvasInternals): void {
   ctx.globalAlpha = 1;
   if (o.look.kind === 'ring') drawSplit(ctx, x, y, rad, o, o.look.colors);
   else if (o.look.kind === 'metro') drawMetro(ctx, x, y, rad, o.look.colors, o.selected);
+  else if (o.look.kind === 'favourite') drawStar(ctx, x, y, rad, o.selected);
   else drawIcon(ctx, x, y, rad, o.look.kind, o.selected);
   ctx.restore();
 }

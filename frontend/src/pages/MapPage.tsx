@@ -23,6 +23,7 @@ import { saveLastWatch } from '../lib/acGuess';
 import { moveSavedStops } from '../lib/stopMoves';
 import { CrosshairIcon, LocateError, useMyLocation } from '../components/MyLocation';
 import { useBackCloses } from '../lib/backCloses';
+import { UPDATE_RELOAD_KEY } from '../lib/appUpdate';
 import { fetchRouteShape, fetchStop, fetchStops, fetchTicketOffices } from '../api';
 import { hasEta, visibleLines } from '../lib/arrivals';
 import { useT, type Translate } from '../lib/i18n';
@@ -52,6 +53,8 @@ const ARRIVALS_REFRESH_MS = 10_000;
 // Stops open together at most: each asks info.stb for its arrivals
 // every ARRIVALS_REFRESH_MS.
 const MAX_OPEN_STOPS = 4;
+// The stops open now, for this tab only, put back after an update reload.
+const OPEN_STOPS_KEY = 'opentb-open-stops';
 // A stop just opened, before its first reply.
 const LOADING_ARRIVALS: StopArrivalsState = { ...EMPTY_ARRIVALS, loading: true };
 const isPhone = () => window.innerWidth < 768;
@@ -282,16 +285,17 @@ export function MapPage() {
 
   // The lines the arrivals panel shows, for each open stop (the selected
   // one first). The map follows the panel, so the two can never
-  // contradict each other.
+  // contradict each other: a mode picked from the selected stop's badges
+  // narrows that stop only, as in the panel.
   const linesByStop = useMemo(() => {
     const order = selected ? [selected, ...openList.filter((s) => s.stop_id !== selected.stop_id)] : [];
     return order.map((stop) => ({
       stop,
       lines: visibleLines(stop.stop_id === selected?.stop_id
         ? shownArrivals
-        : onlyMode(arrivalsByStop[stop.stop_id]?.data ?? null, selectedMode)),
+        : arrivalsByStop[stop.stop_id]?.data ?? null),
     }));
-  }, [selected, openList, shownArrivals, arrivalsByStop, selectedMode]);
+  }, [selected, openList, shownArrivals, arrivalsByStop]);
   // Every open stop's lines, once each: the shapes to fetch.
   const panelLines = useMemo(() => {
     const seen = new Set<string>();
@@ -406,21 +410,6 @@ export function MapPage() {
     if (fresh !== selectedVehicle) setSelectedVehicle(fresh);
   }, [allApproaching, selectedVehicle]);
 
-  // Changing the vehicle-type filter to one the currently-selected stop
-  // doesn't serve leaves the panel open over a stop with zero arrivals.
-  // Deselect in that case so the user lands back on the catalog view.
-  // 'all' is always compatible; a typed filter requires the class to
-  // appear in the stop's served classes.
-  useEffect(() => {
-    if (vehicleFilter === 'all') return;
-    if (selected && (vehicleFilter === 'tickets' || !selected.classes?.includes(vehicleFilter))) {
-      setSelected(null);
-    }
-    if (selectedOffice && vehicleFilter !== 'tickets') setSelectedOffice(null);
-    // A picked mode the filter now hides would leave an empty panel.
-    if (selectedMode && vehicleFilter !== modeClass(selectedMode)) setSelectedMode(null);
-  }, [vehicleFilter, selected, selectedOffice, selectedMode]);
-
   useEffect(() => { if (!selected) { setSelectedMode(null); setAdding(false); } }, [selected]);
 
   // More stops opened next to the open ones, up to MAX_OPEN_STOPS.
@@ -450,19 +439,47 @@ export function MapPage() {
     setSheetMin(false);
   }, []);
 
-  const handleStopSelect = useCallback((stop: Stop) => {
-    if (addingRef.current) {
-      addStops([stop]);
-      stopAdding();
-      return;
-    }
+  // A stop opened, or one of the open ones put on the map.
+  const selectStop = useCallback((stop: Stop) => {
     setTicketsOpen(false);
     setSelected(stop);
     setFollowKey((k) => k + 1);
     setSelectedMode(null);
     setSelectedVehicle(null);
     setSelectedOffice(null);
-  }, [addStops, stopAdding]);
+  }, []);
+  // A stop tapped on the map or picked in search: while "Add stop"
+  // waits, it joins the open ones instead.
+  const handleStopSelect = useCallback((stop: Stop) => {
+    if (addingRef.current) {
+      addStops([stop]);
+      stopAdding();
+      return;
+    }
+    selectStop(stop);
+  }, [addStops, stopAdding, selectStop]);
+
+  // Changing the vehicle-type filter to one an open stop doesn't serve
+  // would leave it open with zero arrivals: it closes, and the next open
+  // stop takes the map if it was the selected one. With none left the
+  // user lands back on the catalog view. 'all' is always compatible; a
+  // typed filter requires the class to appear in the stop's served
+  // classes.
+  useEffect(() => {
+    if (vehicleFilter === 'all') return;
+    const serves = (s: Stop) => vehicleFilter !== 'tickets' && !!s.classes?.includes(vehicleFilter);
+    if (selected && openList.some((s) => !serves(s))) {
+      const kept = openList.filter(serves);
+      setOpenStops(kept);
+      if (!serves(selected)) {
+        if (kept[0]) selectStop(kept[0]);
+        else setSelected(null);
+      }
+    }
+    if (selectedOffice && vehicleFilter !== 'tickets') setSelectedOffice(null);
+    // A picked mode the filter now hides would leave an empty panel.
+    if (selectedMode && vehicleFilter !== modeClass(selectedMode)) setSelectedMode(null);
+  }, [vehicleFilter, selected, openList, selectedOffice, selectedMode, selectStop]);
 
   // A badge tapped on the map: that stop, only that mode. Tapping the
   // picked badge again shows every mode.
@@ -513,15 +530,17 @@ export function MapPage() {
   }, [handleStopSelect]);
 
   // One open stop closed from its own header; the next one takes the
-  // map if it was the selected one.
+  // map if it was the selected one. Not through handleStopSelect: while
+  // "Add stop" waited, that only re-added the next stop, the closed one
+  // stayed selected and came back alone, closing all the others.
   const removeStop = useCallback((stopId: string) => {
     const rest = openListRef.current.filter((s) => s.stop_id !== stopId);
     setOpenStops(rest);
     if (selectedRef.current?.stop_id === stopId) {
-      if (rest[0]) handleStopSelect(rest[0]);
+      if (rest[0]) selectStop(rest[0]);
       else setSelected(null);
     }
-  }, [handleStopSelect]);
+  }, [selectStop]);
 
   // The rest of the selected stop's station (same name, walking
   // distance; lib/stopSearch), nearest first, for "Other stops here".
@@ -563,6 +582,39 @@ export function MapPage() {
         .catch(() => undefined);
     }
   }, [stops, handleSearchPick]);
+
+  // A new version installing itself reloads the page while it's in the
+  // background (lib/appUpdate): the stops open then come back open, the
+  // selected one on the map, instead of the rider returning to a bare map.
+  const restoreRef = useRef<{ ids: string[]; sel: string } | null | undefined>(undefined);
+  if (restoreRef.current === undefined) {
+    restoreRef.current = null;
+    try {
+      const mark = JSON.parse(sessionStorage.getItem(UPDATE_RELOAD_KEY) ?? 'null') as { path?: string; at?: number } | null;
+      sessionStorage.removeItem(UPDATE_RELOAD_KEY);
+      const open = JSON.parse(sessionStorage.getItem(OPEN_STOPS_KEY) ?? 'null') as { ids?: unknown; sel?: unknown } | null;
+      if (mark?.path === window.location.pathname && Date.now() - (mark.at ?? 0) < 120_000
+        && Array.isArray(open?.ids) && typeof open.sel === 'string') {
+        restoreRef.current = { ids: open.ids.filter((x): x is string => typeof x === 'string'), sel: open.sel };
+      }
+    } catch { /* nothing to put back */ }
+  }
+  useEffect(() => {
+    const want = restoreRef.current;
+    if (!want || stops.length === 0) return;
+    restoreRef.current = null;
+    const members = want.ids.flatMap((id) => stops.find((s) => s.stop_id === id) ?? []).slice(0, MAX_OPEN_STOPS);
+    const sel = members.find((s) => s.stop_id === want.sel);
+    if (!sel) return;
+    selectStop(sel);
+    setOpenStops(members);
+  }, [stops, selectStop]);
+  useEffect(() => {
+    try {
+      if (selected) sessionStorage.setItem(OPEN_STOPS_KEY, JSON.stringify({ ids: openList.map((s) => s.stop_id), sel: selected.stop_id }));
+      else sessionStorage.removeItem(OPEN_STOPS_KEY);
+    } catch { /* not kept */ }
+  }, [openList, selected]);
 
   // A station with several stops: show them all while one is chosen.
   const handleSearchPreview = useCallback((station: Station) => {
@@ -868,7 +920,7 @@ export function MapPage() {
                 ? openList.map((stop) => ({ stop, state: arrivalsByStop[stop.stop_id] ?? LOADING_ARRIVALS }))
                 : undefined}
               activeId={selected?.stop_id ?? null}
-              onActivate={handleStopSelect}
+              onActivate={selectStop}
               onRemove={removeStop}
               onAddStop={room > 0 ? startAdding : undefined}
               siblings={siblingsToAdd.length}

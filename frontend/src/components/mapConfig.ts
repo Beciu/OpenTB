@@ -106,6 +106,11 @@ export const CLUSTER_OFF_ZOOM = 16;
 export const BIG_HIT_SCALE = 2;
 export const bigHitsAt = (zoom: number) => Math.round(zoom) === CLUSTER_OFF_ZOOM;
 
+// The favourites star: the button at the top of the map and the saved
+// stops on it (stopMarkers). On a 24-unit grid.
+export const STAR_GOLD = '#F5B400';
+export const STAR_PATH = 'M12 3.6l2.55 5.2 5.7.83-4.13 4.02.98 5.68L12 16.64l-5.1 2.69.98-5.68L3.75 9.63l5.7-.83z';
+
 export const MAP_TILE = {
   attribution:
     '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
