@@ -980,6 +980,20 @@ components:
           type: array
           nullable: true
           items: { $ref: '#/components/schemas/RouteVehicle' }
+        live:
+          type: string
+          enum: [ok, stale, unavailable]
+          description: |
+            `ok`: live. `stale`: info.stb isn't answering, so some or
+            all of the vehicles are the last it sent (up to 5 minutes
+            old), as of `live_as_of`. `unavailable`: nothing from
+            info.stb lately; `vehicles` is empty for that reason, not
+            because none are running.
+        live_as_of:
+          type: string
+          format: date-time
+          nullable: true
+          description: With `stale`, when the oldest list shown came; null when a direction has none.
 
     RouteFullResponse:
       type: object

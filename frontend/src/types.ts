@@ -229,6 +229,11 @@ export type RouteVehiclesResponse = {
   route: Route;
   source: 'info_stb' | 'mobi' | null;
   vehicles: RouteVehicle[] | null;
+  // `stale`: info.stb isn't answering, the vehicles are the last it sent
+  // (as of `live_as_of`, null when a direction has none); `unavailable`:
+  // none lately, the empty list doesn't mean none are running.
+  live?: 'ok' | 'stale' | 'unavailable';
+  live_as_of?: string | null;
 };
 
 /* ---------- Route shape + stops ---------- */

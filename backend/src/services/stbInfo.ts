@@ -637,6 +637,13 @@ export async function fetchVehicles(lineId: number, directionId: 0 | 1): Promise
   });
 }
 
+// The last good list of a line's direction and when it came, however
+// old, or null: the line page shows it, marked as old, while info.stb
+// is down, instead of no vehicles at all.
+export function lastGoodVehicles(lineId: number, directionId: 0 | 1): { at: number; list: Vehicle[] } | null {
+  return vehiclesLastGood.get(`v:${lineId}:${directionId}`) ?? null;
+}
+
 // Convenience: both directions in one call. Sequential, same throttle slot.
 export async function fetchVehiclesBothDirections(
   lineId: number,

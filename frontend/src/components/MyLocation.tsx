@@ -11,6 +11,89 @@ import { useT } from '../lib/i18n';
 
 export type LatLon = { lat: number; lon: number };
 
+// One watch of the phone's position for the whole app, kept from page to
+// page. Safari asks again for every new request unless the site is
+// allowed for good (aA → Website Settings → Location), and each page
+// started its own, and restarted it when the position went quiet (every
+// 30 s standing still): iPhones asked over and over. Now the browser is
+// asked once per visit, and asked again only where that asks the rider
+// nothing (askFree).
+const geo = {
+  watchId: null as number | null,
+  rewatch: null as ReturnType<typeof setTimeout> | null,
+  // The newest fix, its own time (a late reply to an older request must
+  // not move the dot back) and when it came.
+  last: null as GeolocationPosition | null,
+  lastTime: 0,
+  seen: 0,
+  lastRefresh: 0,
+  // The pages showing the position.
+  users: new Set<(p: GeolocationPosition) => void>(),
+};
+
+function takeFix(p: GeolocationPosition): boolean {
+  // A clock running ahead could otherwise hold every later fix back.
+  const at = Math.min(p.timestamp, Date.now());
+  if (at < geo.lastTime) return false;
+  geo.lastTime = at;
+  geo.seen = Date.now();
+  geo.last = p;
+  for (const f of [...geo.users]) f(p);
+  return true;
+}
+
+// Whether a new request asks the rider nothing: the Android app (it has
+// its own permission), or the browser keeps the permission as given.
+async function askFree(): Promise<boolean> {
+  if (isAndroidApp()) return true;
+  try {
+    const perms = (navigator as Navigator & {
+      permissions?: { query: (d: { name: PermissionName }) => Promise<PermissionStatus> }
+    }).permissions;
+    if (!perms?.query) return false;
+    return (await perms.query({ name: 'geolocation' as PermissionName })).state === 'granted';
+  } catch {
+    return false;
+  }
+}
+
+function stopWatch() {
+  if (geo.rewatch) { clearTimeout(geo.rewatch); geo.rewatch = null; }
+  if (geo.watchId != null) {
+    navigator.geolocation.clearWatch(geo.watchId);
+    geo.watchId = null;
+  }
+}
+
+// Follows the phone as it moves. High accuracy: the low-accuracy
+// position on Android is the network one, which can sit still for
+// minutes while the rider walks or rides. No timeout, so a slow fix
+// isn't an error. A watch keeps running after an error (GPS lost for a
+// moment), but in case the browser let it die, no fix within
+// REWATCH_MS of one starts it again, where that asks nothing.
+function startWatch() {
+  if (geo.watchId != null) return;
+  geo.watchId = navigator.geolocation.watchPosition(
+    (pp) => {
+      if (geo.rewatch) { clearTimeout(geo.rewatch); geo.rewatch = null; }
+      takeFix(pp);
+    },
+    (err) => {
+      if (err.code === 1) { stopWatch(); return; }
+      if (geo.rewatch) return;
+      geo.rewatch = setTimeout(() => {
+        geo.rewatch = null;
+        void askFree().then((free) => {
+          if (!free || geo.watchId == null) return;
+          stopWatch();
+          startWatch();
+        });
+      }, REWATCH_MS);
+    },
+    { enableHighAccuracy: true, maximumAge: 5_000 },
+  );
+}
+
 /**
  * `centreOnOpen`: the map flies to the first fix of the visit (the main
  * map). The line page keeps its view on the route and only shows the dot
@@ -61,84 +144,47 @@ export function useMyLocation({ centreOnOpen }: { centreOnOpen: boolean }) {
   // the dot.
   const attemptRef = useRef(0);
   const watchdogRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const watchIdRef = useRef<number | null>(null);
   // The attempt waiting for a first fix: the watch's fixes count for it.
   const fixRef = useRef<((p: GeolocationPosition) => void) | null>(null);
   // False once the page is gone, so a fix arriving late starts no watch.
   const aliveRef = useRef(true);
 
-  // The newest fix shown: its own time (a late reply to an older request
-  // must not move the dot back) and when it came.
-  const fixTimeRef = useRef(0);
-  const fixSeenRef = useRef(0);
-  const applyFix = (p: GeolocationPosition) => {
-    // A clock running ahead could otherwise hold every later fix back.
-    const at = Math.min(p.timestamp, Date.now());
-    if (at < fixTimeRef.current) return false;
-    fixTimeRef.current = at;
-    fixSeenRef.current = Date.now();
-    setUserLoc({ lat: p.coords.latitude, lon: p.coords.longitude });
-    return true;
-  };
-
-  const rewatchRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const unwatch = () => {
-    if (rewatchRef.current) { clearTimeout(rewatchRef.current); rewatchRef.current = null; }
-    if (watchIdRef.current != null) {
-      navigator.geolocation.clearWatch(watchIdRef.current);
-      watchIdRef.current = null;
-    }
-  };
-  // Follows the phone as it moves. High accuracy: the low-accuracy
-  // position on Android is the network one, which can sit still for
-  // minutes while the rider walks or rides. No timeout, so a slow fix
-  // isn't an error. A watch keeps running after an error (GPS lost for a
-  // moment), but in case the browser let it die, no fix within
-  // REWATCH_MS of one starts it again.
-  const watch = () => {
-    if (watchIdRef.current != null || !aliveRef.current) return;
-    watchIdRef.current = navigator.geolocation.watchPosition(
-      (pp) => {
-        if (rewatchRef.current) { clearTimeout(rewatchRef.current); rewatchRef.current = null; }
-        if (applyFix(pp)) fixRef.current?.(pp);
-      },
-      (err) => {
-        if (err.code === 1) { unwatch(); return; }
-        if (rewatchRef.current) return;
-        rewatchRef.current = setTimeout(() => { unwatch(); watch(); }, REWATCH_MS);
-      },
-      { enableHighAccuracy: true, maximumAge: 5_000 },
-    );
-  };
-
   // A followed position that went quiet: the watch starts again and a
   // one-shot fix is asked for, which is what opening the page does (a
   // restarted watch alone can stay silent for minutes, leaving the dot
   // where the rider was before switching apps). Quietly: no spinner, no
-  // flying the map.
-  const lastRefreshRef = useRef(0);
+  // flying the map. Only where that asks the rider nothing (askFree).
   const refresh = () => {
-    if (!aliveRef.current || watchIdRef.current == null) return;
-    if (Date.now() - lastRefreshRef.current < REFRESH_GAP_MS) return;
-    lastRefreshRef.current = Date.now();
-    unwatch();
-    watch();
-    navigator.geolocation.getCurrentPosition(
-      applyFix,
-      (err) => {
-        if (err.code === 1) return;
-        navigator.geolocation.getCurrentPosition(applyFix, () => {},
-          { enableHighAccuracy: false, timeout: 15_000, maximumAge: 30_000 });
-      },
-      { enableHighAccuracy: true, timeout: 15_000, maximumAge: 10_000 },
-    );
+    if (!aliveRef.current || geo.watchId == null) return;
+    if (Date.now() - geo.lastRefresh < REFRESH_GAP_MS) return;
+    geo.lastRefresh = Date.now();
+    void askFree().then((free) => {
+      if (!free || !aliveRef.current) return;
+      stopWatch();
+      startWatch();
+      navigator.geolocation.getCurrentPosition(
+        takeFix,
+        (err) => {
+          if (err.code === 1) return;
+          navigator.geolocation.getCurrentPosition(takeFix, () => {},
+            { enableHighAccuracy: false, timeout: 15_000, maximumAge: 30_000 });
+        },
+        { enableHighAccuracy: true, timeout: 15_000, maximumAge: 10_000 },
+      );
+    });
   };
 
-  // Clean up any watch on unmount. React can run this cleanup and the
-  // setup again while the page stays (seen in WebKit), so the setup marks
-  // it alive afresh.
+  // This page hears the shared watch's fixes (geo). React can run this
+  // cleanup and the setup again while the page stays (seen in WebKit), so
+  // the setup marks it alive afresh.
   useEffect(() => {
     aliveRef.current = true;
+    const hear = (p: GeolocationPosition) => {
+      setUserLoc({ lat: p.coords.latitude, lon: p.coords.longitude });
+      const f = fixRef.current;
+      if (f) { fixRef.current = null; f(p); }
+    };
+    geo.users.add(hear);
     // Back from the background (another app, the screen off), browsers
     // may have paused or dropped the watch. Some don't tell the page it
     // was hidden at all (an app's web view can stay "visible"), so a
@@ -150,18 +196,21 @@ export function useMyLocation({ centreOnOpen }: { centreOnOpen: boolean }) {
     window.addEventListener('focus', onVisible);
     window.addEventListener('pageshow', onVisible);
     const staleCheck = setInterval(() => {
-      if (document.visibilityState === 'visible' && fixSeenRef.current
-        && Date.now() - fixSeenRef.current > STALE_MS) refresh();
+      if (document.visibilityState === 'visible' && geo.seen
+        && Date.now() - geo.seen > STALE_MS) refresh();
     }, STALE_CHECK_MS);
     return () => {
       aliveRef.current = false;
+      geo.users.delete(hear);
       document.removeEventListener('visibilitychange', onVisible);
       window.removeEventListener('focus', onVisible);
       window.removeEventListener('pageshow', onVisible);
       clearInterval(staleCheck);
       if (errorTimer.current) clearTimeout(errorTimer.current);
       if (watchdogRef.current) clearTimeout(watchdogRef.current);
-      unwatch();
+      // The next page showing the position takes the watch over. It
+      // stops only where starting it again asks nothing.
+      void askFree().then((free) => { if (free && geo.users.size === 0) stopWatch(); });
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -202,9 +251,9 @@ export function useMyLocation({ centreOnOpen }: { centreOnOpen: boolean }) {
       setLocating(false);
     };
 
-    const onSuccess = (p: GeolocationPosition) => {
-      applyFix(p);
-      watch();
+    // The first fix, from this attempt or the watch (`hear`).
+    const onSuccess = () => {
+      if (aliveRef.current) startWatch();
       if (!current()) return;
       if (fixRef.current === onSuccess) fixRef.current = null;
       settle();
@@ -221,18 +270,24 @@ export function useMyLocation({ centreOnOpen }: { centreOnOpen: boolean }) {
       else if ((unavailable || err.code === 2) && !isAndroidApp()) showError('failed');
     };
     fixRef.current = onSuccess;
-    if (watchNow) watch();
+    if (watchNow) startWatch();
+    const got = (p: GeolocationPosition) => {
+      takeFix(p);
+      // Not heard as the newest fix (an older one came first): still the
+      // answer to this attempt.
+      if (fixRef.current === onSuccess) { fixRef.current = null; onSuccess(); }
+    };
 
     // Try high-accuracy first; on non-permission failures retry coarse
     // before giving up. Some Chromium builds only route the coarse
     // path through their OS resolver.
     navigator.geolocation.getCurrentPosition(
-      onSuccess,
+      got,
       (err) => {
         if (err.code === 1) { giveUp(err); return; }
         unavailable = err.code === 2;
         navigator.geolocation.getCurrentPosition(
-          onSuccess,
+          got,
           giveUp,
           { enableHighAccuracy: false, timeout: 15_000, maximumAge: 300_000 },
         );
@@ -248,8 +303,22 @@ export function useMyLocation({ centreOnOpen }: { centreOnOpen: boolean }) {
   // permission already refused skips it. The button stays either way: a
   // tap then says how to allow location (LocateError). Hiding it left
   // iPhone users with a button that vanished when tapped, and no reason.
+  //
+  // Followed already (from another page, the map or a line): no new
+  // request, which Safari asks about again unless the site is allowed
+  // for good (aA → Website Settings), on every page opened.
   useEffect(() => {
     if (!geoSupported || !secure) return;
+    if (geo.watchId != null) {
+      const p = geo.last;
+      if (p) {
+        setUserLoc({ lat: p.coords.latitude, lon: p.coords.longitude });
+        centreOnFirstFix();
+      } else {
+        fixRef.current = () => centreOnFirstFix();
+      }
+      return;
+    }
     if (isAndroidApp()) { locate(true, true); return; }
     const perms = (navigator as Navigator & {
       permissions?: { query: (d: { name: PermissionName }) => Promise<PermissionStatus> }
@@ -263,9 +332,13 @@ export function useMyLocation({ centreOnOpen }: { centreOnOpen: boolean }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [geoSupported, secure, centreOnFirstFix]);
 
-  /** The locate-me button: fly to the fix we have, or get one. */
+  /**
+   * The locate-me button: fly to the fix we have, or get one. A fix gone
+   * quiet is asked for afresh too: where that would ask the rider, it
+   * isn't refreshed by itself (refresh), and a tap may ask.
+   */
   const onLocateTap = () => {
-    if (userLoc && !locating) setUserVersion((v) => v + 1);
+    if (userLoc && !locating && Date.now() - geo.seen <= STALE_MS) setUserVersion((v) => v + 1);
     else locate();
   };
 

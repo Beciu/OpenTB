@@ -73,6 +73,12 @@ const RO: Record<string, string> = {
     'Reparat: după o actualizare în fundal, stațiile deschise rămân deschise, iar cardul „Ce e nou” nu se mai închide singur.',
   'Fixed: the back button closes only the panel on top, such as a line’s timetable over its stop.':
     'Reparat: butonul Înapoi închide doar panoul de deasupra, de exemplu programul unei linii peste stația ei.',
+  'Fixed: when STB stops sending live positions, a line’s page says so and shows where its vehicles were last, instead of “0 vehicles”.':
+    'Reparat: când STB nu mai trimite pozițiile în timp real, pagina liniei spune asta și arată unde au fost vehiculele ultima dată, în loc de „0 vehicule”.',
+  'Fixed: the browser’s translation no longer mangles OpenTB (such as “21 de ani” for tram 21). OpenTB has its own Romanian and English in Settings.':
+    'Reparat: traducerea browserului nu mai strică OpenTB (de exemplu „21 de ani” pentru tramvaiul 21). OpenTB are propria română și engleză în Setări.',
+  'Fixed: on iPhones, OpenTB asks for your location once when you open it, not again on every page and every half minute.':
+    'Reparat: pe iPhone, OpenTB îți cere locația o singură dată când îl deschizi, nu la fiecare pagină și la fiecare jumătate de minut.',
   'Just added': 'Adăugat acum',
   // --- Navigation / page titles
   'Map': 'Hartă',
@@ -256,6 +262,14 @@ const RO: Record<string, string> = {
   '{n} vehicles live · {stops} stops': '{n:de} vehicule în circulație · {stops:de} stații',
   '{n} vehicle live · {stops} stops': '{n} vehicul în circulație · {stops:de} stații',
   '{n} stops · timetable only': '{n:de} stații · doar orar',
+  '{stops} stops · no live positions': '{stops:de} stații · fără poziții în timp real',
+  '{stops} stops · loading vehicles…': '{stops:de} stații · se încarcă vehiculele…',
+  'STB isn’t sending live positions right now, so no vehicles are shown. They’ll come back by themselves.':
+    'STB nu trimite acum pozițiile în timp real, așa că nu apar vehicule. Revin de la sine.',
+  'STB isn’t sending live positions right now. Vehicles are shown where they were at {time}.':
+    'STB nu trimite acum pozițiile în timp real. Vehiculele apar unde erau la {time}.',
+  'STB isn’t sending every vehicle’s position right now. Some may be missing.':
+    'STB nu trimite acum pozițiile tuturor vehiculelor. Unele pot lipsi.',
   'Both': 'Ambele',
   'Show both directions': 'Arată ambele sensuri',
   'Show every direction': 'Arată toate direcțiile',

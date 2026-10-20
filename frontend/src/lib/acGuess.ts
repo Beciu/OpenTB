@@ -175,6 +175,8 @@ export async function guessNearby(now = Date.now()): Promise<VehicleGuess | null
   const fleets = await Promise.all(lines.map(async (line) => {
     try {
       const res = await fetchRouteVehicles(line.routeId);
+      // Positions minutes old (info.stb down) can't tell which one you're on.
+      if (res.live === 'stale') return [];
       return (res.vehicles ?? []).map((v) => ({ v, line }));
     } catch {
       return [];

@@ -18,6 +18,7 @@ import { db } from '../db/client.js';
 import { routes as routesTable, routePolyline as routePolylineTable } from '../db/schema.js';
 import {
   fetchVehicles,
+  lastGoodVehicles,
   type LineDirectionStop,
   type Vehicle as StbVehicle,
 } from '../services/stbInfo.js';
@@ -430,6 +431,22 @@ type EnrichedVehicle = {
   ac: AcStatus;
 };
 
+// Whether the vehicles are live: `ok`; `stale` — info.stb isn't
+// answering (it dropped every connection for a few minutes on
+// 2026-10-20), so some or all of them are the last ones it sent, as of
+// `asOf` (null when a direction has none at all); `unavailable` —
+// nothing from info.stb lately. The line page said "0 vehicles" and
+// looked real.
+type LiveStatus = 'ok' | 'stale' | 'unavailable';
+type VehiclesResult = { vehicles: EnrichedVehicle[] | null; live: LiveStatus; asOf: number | null };
+// A list older than this is no longer live (info.stb's own cache is
+// 10 s); up to VEHICLES_SHOWN_OLD_MS old it is still shown, marked.
+const VEHICLES_FRESH_MS = 30_000;
+const VEHICLES_SHOWN_OLD_MS = 5 * 60_000;
+// The longest a line's vehicles wait for info.stb (it answers in well
+// under a second when it is up).
+const VEHICLES_WAIT_MS = 6_000;
+
 // Heavy-lifting: fetch raw vehicles for all (stb_id × direction) pairs
 // belonging to this route, enrich with model + AC + on_board, and
 // return the flat list. Returns `null` when the route's class makes
@@ -445,10 +462,10 @@ type EnrichedVehicle = {
 async function enrichedVehiclesFor(
   route: RouteRow,
   dirs: Array<0 | 1>,
-): Promise<EnrichedVehicle[] | null> {
+): Promise<VehiclesResult> {
   const cls = classifyRouteType(route.routeType);
   const policy = getPolicy(cls);
-  if (policy.liveVehicles === 'none') return null;
+  if (policy.liveVehicles === 'none') return { vehicles: null, live: 'ok', asOf: null };
 
   // mo-bi dataset for passenger-count enrichment. Used regardless of
   // which side serves the vehicle positions.
@@ -464,25 +481,57 @@ async function enrichedVehiclesFor(
 
   const lineId = route.infoStbLineId;
   if (lineId == null) {
-    return mobiVehiclesFor(route, dirs, datasetByThId);
+    // mo-bi serves its last known data by itself.
+    return { vehicles: await mobiVehiclesFor(route, dirs, datasetByThId), live: 'ok', asOf: null };
   }
 
   // Mode-A: info.stb vehicles. Skip the fetch loop entirely when
   // info.stb is unhealthy — every call would burn a ~15s timeout
-  // otherwise. Return an empty list; route capability stays
-  // `live_vehicles: true` so the frontend keeps the layer mounted and
-  // will repopulate when the upstream recovers.
+  // otherwise — and show the last list it sent, marked (`live`).
+  // Route capability stays `live_vehicles: true` so the frontend keeps
+  // the layer mounted and will repopulate when the upstream recovers.
   const rawVehicleResults: StbVehicle[][] = [];
+  // One direction after the other (one throttle slot), but no waiting
+  // past VEHICLES_WAIT_MS: info.stb not answering took ~20 s a direction,
+  // past the app's own timeout, so the page never heard and kept "0
+  // vehicles". The requests go on and fill the cache for the next poll.
+  let fetched: Array<StbVehicle[] | null> = dirs.map(() => null);
   if (upstreamHealth.isHealthy('info_stb')) {
-    for (const d of dirs) {
-      try {
-        const v = await fetchVehicles(lineId, d);
-        rawVehicleResults.push(v.map((vv) => Object.assign(vv, { __dir: d })));
-      } catch (err) {
-        log.warn('vehicles fetch failed', { routeId: route.routeId, lineId, dir: d, err: String(err) });
+    const all = (async () => {
+      const out: Array<StbVehicle[] | null> = [];
+      for (const d of dirs) {
+        out.push(await fetchVehicles(lineId, d).catch((err) => {
+          log.warn('vehicles fetch failed', { routeId: route.routeId, lineId, dir: d, err: String(err) });
+          return null;
+        }));
       }
-    }
+      return out;
+    })();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<null>((r) => { timer = setTimeout(() => r(null), VEHICLES_WAIT_MS); });
+    fetched = (await Promise.race([all, late])) ?? fetched;
+    clearTimeout(timer);
   }
+  let missing = 0;
+  let old = false;
+  let asOf: number | null = null;
+  for (const [i, d] of dirs.entries()) {
+    let v = fetched[i];
+    // fetchVehicles serves the last good list for a minute after a
+    // failure as well: its age tells either way.
+    const last = lastGoodVehicles(lineId, d);
+    const age = last ? Date.now() - last.at : Infinity;
+    if (v == null && last && age <= VEHICLES_SHOWN_OLD_MS) v = last.list;
+    if (v == null) { missing++; continue; }
+    if (last && age > VEHICLES_FRESH_MS) {
+      old = true;
+      asOf = asOf == null ? last.at : Math.min(asOf, last.at);
+    }
+    // Copies: the cached list is served again on the next poll.
+    rawVehicleResults.push(v.map((vv) => ({ ...vv, __dir: d })));
+  }
+  const live: LiveStatus = missing === dirs.length ? 'unavailable' : missing > 0 || old ? 'stale' : 'ok';
+  if (missing > 0) asOf = null;
 
   const out: EnrichedVehicle[] = [];
   for (const list of rawVehicleResults) {
@@ -509,7 +558,7 @@ async function enrichedVehiclesFor(
       });
     }
   }
-  return out;
+  return { vehicles: out, live, asOf };
 }
 
 // mo-bi-sourced vehicles for mode-B routes. Filters citywide mo-bi
@@ -602,7 +651,7 @@ routesRouter.get('/routes/:routeId/vehicles', async (c) => {
 
   const dirParam = c.req.query('dir');
   const dirs: Array<0 | 1> = dirParam === '0' ? [0] : dirParam === '1' ? [1] : [0, 1];
-  const vehicles = await enrichedVehiclesFor(route, dirs);
+  const { vehicles, live, asOf } = await enrichedVehiclesFor(route, dirs);
   const poly = await getEffectivePolylineFor(route.routeId);
   // Disclosure of which upstream produced the vehicle list. Mode-A
   // routes (info.stb-mapped) source vehicles from info.stb; mode-B
@@ -614,6 +663,8 @@ routesRouter.get('/routes/:routeId/vehicles', async (c) => {
     route: routeShape(route, route.alertDeviationState, poly.isDeviated),
     source,
     vehicles,
+    live,
+    live_as_of: asOf == null ? null : new Date(asOf).toISOString(),
   });
 });
 
@@ -635,7 +686,7 @@ routesRouter.get('/routes/:routeId/full', async (c) => {
   // Vehicles run on info.stb's vehicles endpoint and apply only to
   // mode-A routes — enrichedVehiclesFor returns null for routes that
   // can't have live vehicles. Fan out concurrently with shape/stops.
-  const vehiclesPromise = enrichedVehiclesFor(route, [0, 1]);
+  const vehiclesPromise = enrichedVehiclesFor(route, [0, 1]).then((r) => r.vehicles);
 
   // Mode-B (no info.stb mapping) → GTFS shape + GTFS stops.
   if (lineId == null) {

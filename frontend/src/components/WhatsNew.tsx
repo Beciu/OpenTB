@@ -31,6 +31,9 @@ const CHANGES: Change[] = [
   { icon: 'stop', added: 2, text: 'Fixed: with several stops open, closing or adding one, or changing the vehicle filter, could close the others.' },
   { icon: 'phone', added: 2, text: 'Fixed: after an update in the background, the stops you had open stay open, and the What’s new card no longer closes by itself.' },
   { icon: 'phone', added: 2, text: 'Fixed: the back button closes only the panel on top, such as a line’s timetable over its stop.' },
+  { icon: 'bus', added: 3, text: 'Fixed: when STB stops sending live positions, a line’s page says so and shows where its vehicles were last, instead of “0 vehicles”.' },
+  { icon: 'phone', added: 3, text: 'Fixed: the browser’s translation no longer mangles OpenTB (such as “21 de ani” for tram 21). OpenTB has its own Romanian and English in Settings.' },
+  { icon: 'phone', added: 3, text: 'Fixed: on iPhones, OpenTB asks for your location once when you open it, not again on every page and every half minute.' },
 ];
 
 const ROUND = Math.max(0, ...CHANGES.map((c) => c.added ?? 0));

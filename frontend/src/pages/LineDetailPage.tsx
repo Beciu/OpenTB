@@ -96,6 +96,8 @@ export function LineDetailPage() {
   const [vehicles, setVehicles] = useState<RouteVehicle[] | null>(null);
   const [vehiclesSource, setVehiclesSource] = useState<'info_stb' | 'mobi' | null>(null);
   const [vehiclesUpdatedAt, setVehiclesUpdatedAt] = useState<number | null>(null);
+  // Whether info.stb is sending positions (types.ts RouteVehiclesResponse).
+  const [vehiclesLive, setVehiclesLive] = useState<{ live: 'ok' | 'stale' | 'unavailable'; asOf: string | null }>({ live: 'ok', asOf: null });
   const [direction, setDirection] = useState<Direction>(directionFromUrl);
 
   // Re-sync direction when the URL changes. React Router reuses the
@@ -229,6 +231,7 @@ export function LineDetailPage() {
       setVehicles(null);
       setVehiclesSource(null);
     }
+    setVehiclesLive({ live: 'ok', asOf: null });
     // New stop (or none) — drop stale arrivals so the loading skeleton
     // replaces the previous stop's data during the new fetch.
     setArrivals(null); setArrivalsError(null); setArrivalsUpdatedAt(null);
@@ -257,6 +260,7 @@ export function LineDetailPage() {
       if (veh.status === 'fulfilled' && veh.value) {
         setVehicles(veh.value.vehicles ?? []);
         setVehiclesSource(veh.value.source ?? null);
+        setVehiclesLive({ live: veh.value.live ?? 'ok', asOf: veh.value.live_as_of ?? null });
         setVehiclesUpdatedAt(now);
       }
       if (selectedStop) {
@@ -491,8 +495,13 @@ export function LineDetailPage() {
 
   const liveCapable = !group && (route?.capabilities.live_vehicles ?? false);
   const ready = group ? branches != null : shape != null;
+  const liveDown = liveCapable && vehiclesLive.live === 'unavailable';
   const subtitle = route
-    ? liveCapable
+    ? liveDown
+      ? t('{stops} stops · no live positions', { stops: routeStops.length })
+      : liveCapable && vehicles == null
+      ? t('{stops} stops · loading vehicles…', { stops: routeStops.length })
+      : liveCapable
       ? t(
           directionVehicles.length === 1
             ? '{n} vehicle live · {stops} stops'
@@ -554,6 +563,18 @@ export function LineDetailPage() {
         />
         {bellNote && (
           <p role="status" className="px-4 pt-2 text-[12px] text-[color:var(--color-danger)]">{bellNote}</p>
+        )}
+        {/* info.stb not answering: "0 vehicles" looked real (2026-10-20). */}
+        {liveCapable && vehiclesLive.live !== 'ok' && (
+          <p role="status" className="px-4 pt-2 text-[12px] text-[color:var(--color-warn)]">
+            {liveDown
+              ? t('STB isn’t sending live positions right now, so no vehicles are shown. They’ll come back by themselves.')
+              : vehiclesLive.asOf
+              ? t('STB isn’t sending live positions right now. Vehicles are shown where they were at {time}.', {
+                  time: new Date(vehiclesLive.asOf).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' }),
+                })
+              : t('STB isn’t sending every vehicle’s position right now. Some may be missing.')}
+          </p>
         )}
 
         {group ? (

@@ -1,7 +1,12 @@
 <!doctype html>
-<html lang="en">
+<!-- No browser translation: the app has its own Romanian and English,
+     and Safari took the Romanian page for English and "translated" it
+     ("21" → "21 de ani", "Tip" → "Sfat"); translating also stops React
+     from updating the text it replaced. main.tsx sets lang. -->
+<html lang="en" translate="no" class="notranslate">
   <head>
     <meta charset="UTF-8" />
+    <meta name="google" content="notranslate" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#1c2027" />
     <!-- Defaults for logo style C; main.tsx swaps all three to the style
