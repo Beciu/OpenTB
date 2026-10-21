@@ -1,5 +1,5 @@
 import { Hono } from 'hono';
-import { getActiveAlerts } from '../services/alertsSync.js';
+import { getActiveAlerts, lastFeedAlertAt } from '../services/alertsSync.js';
 import { lineIncidents } from '../services/alertClassifier.js';
 import { db } from '../db/client.js';
 import { routes as routesTable } from '../db/schema.js';
@@ -8,6 +8,11 @@ import { alertAliasesByRouteId, routeGroup } from '../services/routeOverrides.js
 import { log } from '../log.js';
 
 export const alertsRouter = new Hono();
+
+// Bucharest always has a few disruptions on the feed, and STB keeps old
+// ones there for days, so an empty feed for this long means STB stopped
+// sending alerts rather than that everything runs normally.
+const FEED_QUIET_MS = 6 * 3600 * 1000;
 
 // Reads from the `alerts` table populated by the 60 s poller. The poller
 // writes once per minute regardless of how many clients are watching, so
@@ -94,7 +99,14 @@ alertsRouter.get('/alerts', async (c) => {
           resolved_at: i.resolvedAt,
         }]),
     );
-    return c.json({ notifications: filtered, line_incidents });
+    // Set only when STB has sent nothing for FEED_QUIET_MS: when it last
+    // sent any alert, so the app doesn't say "all running normally".
+    let feed_quiet_since: string | null = null;
+    if (all_.length === 0) {
+      const last = await lastFeedAlertAt();
+      if (last && Date.now() - last.getTime() > FEED_QUIET_MS) feed_quiet_since = last.toISOString();
+    }
+    return c.json({ notifications: filtered, line_incidents, feed_quiet_since });
   } catch (err) {
     log.warn('alerts read failed', { err: String(err) });
     return c.json({ error: 'ALERTS_UNAVAILABLE' }, 503);

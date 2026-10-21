@@ -3,7 +3,7 @@
 // drops out upstream disappears within one missed poll, not flapping on
 // a single transient failure.
 
-import { sql, gt } from 'drizzle-orm';
+import { sql, gt, max } from 'drizzle-orm';
 import { db } from '../db/client.js';
 import { alerts, routes } from '../db/schema.js';
 import { fetchAlerts, type StbAlert, type StbAlertsResponse } from './stb.js';
@@ -182,6 +182,14 @@ export async function getActiveAlerts(): Promise<StbAlertsResponse> {
     .where(gt(alerts.lastSeenAt, new Date(Date.now() - ACTIVE_WINDOW_MS)))
     .orderBy(sql`${alerts.createdAt} DESC NULLS LAST`);
   return { notifications: rows as StbAlert[] };
+}
+
+// When STB last sent any alert at all: the newest last_seen_at in the
+// table (every poll that gets alerts refreshes it). null on a fresh
+// install that never got one.
+export async function lastFeedAlertAt(): Promise<Date | null> {
+  const [row] = await db.select({ at: max(alerts.lastSeenAt) }).from(alerts);
+  return row?.at ?? null;
 }
 
 // Internal read for per-route deviation aggregation. Returns the DB-

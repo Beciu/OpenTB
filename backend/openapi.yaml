@@ -1233,6 +1233,15 @@ components:
             out from every active alert, whatever `since` / `until` say;
             `routeId` limits it to that route's names.
           additionalProperties: { $ref: '#/components/schemas/LineIncident' }
+        feed_quiet_since:
+          type: string
+          format: date-time
+          nullable: true
+          description: |
+            Set when STB's feed has had no alerts at all for 6 hours or
+            more: when it last sent one. STB keeps alerts on the feed for
+            days, so this means the feed has stopped, not that nothing is
+            wrong. null otherwise.
 
     OpeningHours:
       type: string

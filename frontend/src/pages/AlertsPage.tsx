@@ -16,6 +16,8 @@ export function AlertsPage() {
   const [alerts, setAlerts] = useState<Alert[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
+  // When STB last sent any alert, once its feed has stayed empty for hours.
+  const [quietSince, setQuietSince] = useState<Date | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -24,6 +26,7 @@ export function AlertsPage() {
         const a = await fetchAlerts();
         if (!cancelled) {
           setAlerts(a.notifications ?? []);
+          setQuietSince(a.feed_quiet_since ? new Date(a.feed_quiet_since) : null);
           setError(null);
           setUpdatedAt(new Date());
         }
@@ -43,7 +46,7 @@ export function AlertsPage() {
         subtitle={
           error ? t('Couldn’t reach the alerts feed.') :
           alerts === null ? t('Fetching from STB…') :
-          alerts.length === 0 ? t('All systems running normally.') :
+          alerts.length === 0 ? (quietSince ? t('STB isn’t sending alerts right now.') : t('All systems running normally.')) :
           t(alerts.length === 1 ? '{n} active alert' : '{n} active alerts', { n: alerts.length }) +
             (updatedAt ? t(' · just updated') : '')
         }
@@ -56,7 +59,29 @@ export function AlertsPage() {
           </div>
         )}
         {!error && alerts === null && <Loading />}
-        {!error && alerts && alerts.length === 0 && (
+        {!error && alerts && alerts.length === 0 && quietSince && (
+          <div className="card p-5 flex items-center gap-4" role="status">
+            <div className="
+              w-10 h-10 rounded-full shrink-0
+              bg-[rgb(251_191_36/0.15)]
+              flex items-center justify-center
+              text-[color:var(--color-warn)]
+            ">
+              <QuietIcon />
+            </div>
+            <div>
+              <p className="text-[14px] font-semibold text-[color:var(--color-text-1)]">
+                {t('STB isn’t sending alerts right now')}
+              </p>
+              <p className="text-[12px] text-[color:var(--color-text-2)] mt-0.5">
+                {t('Its feed has been empty since {time}, so there may be disruptions it isn’t reporting.', {
+                  time: formatRelativeDate(quietSince.getTime(), locale),
+                })}
+              </p>
+            </div>
+          </div>
+        )}
+        {!error && alerts && alerts.length === 0 && !quietSince && (
           <div className="card p-5 flex items-center gap-4">
             <div className="
               w-10 h-10 rounded-full
@@ -167,6 +192,16 @@ function Loading() {
         </div>
       ))}
     </div>
+  );
+}
+
+function QuietIcon() {
+  return (
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <path d="M12 8v5M12 16.5v.01" />
+      <circle cx="12" cy="12" r="9" />
+    </svg>
   );
 }
 

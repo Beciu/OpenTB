@@ -282,6 +282,9 @@ export type AlertsResponse = {
   notifications?: Alert[];
   // By line name.
   line_incidents?: Record<string, LineIncident>;
+  // When STB last sent any alert, set only once its feed has been empty
+  // for hours (it has stopped, rather than nothing being wrong).
+  feed_quiet_since?: string | null;
 };
 
 /* ---------- AC reports ---------- */

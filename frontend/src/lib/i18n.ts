@@ -79,6 +79,8 @@ const RO: Record<string, string> = {
     'Reparat: traducerea browserului nu mai strică OpenTB (de exemplu „21 de ani” pentru tramvaiul 21). OpenTB are propria română și engleză în Setări.',
   'Fixed: on iPhones, OpenTB asks for your location once when you open it, not again on every page and every half minute.':
     'Reparat: pe iPhone, OpenTB îți cere locația o singură dată când îl deschizi, nu la fiecare pagină și la fiecare jumătate de minut.',
+  'Fixed: when STB’s alerts feed has been empty for hours, the Alerts tab says STB isn’t sending alerts, instead of “all running normally”.':
+    'Reparat: când fluxul de anunțuri STB e gol de ore întregi, fila Anunțuri spune că STB nu trimite anunțuri, în loc de „totul funcționează normal”.',
   'Just added': 'Adăugat acum',
   // --- Navigation / page titles
   'Map': 'Hartă',
@@ -289,6 +291,10 @@ const RO: Record<string, string> = {
   'Couldn’t reach the alerts feed.': 'Fluxul de anunțuri nu poate fi accesat.',
   'Fetching from STB…': 'Se preiau datele de la STB…',
   'All systems running normally.': 'Totul funcționează normal.',
+  'STB isn’t sending alerts right now.': 'STB nu trimite anunțuri acum.',
+  'STB isn’t sending alerts right now': 'STB nu trimite anunțuri acum',
+  'Its feed has been empty since {time}, so there may be disruptions it isn’t reporting.':
+    'Fluxul e gol din {time}, deci pot exista perturbări pe care nu le anunță.',
   '{n} active alert': '{n} anunț activ',
   '{n} active alerts': '{n:de} anunțuri active',
   ' · just updated': ' · tocmai actualizat',
