@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { fetchThrottleLog, type ThrottleLog as Log } from '../api';
+import { KIND_LABEL, deviceKind } from '../lib/admin';
 import { useLang, useT, type Translate } from '../lib/i18n';
 
 // Settings → info.stb limits: every time info.stb throttled this server
@@ -44,8 +45,12 @@ export function ThrottleLog() {
   const date = new Intl.DateTimeFormat(locale, { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'Europe/Bucharest' });
   const dayLabel = (day: string) => date.format(new Date(`${day}T12:00:00Z`));
   const n = (x: number) => x.toLocaleString(lang);
-  const who = (d: { id: string; name: string | null }) =>
-    d.id === 'server' ? t('The server itself') : d.name ?? t('Unnamed device ({id})', { id: d.id.slice(-6) });
+  // Each device says what it uses: the Android app (APK) or a browser (PWA).
+  const who = (d: { id: string; name: string | null }) => {
+    if (d.id === 'server') return t('The server itself');
+    const kind = deviceKind(d.id);
+    return (d.name ?? t('Unnamed device ({id})', { id: d.id.slice(-6) })) + (kind ? ` · ${KIND_LABEL[kind]}` : '');
+  };
   const want = fold(q);
   const matches = (d: { id: string; name: string | null }) => !want || fold(who(d)).includes(want);
   const devices = log.by_device.filter(matches);

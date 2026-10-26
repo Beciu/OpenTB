@@ -193,7 +193,7 @@ export function MapPage() {
   const [adding, setAdding] = useState(false);
   const addingRef = useRef(false);
   addingRef.current = adding;
-  const { userLoc, userVersion, locating, canLocate, onLocateTap, locateError } = useMyLocation({ centreOnOpen: true });
+  const { userLoc, userVersion, tapVersion, locating, canLocate, onLocateTap, locateError } = useMyLocation({ centreOnOpen: true });
   const [focusTarget, setFocusTarget] = useState<FocusTarget | null>(null);
   // Every pick of a stop or mode, even the one already selected, puts the
   // map back to following its approaching vehicles (MapView).
@@ -730,6 +730,7 @@ export function MapPage() {
           onMapClick={handleMapClick}
           userLocation={userLoc}
           flyToUserVersion={userVersion}
+          locateTapVersion={tapVersion}
           focusTarget={focusTarget}
           followKey={followKey}
           sheetFolded={fitFolded}

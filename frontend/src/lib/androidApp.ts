@@ -33,6 +33,16 @@ export function syncAppIcon(style: string): void {
   tellApp(`icon/${style}`);
 }
 
+// Apps that can restart themselves (from 0.3.0's APKs) add
+// "OpenTBRestart" to the user agent; older ones ignore the message.
+export const canRestartApp = (): boolean =>
+  isAndroidApp() && /\bOpenTBRestart\b/.test(navigator.userAgent);
+
+// Restarts the app, switching the home-screen icon to the chosen logo first.
+export function restartApp(): void {
+  if (canRestartApp()) tellApp('restart');
+}
+
 // The app hands the phone's own name ("Andrei's phone", from Android's
 // settings) to the page in the address's #fragment, which never reaches
 // the server. It fills the device's name when that is still empty, kept
@@ -57,6 +67,14 @@ export const appVersion = (): string | null =>
   /OpenTBAndroid\/([0-9][0-9A-Za-z.-]*)/.exec(navigator.userAgent)?.[1] ?? null;
 
 const RELEASES = 'https://api.github.com/repos/Beciu/OpenTB/releases/latest';
+// The APKs this server hands out (backend routes/appUpdate).
+const SERVER_LATEST = '/api/v1/app/latest';
+
+// Apps that download updates from the OpenTB server ("OpenTBServerUpdate",
+// from 0.3.0's APKs). Older ones only ask GitHub, which hides the
+// releases since the repository went private.
+export const updatesFromServer = (): boolean =>
+  isAndroidApp() && /\bOpenTBServerUpdate\b/.test(navigator.userAgent);
 
 // 1 if a > b, -1 if a < b, 0 if equal ("0.2.10" > "0.2.9").
 export function compareVersions(a: string, b: string): number {
@@ -71,9 +89,15 @@ export function compareVersions(a: string, b: string): number {
 
 export type AppUpdate = { current: string; latest: string; tag: string; newer: boolean };
 
-// The latest release on GitHub (tagged "v<version>"), compared with this app.
+// The newest APK on this server, else the latest release on GitHub
+// (tagged "v<version>"), compared with this app.
 export async function checkAppUpdate(): Promise<AppUpdate> {
   const current = appVersion() ?? '0';
+  try {
+    const res = await fetch(SERVER_LATEST, { headers: { Accept: 'application/json' }, cache: 'no-store' });
+    const v = res.ok ? ((await res.json()) as { version?: string }).version : undefined;
+    if (v) return { current, latest: v, tag: `v${v}`, newer: compareVersions(v, current) > 0 };
+  } catch { /* GitHub then */ }
   const res = await fetch(RELEASES, { headers: { Accept: 'application/vnd.github+json' } });
   if (!res.ok) throw new Error(`GitHub ${res.status}`);
   const rel = await res.json() as { tag_name?: string };
@@ -84,3 +108,15 @@ export async function checkAppUpdate(): Promise<AppUpdate> {
 
 // The app downloads the release's APK and opens Android's installer.
 export const installAppUpdate = (tag: string) => tellApp(`update/install?tag=${encodeURIComponent(tag)}`);
+
+// ---- Admin links between the app and the phone's browser ------------------
+// Apps that open a page of this server in the phone's browser
+// (opentb-app://browser) add "OpenTBAdminLink"; the browser opens the app
+// with opentb://admin-link?code=… (MainActivity).
+export const canOpenBrowser = (): boolean =>
+  isAndroidApp() && /\bOpenTBAdminLink\b/.test(navigator.userAgent);
+export const openInBrowser = (url: string) => tellApp(`browser?url=${encodeURIComponent(url)}`);
+/** A browser on an Android phone, where the OpenTB app may be installed too. */
+export const androidBrowser = (): boolean =>
+  !isAndroidApp() && /Android/i.test(navigator.userAgent);
+export const appLinkUrl = (code: string) => `opentb://admin-link?code=${encodeURIComponent(code)}`;

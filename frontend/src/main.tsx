@@ -5,8 +5,12 @@ import './lib/appState';
 // This device's id, taken from the Android app's #fragment before the
 // phone's name is read from it.
 import './lib/deviceId';
+// A link carrying an admin link code is redeemed as the page opens.
+import './lib/adminKey';
 // No page zoom in the installed app; the map still zooms.
 import './lib/noPageZoom';
+// Leaflet flights cut short end properly (lines redrawn at the new zoom).
+import './lib/flyEnd';
 import { lazy, StrictMode, Suspense } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Route, Routes, Navigate } from 'react-router-dom';

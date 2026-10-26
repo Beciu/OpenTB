@@ -99,6 +99,10 @@ export const config = {
   // address it points at is from the server's own network: the router
   // handing a home device's call to that name back inside (services/admin).
   publicHost: (process.env.PUBLIC_HOST ?? '').trim(),
+  // ADMIN_LAN=on: every device on the server's own network is an admin too,
+  // as before admin people existed (services/admins). Off by default: it
+  // makes guests on your Wi-Fi admins.
+  adminLan: /^(1|true|yes|on)$/i.test(process.env.ADMIN_LAN ?? ''),
   rateLimit: {
     windowMs: num(process.env.RATE_LIMIT_WINDOW_MS, 60_000),
     max: num(process.env.RATE_LIMIT_MAX, 1800),

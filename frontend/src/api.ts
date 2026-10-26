@@ -18,6 +18,7 @@ import type {
 } from './types';
 import { MAX_WEATHER_HOURS, useSettings } from './store';
 import { DEVICE_HEADER, deviceId } from './lib/deviceId';
+import { adminHeaders } from './lib/adminKey';
 
 class HttpError extends Error {
   status: number;
@@ -46,7 +47,13 @@ async function getJSON<T>(url: string, init?: RequestInit & { timeoutMs?: number
   const res = await fetch(url, {
     ...rest,
     signal: withTimeout(rest.signal ?? undefined, timeoutMs),
-    headers: { Accept: 'application/json', [DEVICE_HEADER]: deviceId, ...(rest.headers || {}) },
+    headers: {
+      Accept: 'application/json',
+      [DEVICE_HEADER]: deviceId,
+      // The admin key goes to the admin pages only.
+      ...(url.startsWith('/api/v1/admin/') ? adminHeaders() : {}),
+      ...(rest.headers || {}),
+    },
   });
   if (!res.ok) {
     let code: string | null = null;
@@ -60,6 +67,7 @@ async function getJSON<T>(url: string, init?: RequestInit & { timeoutMs?: number
     } catch { /* keep default message */ }
     throw new HttpError(res.status, code, `${url} → ${message}`);
   }
+  if (res.status === 204) return undefined as T;   // done, nothing to say
   return res.json() as Promise<T>;
 }
 
@@ -256,11 +264,43 @@ export async function postDeviceName(name: string, was: string | null): Promise<
   if (!res.ok) throw new Error(`devices ${res.status}`);
 }
 
-// Whether this device sees the admin pages (backend services/admin): one
-// calling from the server's own network.
-export function fetchAdminMe(signal?: AbortSignal): Promise<{ admin: boolean; own_network: boolean }> {
-  return getJSON<{ admin: boolean; own_network: boolean }>('/api/v1/admin/me', { signal });
+// Whether this device sees the admin pages (backend services/admin), and
+// how: as an admin person's client, or through ADMIN_LAN.
+export type AdminPerson = { id: string; name: string; owner: boolean };
+export type AdminMe = {
+  admin: boolean; via: 'person' | 'lan' | null; person: AdminPerson | null; client: string | null;
+  can_claim: boolean; own_network: boolean; lan_admin: boolean;
+};
+export function fetchAdminMe(signal?: AbortSignal): Promise<AdminMe> {
+  return getJSON<AdminMe>('/api/v1/admin/me', { signal });
 }
+
+// The admin people and their clients (backend routes/admins).
+export type AdminClient = {
+  id: string; kind: 'apk' | 'pwa'; device_id: string | null; device_name: string | null;
+  host: string | null; created: string; last_seen: string; me: boolean;
+};
+export type AdminPeople = Array<AdminPerson & { created: string; me: boolean; clients: AdminClient[] }>;
+export type AdminLink = { code: string; expires_at: string };
+export type AdminLogEntry = { at: string; what: string; by: string | null; device: string | null; target: string | null };
+
+const sendJSON = <T,>(method: string, url: string, body?: unknown) =>
+  getJSON<T>(url, {
+    method,
+    ...(body === undefined ? {} : { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
+  });
+
+export const fetchAdminPeople = () => getJSON<{ people: AdminPeople }>('/api/v1/admin/people').then((r) => r.people);
+export const fetchAdminLog = () => getJSON<{ entries: AdminLogEntry[] }>('/api/v1/admin/log').then((r) => r.entries);
+/** A one-time code that links another client: to yourself, or (owner) to `person`. */
+export const makeAdminLink = (person?: string) => sendJSON<AdminLink>('POST', '/api/v1/admin/link', person ? { person } : {});
+export const addAdminPerson = (name: string) =>
+  sendJSON<{ person: AdminPerson } & AdminLink>('POST', '/api/v1/admin/people', { name });
+export const removeAdminPerson = (id: string) => sendJSON<void>('DELETE', `/api/v1/admin/people/${encodeURIComponent(id)}`);
+export const removeAdminClient = (id: string) => sendJSON<void>('DELETE', `/api/v1/admin/clients/${encodeURIComponent(id)}`);
+/** The first person claims the server, from its own network. */
+export const claimServer = (name: string) =>
+  sendJSON<{ key: string; person: AdminPerson }>('POST', '/api/v1/admins/claim', { name });
 
 // A bug report or feedback, kept on the server for its owner, with the
 // files picked for it (sent as form data then, given longer to upload).
@@ -305,7 +345,7 @@ export function fetchFeedback(signal?: AbortSignal): Promise<{ total: number; it
 // One file sent with feedback (devices on the server's own network only).
 export async function fetchFeedbackFile(feedbackId: string, fileId: string): Promise<Blob> {
   const res = await fetch(`/api/v1/admin/feedback/${feedbackId}/files/${fileId}`, {
-    headers: { [DEVICE_HEADER]: deviceId },
+    headers: { [DEVICE_HEADER]: deviceId, ...adminHeaders() },
     signal: AbortSignal.timeout(UPLOAD_TIMEOUT_MS),
   });
   if (!res.ok) throw new HttpError(res.status, null, `feedback file → HTTP ${res.status}`);

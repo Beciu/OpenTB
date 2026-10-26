@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { fetchFeedback, fetchFeedbackFile, postFeedback, type FeedbackFile, type FeedbackItem } from '../api';
+import { KIND_LABEL, deviceKind } from '../lib/admin';
 import { useLang, useT } from '../lib/i18n';
 
 // Bug reports and feedback: anyone writes one at the end of Settings; the
@@ -196,7 +197,7 @@ export function FeedbackList() {
       {items.map((f, i) => (
         <li key={`${f.at}-${i}`} className="card px-4 py-3 space-y-1.5">
           <p className="flex flex-wrap items-baseline gap-x-2 text-[12px] text-[color:var(--color-text-3)]">
-            <span className="font-semibold text-[color:var(--color-text-1)]">{f.device_name ?? t('Unnamed device ({id})', { id: f.device_id.slice(-6) })}</span>
+            <span className="font-semibold text-[color:var(--color-text-1)]">{f.device_name ?? t('Unnamed device ({id})', { id: f.device_id.slice(-6) })}{deviceKind(f.device_id) && ` · ${KIND_LABEL[deviceKind(f.device_id)!]}`}</span>
             <span>{when.format(new Date(f.at))}</span>
             {f.app && <span>{f.app}</span>}
             {f.page && <span className="break-all">{f.page}</span>}

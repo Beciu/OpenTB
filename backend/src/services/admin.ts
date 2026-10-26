@@ -1,17 +1,19 @@
-// Admin pages: every device on the server's own network sees the owner's
-// pages in Settings (the info.stb throttle log, the bug reports and
-// feedback riders sent), as many as there are, phones and PCs alike,
-// in the app or a browser, by the local address or the internet one.
+// Admin pages (the info.stb throttle log, the bug reports and feedback
+// riders sent, the admin people): for the admin people's clients, from
+// anywhere (services/admins), and, with ADMIN_LAN=on, for every device on
+// the server's own network too. Being on that network also lets the very
+// first person claim the server while nobody runs it.
 // A call is from the server's own network when it comes from a private
 // address, or from the address PUBLIC_HOST points at (at home, the
 // router hands a call to the server's internet address back inside,
-// from that address). Calls from anywhere else never see them.
+// from that address).
 
 import dns from 'node:dns';
 import type { Context } from 'hono';
 import { config } from '../config.js';
 import { log } from '../log.js';
 import { clientKey } from '../middleware/rateLimit.js';
+import { callerOf, type Caller } from './admins.js';
 
 // A private, loopback or link-local address.
 export function isPrivateAddress(ip: string | null): boolean {
@@ -46,7 +48,17 @@ export async function fromOwnNetwork(c: Context): Promise<boolean> {
   return !!ip && (await serverPublicAddresses()).has(ip.replace(/^::ffff:/, ''));
 }
 
-/** The calling device sees the admin pages: it is on the server's own network. */
+export type AdminAccess = { caller: Caller; lan: boolean };
+
+/** How the calling device is an admin: as a person's client, through ADMIN_LAN, or not at all. */
+export async function adminAccess(c: Context): Promise<AdminAccess | null> {
+  const caller = callerOf(c);
+  if (caller) return { caller, lan: false };
+  if (config.adminLan && (await fromOwnNetwork(c))) return { caller: null, lan: true };
+  return null;
+}
+
+/** The calling device sees the admin pages. */
 export async function isAdmin(c: Context): Promise<boolean> {
-  return fromOwnNetwork(c);
+  return (await adminAccess(c)) !== null;
 }

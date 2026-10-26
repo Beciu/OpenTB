@@ -33,9 +33,11 @@
     <string name="channel_other">Back to normal and route changes</string>
     <string name="channel_updates">App updates</string>
     <string name="update_title">Update OpenTB</string>
-    <string name="update_allow">To update itself, OpenTB needs Android\'s permission to install apps. Turn on “Allow from this source” for OpenTB, then tap Update again.</string>
+    <string name="update_allow">To update itself, OpenTB needs Android\'s permission to install apps. Turn on “Allow from this source” for OpenTB, then come back: the update carries on by itself.</string>
     <string name="update_allow_open">Open settings</string>
     <string name="update_downloading">Downloading OpenTB %1$s…</string>
+    <string name="update_installing">Installing the update… OpenTB closes for a moment when it’s done.</string>
+    <string name="update_cancelling">Cancelling…</string>
     <string name="update_corrupt">the download is damaged, try again</string>
     <string name="update_failed">Update failed: %1$s</string>
     <string name="update_done">OpenTB updated to %1$s</string>

@@ -8,8 +8,10 @@
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <!-- Disruption notifications (collected from the server, see PushCheck). -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    <!-- Updates itself from GitHub releases (Settings > App updates). -->
+    <!-- Updates itself from its server or GitHub (Settings > App updates, Updater);
+         on Android 12+ without asking for each update. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
     <!-- SMS tickets sent by the app itself, after its own dialog, so it
          knows they were sent (SmsTicket). It never reads messages. -->
     <uses-permission android:name="android.permission.SEND_SMS" />
@@ -48,7 +50,16 @@
             android:exported="true"
             android:launchMode="singleTask"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode|density"
-            android:windowSoftInputMode="adjustResize" />
+            android:windowSoftInputMode="adjustResize">
+            <!-- The phone's browser handing its admin to the app
+                 (opentb://admin-link?code=…, web Settings → Admins). -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="opentb" android:host="admin-link" />
+            </intent-filter>
+        </activity>
 
         <!-- One home-screen entry per logo (Settings > App logo); only the
              chosen one is enabled (AppIcon). B is the default. -->
@@ -109,7 +120,7 @@
             </intent-filter>
         </receiver>
 
-        <!-- Restarts the app after a new home address (see RestartActivity). -->
+        <!-- Restarts the app after a new home address or logo (see RestartActivity). -->
         <activity
             android:name=".RestartActivity"
             android:exported="false"

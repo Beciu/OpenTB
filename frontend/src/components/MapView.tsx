@@ -48,6 +48,8 @@ type Props = {
   userLocation?: { lat: number; lon: number } | null;
   // Bump to re-fly the map to the user's location.
   flyToUserVersion?: number;
+  // Bumped by the locate button only (FollowApproach hands the camera over).
+  locateTapVersion?: number;
   focusTarget?: FocusTarget | null;
   // Bumped on every stop or mode pick; see FollowApproach.
   followKey?: number;
@@ -399,11 +401,13 @@ function PlaceCluster({
 // out when anything leaves the view, back in once everything has closed
 // in on the stop. It used to fit once, on each line's nearest vehicle
 // only, while the paths start at the one furthest back, so vehicles and
-// route ran off the screen. A drag, scroll, pinch or double-click hands
-// the camera to the user until another stop (or mode) is picked.
+// route ran off the screen. Folding the phone's arrivals sheet zooms in
+// on them in the room it frees. A drag, scroll, pinch, double-click or
+// the locate button hands the camera to the user until another stop (or
+// mode) is picked.
 const FOLLOW_MAX_ZOOM = 17;
 
-function FollowApproach({ stop, vehicles, getShape, shapesVersion, followKey, sheetFolded = false, paused = false }: {
+function FollowApproach({ stop, vehicles, getShape, shapesVersion, followKey, sheetFolded = false, paused = false, locateKey = 0 }: {
   stop: { lat: number; lon: number } | null | undefined;
   vehicles: ApproachingVehicle[];
   getShape?: (routeId: string) => RouteShapeResponse | null;
@@ -414,13 +418,17 @@ function FollowApproach({ stop, vehicles, getShape, shapesVersion, followKey, sh
   sheetFolded?: boolean;
   // Waiting for a stop to add (MapPage): the camera is the user's.
   paused?: boolean;
+  // Bumped by the locate button: the camera goes to the user and stays.
+  locateKey?: number;
 }) {
   const map = useMap();
   const userMoved = useRef(false);
   const latest = useRef({ stop, vehicles, getShape, sheetFolded, paused });
   latest.current = { stop, vehicles, getShape, sheetFolded, paused };
 
-  const follow = useCallback(() => {
+  // `refit`: fit even when everything is already in view (the sheet
+  // folded, so there's room to zoom in).
+  const follow = useCallback((refit = false) => {
     const { stop: s, vehicles: vs, getShape: gs } = latest.current;
     if (!s || userMoved.current || latest.current.paused || vs.length === 0) return;
     const points: L.LatLngExpression[] = [[s.lat, s.lon], ...vs.map((v): L.LatLngExpression => [v.lat, v.lon])];
@@ -443,7 +451,7 @@ function FollowApproach({ stop, vehicles, getShape, shapesVersion, followKey, sh
     );
     const allIn = points.every((p) => usable.contains(p));
     const fitZoom = Math.min(FOLLOW_MAX_ZOOM, map.getBoundsZoom(bounds, false, padTopLeft.add(padBottomRight)));
-    if (allIn && fitZoom < map.getZoom() + 1) return;
+    if (allIn && fitZoom < map.getZoom() + (refit ? 0.25 : 1)) return;
     map.flyToBounds(bounds, {
       paddingTopLeft: padTopLeft,
       paddingBottomRight: padBottomRight,
@@ -459,14 +467,15 @@ function FollowApproach({ stop, vehicles, getShape, shapesVersion, followKey, sh
     const onTouch = (e: TouchEvent) => { if (e.touches.length > 1) take(); };
     map.on('dragstart', take);
     map.on('dblclick', take);
-    map.on('resize', follow);
+    const resized = () => follow();
+    map.on('resize', resized);
     box.addEventListener('wheel', take, { passive: true });
     box.addEventListener('touchstart', onTouch, { passive: true });
     box.addEventListener('keydown', take);
     return () => {
       map.off('dragstart', take);
       map.off('dblclick', take);
-      map.off('resize', follow);
+      map.off('resize', resized);
       box.removeEventListener('wheel', take);
       box.removeEventListener('touchstart', onTouch);
       box.removeEventListener('keydown', take);
@@ -477,6 +486,24 @@ function FollowApproach({ stop, vehicles, getShape, shapesVersion, followKey, sh
   useEffect(() => { userMoved.current = false; follow(); }, [stop, followKey, follow]);
 
   useEffect(() => { follow(); }, [stop, vehicles, getShape, shapesVersion, follow]);
+
+  // The first fold for a stop (MapPage's fitFolded): zoom in on them in
+  // the room it frees, even when they were all in view already; the
+  // ordinary follow only zooms in for a whole level, which a fold rarely
+  // gains, so the map used to stay zoomed out.
+  const folded = useRef(sheetFolded);
+  useEffect(() => {
+    if (folded.current === sheetFolded) return;
+    folded.current = sheetFolded;
+    follow(sheetFolded);
+  }, [sheetFolded, follow]);
+
+  const locate = useRef(locateKey);
+  useEffect(() => {
+    if (locate.current === locateKey) return;
+    locate.current = locateKey;
+    userMoved.current = true;
+  }, [locateKey]);
   return null;
 }
 
@@ -549,6 +576,7 @@ export const MapView = memo(function MapView({
   onMapClick,
   userLocation,
   flyToUserVersion = 0,
+  locateTapVersion = 0,
   focusTarget,
   followKey = 0,
   sheetFolded = false,
@@ -650,6 +678,7 @@ export const MapView = memo(function MapView({
         followKey={followKey}
         sheetFolded={sheetFolded}
         paused={pickingMore}
+        locateKey={locateTapVersion}
       />
       {approachingVehicles && approachingVehicles.length > 0 && onApproachingVehicleSelect && getShape && (
         <ApproachingVehiclesLayer

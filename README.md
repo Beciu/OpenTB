@@ -60,8 +60,13 @@ To install an APK, open the downloaded file on the phone and allow
 runs on Mozilla's browser engine (GeckoView 157) built into it, so it looks
 the same on every phone. Notifications work without Google services: the
 app collects them from your server every 15 minutes and whenever it opens.
-It updates itself from *Settings → App updates*, and its home-screen icon
-follows *Settings → App logo*. Building it yourself:
+It updates itself from *Settings → App updates* without leaving the app: it
+downloads the new version from your OpenTB server (put the release's APKs,
+named as `android/build.sh` names them, in the server's `local-data/app/`
+folder), or else from the GitHub release, with a progress bar over the page,
+and Android installs it (on Android 12 and newer without asking, once the
+app may install apps). Its home-screen icon follows *Settings → App
+logo*. Building it yourself:
 [`android/README.md`](android/README.md).
 
 ---
@@ -172,14 +177,16 @@ follows *Settings → App logo*. Building it yourself:
 - **Bug reports and feedback** — a box at the end of Settings sends a
   bug report or feedback to whoever runs the server, with the device's name.
 
-- **Admin pages** — every device on the server's own network (any number
-  of phones and PCs, in the app or a browser) sees an Admin section in
-  Settings, with every bug report and
-  feedback sent, and the info.stb limits: every time info.stb throttled the
-  server, how many calls the token had made, and which devices the calls in
-  the minute before came from. It shows whichever address the device uses
-  (`PUBLIC_HOST` covers phones reaching the server's internet name from
-  home); devices outside the home network never see it.
+- **Admin pages** — for the people who run the server, from anywhere, in
+  the app or a browser: an Admin section in Settings with every bug report
+  and feedback sent, and the info.stb limits (every time info.stb throttled
+  the server, how many calls the token had made, and which devices the calls
+  in the minute before came from, each marked APK or PWA). The first person
+  claims the server in *Settings → About → Admins* from a device on its own
+  network and becomes its owner; they add other admins, and each admin links
+  their own devices with a one-time code (the app and the phone's browser
+  link each other with one tap). `ADMIN_LAN=on` in `.env` also makes every
+  device on the server's own network an admin, as before (off by default).
 
   <img src="docs/screenshots/ac.webp" alt="Faulty AC list" width="100%">
 

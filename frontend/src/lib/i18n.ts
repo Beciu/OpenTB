@@ -81,7 +81,101 @@ const RO: Record<string, string> = {
     'Reparat: pe iPhone, OpenTB îți cere locația o singură dată când îl deschizi, nu la fiecare pagină și la fiecare jumătate de minut.',
   'Fixed: when STB’s alerts feed has been empty for hours, the Alerts tab says STB isn’t sending alerts, instead of “all running normally”.':
     'Reparat: când fluxul de anunțuri STB e gol de ore întregi, fila Anunțuri spune că STB nu trimite anunțuri, în loc de „totul funcționează normal”.',
+  'Fixed: on phones, Settings no longer squeeze a setting’s text into a narrow column next to a wide control such as the theme picker: the control goes under the text.':
+    'Reparat: pe telefon, Setările nu mai înghesuie textul unei setări într-o coloană îngustă lângă un buton lat, cum e alegerea temei: butonul trece sub text.',
+  'App logo: in the Android app, a Restart OpenTB button switches the home-screen icon right away. On the website, Settings explain how your phone changes the home-screen icon.':
+    'Logo-ul aplicației: în aplicația Android, butonul Repornește OpenTB schimbă imediat iconița de pe ecranul principal. Pe site, Setările explică cum își schimbă telefonul iconița de pe ecranul principal.',
   'Just added': 'Adăugat acum',
+  'Admins sign in once on each of their devices and keep the admin pages anywhere, at home or on mobile data. The app and the phone’s browser link to each other by themselves, and every device says whether it uses the app (APK) or the browser (PWA).':
+    'Administratorii se conectează o dată pe fiecare dispozitiv și păstrează paginile de admin oriunde, acasă sau pe date mobile. Aplicația și browserul telefonului se leagă singure una de alta, iar fiecare dispozitiv arată dacă folosește aplicația (APK) sau browserul (PWA).',
+  'What’s new lists everything you missed, version by version, when you skipped updates.':
+    '„Ce e nou” arată tot ce ai ratat, versiune cu versiune, când ai sărit peste actualizări.',
+  // --- Admins (components/AdminPeople)
+  'This device is now linked to {name}’s admin.': 'Acest dispozitiv e acum legat de contul de admin al lui {name}.',
+  'This device': 'Acest dispozitiv',
+  'Admin as {name}': 'Admin ca {name}',
+  'Owner': 'Proprietar',
+  'Use admin in this phone’s browser': 'Folosește adminul în browserul telefonului',
+  'Opens OpenTB in the browser, already linked to you. No code to type.': 'Deschide OpenTB în browser, deja legat de tine. Fără cod de tastat.',
+  'Use admin in the OpenTB app': 'Folosește adminul în aplicația OpenTB',
+  'Opens the OpenTB app on this phone, already linked to you. Needs the app’s latest version.': 'Deschide aplicația OpenTB de pe acest telefon, deja legată de tine. Are nevoie de ultima versiune a aplicației.',
+  'Link another device': 'Leagă alt dispozitiv',
+  'Shows a code to enter on your other phone or computer, in Settings → Admins.': 'Arată un cod de introdus pe celălalt telefon sau calculator, în Setări → Administratori.',
+  'Admins': 'Administratori',
+  'You': 'Tu',
+  'Link code': 'Cod de legare',
+  'Remove {name} as an admin, on every device?': 'Îl scoți pe {name} din administratori, de pe toate dispozitivele?',
+  'No device linked yet: give them a link code.': 'Niciun dispozitiv legat încă: dă-i un cod de legare.',
+  'last seen {when}': 'văzut ultima dată {when}',
+  'Stop being an admin on this device?': 'Nu mai ești admin pe acest dispozitiv?',
+  'Remove this device?': 'Scoți acest dispozitiv?',
+  'Sign out': 'Deconectează',
+  'Home network': 'Rețeaua de acasă',
+  'On: every device on the server’s own network is an admin too, guests included. Turn it off with ADMIN_LAN=off in the server’s .env.': 'Pornit: orice dispozitiv din rețeaua serverului e și el admin, inclusiv musafirii. Se oprește cu ADMIN_LAN=off în .env-ul serverului.',
+  'Off: only the people above are admins. ADMIN_LAN=on in the server’s .env makes every device on its own network an admin too.': 'Oprit: doar persoanele de mai sus sunt administratori. ADMIN_LAN=on în .env-ul serverului face admin și orice dispozitiv din rețeaua lui.',
+  'Activity': 'Activitate',
+  'Nothing yet.': 'Nimic încă.',
+  'by {name}': 'de {name}',
+  'That code doesn’t work: it was mistyped, already used or older than 10 minutes.': 'Codul nu merge: e greșit, a fost deja folosit sau e mai vechi de 10 minute.',
+  'Too many wrong codes. Try again in 15 minutes.': 'Prea multe coduri greșite. Încearcă din nou peste 15 minute.',
+  'Someone already runs this server: ask them for a link code.': 'Serverul are deja un administrator: cere-i un cod de legare.',
+  'Claim the server from a device on its own network (at home).': 'Revendică serverul de pe un dispozitiv din rețeaua lui (acasă).',
+  'Type a name: letters, digits, spaces, dots and dashes.': 'Scrie un nume: litere, cifre, spații, puncte și liniuțe.',
+  'The owner keeps at least one device.': 'Proprietarul păstrează cel puțin un dispozitiv.',
+  'Only the owner can do that.': 'Doar proprietarul poate face asta.',
+  'Couldn’t reach the server. Try again.': 'Serverul nu răspunde. Încearcă din nou.',
+  'You run this server now, as {name}.': 'Acum administrezi acest server, ca {name}.',
+  'This device is an admin because it is on the server’s own network (ADMIN_LAN). Link it to an admin person to see and manage the admins.': 'Acest dispozitiv e admin pentru că e în rețeaua serverului (ADMIN_LAN). Leagă-l de o persoană administrator ca să vezi și să gestionezi administratorii.',
+  'Claim this server': 'Revendică serverul',
+  'Nobody runs this server yet. Claim it from this device and you become its owner: you add the other admins and link your own app and browsers.': 'Serverul nu are încă administrator. Revendică-l de pe acest dispozitiv și devii proprietarul lui: adaugi ceilalți administratori și îți legi aplicația și browserele.',
+  'Your name': 'Numele tău',
+  'Become the owner': 'Devino proprietar',
+  'An admin can give this device admin rights: on one of their devices, Settings → Admins shows a code. It works once, for 10 minutes.': 'Un administrator poate da drepturi de admin acestui dispozitiv: pe unul dintre dispozitivele lui, Setări → Administratori arată un cod. Merge o singură dată, timp de 10 minute.',
+  'Link this device': 'Leagă acest dispozitiv',
+  'Add an admin': 'Adaugă un administrator',
+  'They get a link code to enter on their device, in Settings → Admins; then they link their other devices themselves.': 'Primește un cod de legare de introdus pe dispozitivul lui, în Setări → Administratori; apoi își leagă singur celelalte dispozitive.',
+  'Their name': 'Numele lui',
+  'Add': 'Adaugă',
+  'Works once, until {time}.': 'Merge o singură dată, până la {time}.',
+  'Link copied': 'Link copiat',
+  'Copy the link': 'Copiază linkul',
+  'Nobody runs this server yet: claim it from this device.': 'Serverul nu are încă administrator: revendică-l de pe acest dispozitiv.',
+  'Got a link code from an admin? Enter it here.': 'Ai primit un cod de legare de la un administrator? Introdu-l aici.',
+  'Open': 'Deschide',
+  'Claimed the server': 'A revendicat serverul',
+  'Made a link code': 'A creat un cod de legare',
+  'Linked a device': 'A legat un dispozitiv',
+  'Removed a device': 'A scos un dispozitiv',
+  'Added an admin': 'A adăugat un administrator',
+  'Removed an admin': 'A scos un administrator',
+  'Fixed: stopping the map mid-flight (with a finger or the locate button) no longer leaves the vehicles’ routes drawn in the wrong place, folding the arrivals zooms in on the stop and its vehicles when there’s room, and the locate button keeps the map on you.':
+    'Reparat: oprirea hărții în mijlocul unei mișcări (cu degetul sau cu butonul de localizare) nu mai lasă traseele vehiculelor desenate în locul greșit, strângerea sosirilor apropie harta de stație și de vehicule când e loc, iar butonul de localizare ține harta pe tine.',
+  'In the app: updates download from your OpenTB server while you keep using the app, pick up again if the connection drops, and install with no questions on Android 12 and newer. This needs the new app installed by hand once.':
+    'În aplicație: actualizările se descarcă de pe serverul tău OpenTB în timp ce folosești aplicația, continuă dacă se întrerupe conexiunea și se instalează fără întrebări pe Android 12 și mai nou. E nevoie ca noua aplicație să fie instalată o dată de mână.',
+  'You missed {n} updates. Here’s everything, newest first.': 'Ai ratat {n} actualizări. Iată tot, de la cea mai nouă.',
+  'Version {v}': 'Versiunea {v}',
+  'The look-ahead window now reaches past midnight: late in the evening you see the first trips of the morning, with Saturday’s and Sunday’s timetables when the next day is one.':
+    'Intervalul de căutare trece acum de miezul nopții: seara târziu vezi primele curse de dimineață, cu programul de sâmbătă sau de duminică atunci când a doua zi e una dintre ele.',
+  'On phones, drag the arrivals all the way up to fill the screen.':
+    'Pe telefon, trage sosirile până sus ca să umple tot ecranul.',
+  'The locate button sits in the same place on line pages as on the map.':
+    'Butonul de localizare stă în același loc pe paginile liniilor ca pe hartă.',
+  'A line’s Timetable opens at the stop nearest to you.':
+    'Programul unei linii se deschide la stația cea mai apropiată de tine.',
+  'In the app: the notification test says what to check when nothing shows up.':
+    'În aplicație: testul de notificări îți spune ce să verifici când nu apare nimic.',
+  'Bus, tram and trolleybus stops now come straight from info.stb, so stops that showed nothing, like Intrarea Diamantului (482), show their times.':
+    'Stațiile de autobuz, tramvai și troleibuz vin acum direct de la info.stb, așa că stațiile care nu arătau nimic, ca Intrarea Diamantului (482), își arată orele.',
+  'Every line has a Timetable button: today’s departures at any stop, with the next one highlighted.':
+    'Fiecare linie are un buton Program: plecările de azi din orice stație, cu următoarea evidențiată.',
+  'The AC tab fills in the vehicle number from the line you were following in the Lines tab too.':
+    'Fila AC completează numărul vehiculului și după linia pe care o urmăreai în fila Linii.',
+  'With several stops open, the map shows the vehicles coming to each of them.':
+    'Cu mai multe stații deschise, harta arată vehiculele care vin spre fiecare dintre ele.',
+  'Your dot follows you as you move, and live vehicles come back by themselves after info.stb was down.':
+    'Punctul tău te urmează când te miști, iar vehiculele live revin singure după ce info.stb a căzut.',
+  'In the app: Attach files opens your files, and the app offers to turn Location on.':
+    'În aplicație: Atașează fișiere îți deschide fișierele, iar aplicația se oferă să pornească Locația.',
   // --- Navigation / page titles
   'Map': 'Hartă',
   'Lines': 'Linii',
@@ -335,13 +429,24 @@ const RO: Record<string, string> = {
   'Check for updates': 'Caută actualizări',
   'Update to {v}': 'Actualizează la {v}',
   'Checking…': 'Se verifică…',
-  'Couldn’t reach GitHub. Check your connection and try again.': 'GitHub nu răspunde. Verifică conexiunea și încearcă din nou.',
-  'Starting the update. Android will ask you to confirm it.': 'Pornește actualizarea. Android îți va cere să o confirmi.',
+  'Couldn’t check for updates. Check your connection and try again.': 'Nu am putut verifica actualizările. Verifică conexiunea și încearcă din nou.',
+  'Downloading the update at the top of the screen. You can keep using OpenTB meanwhile; Android may ask you to confirm it.':
+    'Actualizarea se descarcă în partea de sus a ecranului. Poți folosi OpenTB între timp; Android s-ar putea să-ți ceară confirmarea.',
+  'This version of the app can’t download it by itself: install the new APK by hand once, and later updates happen right here.':
+    'Această versiune a aplicației n-o poate descărca singură: instalează o dată noul APK de mână, iar actualizările următoare se fac chiar aici.',
   'Version {v} is available.': 'Versiunea {v} este disponibilă.',
   'You have the latest version.': 'Ai cea mai nouă versiune.',
   'The home network and internet addresses this app connects to.': 'Adresele de acasă și de internet la care se conectează aplicația.',
   'Change': 'Schimbă',
   'Changes the logo in the app and on your home screen. The home-screen icon changes when you leave the app.': 'Schimbă logo-ul din aplicație și de pe ecranul principal. Iconița de pe ecranul principal se schimbă când ieși din aplicație.',
+  'Changes the logo in the app and on your home screen. The home-screen icon changes when OpenTB restarts.':
+    'Schimbă logo-ul din aplicație și de pe ecranul principal. Iconița de pe ecranul principal se schimbă când OpenTB repornește.',
+  'Changes the logo in the app right away. iPhones keep the home-screen icon OpenTB had when it was added: to change it, remove OpenTB from the Home Screen and add it again (Share, then Add to Home Screen).':
+    'Schimbă logo-ul din aplicație imediat. iPhone-ul păstrează iconița pe care OpenTB o avea când a fost adăugat: ca s-o schimbi, scoate OpenTB de pe ecranul principal și adaugă-l din nou (Partajează, apoi Adaugă pe ecranul principal).',
+  'Changes the logo in the app right away. Chrome changes the home-screen icon by itself the next time it checks OpenTB, usually within a day of opening it, and may ask you first.':
+    'Schimbă logo-ul din aplicație imediat. Chrome schimbă singur iconița de pe ecranul principal data viitoare când verifică OpenTB, de obicei într-o zi de când îl deschizi, și te poate întreba înainte.',
+  'The home-screen icon changes when OpenTB restarts.': 'Iconița de pe ecranul principal se schimbă când OpenTB repornește.',
+  'Restart OpenTB': 'Repornește OpenTB',
   'e.g. Andrei’s phone': 'ex. Telefonul lui Andrei',
   'Type your device’s name above to send a report.': 'Scrie mai sus numele dispozitivului ca să trimiți un raport.',
   'Type your device’s name to see its reports': 'Scrie numele dispozitivului ca să-i vezi rapoartele',

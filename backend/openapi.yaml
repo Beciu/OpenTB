@@ -706,6 +706,44 @@ paths:
                   worst_case_bytes: { type: integer }
                   relays: { type: object }
 
+  /api/v1/app/latest:
+    get:
+      summary: The newest Android APKs this server hands out
+      description: |
+        From local-data/app/ (files named `OpenTB-<version>-<abi>.apk`), the
+        newest per processor type. The app's in-app updater downloads from
+        here first, then from the GitHub release.
+      responses:
+        '200':
+          description: The newest version and its APKs.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  version: { type: string, example: 0.2.16 }
+                  apks:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        abi: { type: string, enum: [arm64-v8a, armeabi-v7a, x86_64] }
+                        version: { type: string }
+                        size: { type: integer }
+                        sha256: { type: string }
+                        url: { type: string, example: /api/v1/app/apk/arm64-v8a }
+        '404':
+          description: No APK on this server (`error: NO_APK`).
+  /api/v1/app/apk/{abi}:
+    get:
+      summary: Download the newest APK for one processor type
+      description: Supports `Range: bytes=<from>-` so a broken download can resume.
+      parameters:
+        - { name: abi, in: path, required: true, schema: { type: string, enum: [arm64-v8a, armeabi-v7a, x86_64] } }
+      responses:
+        '200': { description: The APK., content: { application/vnd.android.package-archive: {} } }
+        '206': { description: The rest of the APK from the requested byte. }
+        '404': { description: No APK for this processor type. }
   /api/v1/_status:
     get:
       tags: [ops]

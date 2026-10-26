@@ -3,12 +3,12 @@
 //                                      `was`, an id it had before, hands that one over
 //   POST /feedback                     {text, page?}: a bug report or feedback (services/feedback);
 //                                      as multipart form data, with up to 10 MB of `files` too
-//   GET  /admin/me                     whether this device sees the admin pages (services/admin)
 //   GET  /admin/info-stb-throttles     every info.stb throttle kept (services/throttleLog)
 //   GET  /admin/feedback               every bug report and feedback sent
 //   GET  /admin/feedback/:id/files/:file one file sent with one
-// The /admin pages answer devices on the server's own network only
-// (403 ADMIN_ONLY elsewhere).
+// The /admin pages answer admins only (403 ADMIN_ONLY elsewhere): admin
+// people's clients and, with ADMIN_LAN=on, the server's own network
+// (services/admin). /admin/me (routes/admins) answers everyone.
 
 import fs from 'node:fs';
 import { Hono } from 'hono';
@@ -78,11 +78,6 @@ devicesRouter.post('/feedback', async (c) => {
     ...(saved.length ? { files: saved } : {}),
   });
   return c.json({ ok: true }, 201);
-});
-
-devicesRouter.get('/admin/me', async (c) => {
-  const admin = await isAdmin(c);
-  return c.json({ admin, own_network: admin });
 });
 
 devicesRouter.use('/admin/*', async (c, next) => {

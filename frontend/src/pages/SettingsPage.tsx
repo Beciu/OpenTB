@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { fetchServerVersion } from '../api';
-import { ANDROID_SERVER_SETTINGS, appVersion, checkAppUpdate, installAppUpdate, isAndroidApp, type AppUpdate } from '../lib/androidApp';
+import { ANDROID_SERVER_SETTINGS, appVersion, canRestartApp, checkAppUpdate, installAppUpdate, isAndroidApp, restartApp, updatesFromServer, type AppUpdate } from '../lib/androidApp';
+import { phoneOs } from '../lib/device';
 import { MAX_ALERT_HOURS, MAX_WEATHER_HOURS, useSettings, type Language, type Theme } from '../store';
 import { useWeatherFit } from '../lib/weatherFit';
 import type { StopArrivalsSource } from '../types';
@@ -12,7 +13,8 @@ import { LANGUAGE_OPTIONS, useLang, useT } from '../lib/i18n';
 import { DeviceNameDialog } from '../components/DeviceNameDialog';
 import { ThrottleLog } from '../components/ThrottleLog';
 import { FeedbackForm, FeedbackList } from '../components/Feedback';
-import { useIsAdmin } from '../lib/admin';
+import { useAdminMe } from '../lib/admin';
+import { AdminPeople } from '../components/AdminPeople';
 
 type HorizonOpt = '1800' | '3600' | '7200' | '14400' | '28800';
 
@@ -26,7 +28,8 @@ const PAGES = {
   map: { title: 'Map', icon: 'map', tint: 'var(--color-info)' },
   appearance: { title: 'Appearance', icon: 'palette', tint: 'var(--color-gold)' },
   about: { title: 'About', icon: 'info', tint: 'var(--color-text-3)' },
-  // The owner's pages: only on the server's own network (lib/admin).
+  // The admins' pages (lib/admin).
+  admins: { title: 'Admins', icon: 'shield', tint: 'var(--color-warn)' },
   infostb: { title: 'info.stb limits', icon: 'gauge', tint: 'var(--color-warn)' },
   feedback: { title: 'Bug reports and feedback', icon: 'inbox', tint: 'var(--color-primary)' },
   debug: { title: 'Debug', icon: 'wrench', tint: 'var(--color-text-3)' },
@@ -36,8 +39,8 @@ const isPage = (p: string | undefined): p is PageId => !!p && p in PAGES;
 
 // The root, top to bottom, in groups.
 const ROOT_GROUPS: PageId[][] = [['arrivals', 'notifications', 'map'], ['appearance'], ['about', 'debug']];
-// Shown after them, on the server's own network only, under a note saying so.
-const ADMIN_PAGES: PageId[] = ['infostb', 'feedback'];
+// Shown after them, to admins only (lib/admin), under a note saying how.
+const ADMIN_PAGES: PageId[] = ['admins', 'infostb', 'feedback'];
 
 // What the search finds: each row's title (as the page shows it, through
 // t()) and extra words people may type, in both languages.
@@ -61,6 +64,7 @@ const SEARCH: Array<{ page: PageId; title: string; kw?: string }> = [
   { page: 'appearance', title: 'Language', kw: 'english romanian romana engleza limba' },
   { page: 'appearance', title: 'Use the device language', kw: 'system phone sistem' },
   { page: 'appearance', title: 'App logo', kw: 'icon home screen logo pictograma' },
+  { page: 'admins', title: 'Admins', kw: 'owner link code administrator administratori cod' },
   { page: 'about', title: 'Device name', kw: 'phone name this device nume dispozitiv telefon' },
   { page: 'about', title: 'Server address', kw: 'home internet url adresa' },
   { page: 'about', title: 'Beyond InfoTB', kw: 'tour guide ghid' },
@@ -94,8 +98,9 @@ function SettingsRoot() {
   const { arrivalsSource, theme, debugMode } = useSettings();
   const shownLang = useLang();
   const open = (page: PageId, find?: string) => navigate(`/settings/${page}`, { state: { fromRoot: true, find } });
-  // The owner's pages: only on the server's own network.
-  const admin = useIsAdmin();
+  // The admins' pages.
+  const adminMe = useAdminMe();
+  const admin = adminMe.admin;
   const listed = (id: PageId) => isPage(id) && (!ADMIN_PAGES.includes(id) || admin);
 
   const needle = fold(q.trim());
@@ -168,7 +173,9 @@ function SettingsRoot() {
           <Group label={t('Admin')}>
             <p className="px-4 py-2.5 flex items-center gap-2 text-[12px] font-semibold text-[color:var(--color-warn)]">
               <PageIcon name="shield" tint="var(--color-warn)" bare />
-              {t('This device is on the server’s own network, so it sees the admin pages.')}
+              {adminMe.person
+                ? t('Admin as {name}', { name: adminMe.person.name })
+                : t('This device is on the server’s own network, so it sees the admin pages.')}
             </p>
             {ADMIN_PAGES.map((id) => (
               <NavRow key={id} page={id} title={t(PAGES[id].title)} onClick={() => open(id)} />
@@ -316,6 +323,8 @@ function SettingsSection({ page }: { page: PageId }) {
     language, setLanguage,
     theme, setTheme,
   } = useSettings();
+  // Set once the logo is changed here, to offer the app's restart button.
+  const [logoChanged, setLogoChanged] = useState(false);
   const weatherFit = useWeatherFit((s) => s.fit);
   // The language showing now, whether picked or the device's.
   const shownLang = useLang();
@@ -433,13 +442,11 @@ function SettingsSection({ page }: { page: PageId }) {
           </Row>
           <Row
             title={t('App logo')}
-            description={isAndroidApp()
-              ? t('Changes the logo in the app and on your home screen. The home-screen icon changes when you leave the app.')
-              : t('Changes the logo in the app and the browser tab right away. The home-screen icon uses the logo chosen when you install the app; reinstall to change it.')}
+            description={t(LOGO_HELP[logoHelp()])}
           >
             <select
               value={logoStyle}
-              onChange={(e) => setLogoStyle(e.target.value as LogoStyle)}
+              onChange={(e) => { setLogoStyle(e.target.value as LogoStyle); setLogoChanged(true); }}
               aria-label={t('App logo')}
               className="
                 min-h-[36px] pl-3 pr-8 rounded-full
@@ -463,6 +470,24 @@ function SettingsSection({ page }: { page: PageId }) {
               <figcaption className="text-[11px] text-[color:var(--color-text-3)]">{t('Home screen')}</figcaption>
             </figure>
           </div>
+          {logoChanged && canRestartApp() && (
+            <div className="px-4 pb-4 flex flex-col items-start gap-2">
+              <p role="status" className="text-[12px] font-medium text-[color:var(--color-gold)]">
+                {t('The home-screen icon changes when OpenTB restarts.')}
+              </p>
+              <button
+                type="button"
+                onClick={restartApp}
+                className="
+                  min-h-[36px] px-4 rounded-full
+                  bg-[color:var(--color-primary)] text-[color:var(--color-primary-ink)]
+                  text-[13px] font-semibold
+                "
+              >
+                {t('Restart OpenTB')}
+              </button>
+            </div>
+          )}
         </Group>
       )}
       {page === 'map' && (
@@ -519,6 +544,7 @@ function SettingsSection({ page }: { page: PageId }) {
             </svg>
           </Link>
           <DeviceNameRow />
+          <AdminEntryRow />
           {/* Only in the Android app: change the server it connects to. */}
           {isAndroidApp() && (
             <Row
@@ -575,6 +601,7 @@ function SettingsSection({ page }: { page: PageId }) {
           </div>
         </Group>
       )}
+      {page === 'admins' && <AdminPeople />}
       {page === 'infostb' && <ThrottleLog />}
       {page === 'feedback' && <FeedbackList />}
       {page === 'debug' && (
@@ -613,6 +640,26 @@ function DeviceNameRow() {
   );
 }
 
+// Not an admin here: the way in, to claim the server or enter a link code.
+function AdminEntryRow() {
+  const t = useT();
+  const navigate = useNavigate();
+  const me = useAdminMe();
+  if (me.admin) return null;
+  return (
+    <Row
+      title={t('Admins')}
+      description={me.can_claim
+        ? t('Nobody runs this server yet: claim it from this device.')
+        : t('Got a link code from an admin? Enter it here.')}
+    >
+      <button type="button" onClick={() => navigate('/settings/admins')} className="btn-secondary px-3 py-1.5 text-[13px]">
+        {t('Open')}
+      </button>
+    </Row>
+  );
+}
+
 function Versions() {
   const t = useT();
   const [server, setServer] = useState<string | null | undefined>(undefined);
@@ -648,26 +695,31 @@ function AppUpdates() {
     try { setInfo(await checkAppUpdate()); setStatus('checked'); } catch { setStatus('error'); }
   };
   useEffect(() => { check(); }, []);
+  // Apps from before the server updates can only ask GitHub, which hides
+  // the releases now: they need the new APK installed by hand once.
+  const canInstall = updatesFromServer();
   const note = status === 'checking' ? t('Checking…')
-    : status === 'error' ? t('Couldn’t reach GitHub. Check your connection and try again.')
-    : status === 'started' ? t('Starting the update. Android will ask you to confirm it.')
-    : info ? (info.newer ? t('Version {v} is available.', { v: info.latest }) : t('You have the latest version.'))
+    : status === 'error' ? t('Couldn’t check for updates. Check your connection and try again.')
+    : status === 'started' ? t('Downloading the update at the top of the screen. You can keep using OpenTB meanwhile; Android may ask you to confirm it.')
+    : info ? (info.newer
+      ? t('Version {v} is available.', { v: info.latest }) + (canInstall ? '' : ' ' + t('This version of the app can’t download it by itself: install the new APK by hand once, and later updates happen right here.'))
+      : t('You have the latest version.'))
     : '';
   return (
-    <div data-setting={t('App updates')} className="flex items-center justify-between gap-3 pt-0.5">
+    <div data-setting={t('App updates')} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 pt-0.5">
       {/* The answer to the check reads in green; only a failed check is red. */}
       <span
         role="status"
-        className={status === 'error' ? 'font-medium text-[color:var(--color-danger)]'
+        className={`min-w-0 flex-[1_1_12rem] ${status === 'error' ? 'font-medium text-[color:var(--color-danger)]'
           : status === 'checked' || status === 'started' ? 'font-medium text-[color:var(--color-primary-text)]'
-          : ''}
+          : ''}`}
       >
         {note}
       </span>
       <span className="shrink-0 flex items-center gap-2">
         {/* Stays after a tap: the first time, Android asks for permission
-            to install before anything downloads, then it's tapped again. */}
-        {info?.newer && (
+            to install, and the update goes on once it's given. */}
+        {info?.newer && canInstall && (
           <button
             type="button"
             onClick={() => { installAppUpdate(info.tag); setStatus('started'); }}
@@ -704,6 +756,27 @@ function Group({ label, children }: { label?: string; children: React.ReactNode 
   );
 }
 
+// What the logo setting does to the home-screen icon depends on where
+// OpenTB runs. The Android app switches it itself. An iPhone keeps the
+// icon a Home Screen web app was added with. Chrome on Android updates an
+// installed web app's icon by itself, but only when it next checks the
+// app (about once a day, on opening it) and it may ask first.
+const LOGO_HELP = {
+  app: 'Changes the logo in the app and on your home screen. The home-screen icon changes when OpenTB restarts.',
+  oldApp: 'Changes the logo in the app and on your home screen. The home-screen icon changes when you leave the app.',
+  iosHome: 'Changes the logo in the app right away. iPhones keep the home-screen icon OpenTB had when it was added: to change it, remove OpenTB from the Home Screen and add it again (Share, then Add to Home Screen).',
+  androidHome: 'Changes the logo in the app right away. Chrome changes the home-screen icon by itself the next time it checks OpenTB, usually within a day of opening it, and may ask you first.',
+  browser: 'Changes the logo in the app and the browser tab right away. The home-screen icon uses the logo chosen when you install the app; reinstall to change it.',
+} as const;
+
+function logoHelp(): keyof typeof LOGO_HELP {
+  if (isAndroidApp()) return canRestartApp() ? 'app' : 'oldApp';
+  const installed = ['standalone', 'fullscreen', 'minimal-ui'].some((m) => matchMedia(`(display-mode: ${m})`).matches)
+    || (navigator as Navigator & { standalone?: boolean }).standalone === true;
+  if (!installed) return 'browser';
+  return phoneOs() === 'ios' ? 'iosHome' : 'androidHome';
+}
+
 function Row({
   title, description, note, children,
 }: {
@@ -713,8 +786,11 @@ function Row({
   children: React.ReactNode;
 }) {
   return (
-    <div data-setting={title} className="flex items-center justify-between gap-4 px-4 py-3 desktop:py-2">
-      <div className="min-w-0">
+    // The text keeps at least 14rem: a control too wide to sit beside
+    // that (the theme picker on a phone) goes underneath it instead of
+    // squeezing the text to a word per line.
+    <div data-setting={title} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3 desktop:py-2">
+      <div className="min-w-0 flex-[1_1_14rem]">
         <p className="text-[14px] desktop:text-[13px] text-[color:var(--color-text-1)]">{title}</p>
         {description && (
           <p className="mt-0.5 text-[12px] desktop:text-[11px] text-[color:var(--color-text-3)]">{description}</p>
@@ -723,7 +799,7 @@ function Row({
           <p role="status" className="mt-1 text-[12px] desktop:text-[11px] font-medium text-[color:var(--color-gold)]">{note}</p>
         )}
       </div>
-      <div className="shrink-0">{children}</div>
+      <div className="shrink-0 max-w-full">{children}</div>
     </div>
   );
 }

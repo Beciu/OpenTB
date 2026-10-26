@@ -117,6 +117,9 @@ export function useMyLocation({ centreOnOpen }: { centreOnOpen: boolean }) {
   };
   // Bumped to fly the map to the user (FlyToUser).
   const [userVersion, setUserVersion] = useState(0);
+  // Bumped only by the locate button (not the centring on open): the
+  // camera is then the user's (MapView's FollowApproach stops following).
+  const [tapVersion, setTapVersion] = useState(0);
   // The map recentres itself on the first fix of each visit once the
   // permission is already granted — no second tap on the locate button
   // after the very first grant. Only the first fix: later watchPosition
@@ -258,7 +261,7 @@ export function useMyLocation({ centreOnOpen }: { centreOnOpen: boolean }) {
       if (fixRef.current === onSuccess) fixRef.current = null;
       settle();
       if (auto) centreOnFirstFix();
-      else { autoCentredRef.current = true; setUserVersion((v) => v + 1); }
+      else { autoCentredRef.current = true; setUserVersion((v) => v + 1); setTapVersion((v) => v + 1); }
     };
 
     let unavailable = false;
@@ -338,13 +341,14 @@ export function useMyLocation({ centreOnOpen }: { centreOnOpen: boolean }) {
    * isn't refreshed by itself (refresh), and a tap may ask.
    */
   const onLocateTap = () => {
-    if (userLoc && !locating && Date.now() - geo.seen <= STALE_MS) setUserVersion((v) => v + 1);
+    if (userLoc && !locating && Date.now() - geo.seen <= STALE_MS) { setUserVersion((v) => v + 1); setTapVersion((v) => v + 1); }
     else locate();
   };
 
   return {
     userLoc,
     userVersion,
+    tapVersion,
     locating,
     canLocate: geoSupported,
     onLocateTap,

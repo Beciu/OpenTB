@@ -2,24 +2,36 @@ import { useState } from 'react';
 import { useSettings } from '../store';
 import { useBackCloses } from '../lib/backCloses';
 import { useT } from '../lib/i18n';
+import { compareVersions } from '../lib/androidApp';
 
 // What changed since the last version, shown once after an update, in
 // the app and in the browser alike. One tap on the button puts it away
 // for good; the next list (a new CHANGES_ID) shows again. A device seeing
 // OpenTB for the first time skips it: nothing changed for it.
 //
-// A new version gets a new list and VERSION. Changes pushed later under
-// the same version are added with `added` (1 for the first such push, 2
-// for the next…): they make the card show again, sit at the top, and
-// stand out in their own colour wherever this device hasn't seen them.
-const VERSION = '0.2.15';
+// A new version goes on top of RELEASES with its own list. Changes pushed
+// later under the same version are added to it with `added` (1 for the
+// first such push, 2 for the next…): they make the card show again, sit at
+// the top, and stand out in their own colour wherever this device had seen
+// that version's earlier list. A device that missed several versions gets
+// all of them in one card, newest first, each under its version.
 const SEEN_KEY = 'opentb-whats-new-seen';
 
 type Change = { icon: Icon; text: string; added?: number };
 type Icon = 'stop' | 'clock' | 'snow' | 'bus' | 'pin' | 'phone';
+type Release = { version: string; changes: Change[] };
 
 // English is the key; the Romanian is in lib/i18n.
-const CHANGES: Change[] = [
+const RELEASES: Release[] = [
+{ version: '0.3.0', changes: [
+  { icon: 'phone', text: 'Admins sign in once on each of their devices and keep the admin pages anywhere, at home or on mobile data. The app and the phone’s browser link to each other by themselves, and every device says whether it uses the app (APK) or the browser (PWA).' },
+  { icon: 'clock', text: 'What’s new lists everything you missed, version by version, when you skipped updates.' },
+  { icon: 'pin', text: 'Fixed: stopping the map mid-flight (with a finger or the locate button) no longer leaves the vehicles’ routes drawn in the wrong place, folding the arrivals zooms in on the stop and its vehicles when there’s room, and the locate button keeps the map on you.' },
+  { icon: 'phone', text: 'Fixed: on phones, Settings no longer squeeze a setting’s text into a narrow column next to a wide control such as the theme picker: the control goes under the text.' },
+  { icon: 'phone', text: 'App logo: in the Android app, a Restart OpenTB button switches the home-screen icon right away. On the website, Settings explain how your phone changes the home-screen icon.' },
+  { icon: 'phone', text: 'In the app: updates download from your OpenTB server while you keep using the app, pick up again if the connection drops, and install with no questions on Android 12 and newer. This needs the new app installed by hand once.' },
+] },
+{ version: '0.2.15', changes: [
   { icon: 'clock', text: 'SMS tickets get a timer: after you buy one, the map’s ticket button counts down how long it’s still valid.' },
   { icon: 'phone', text: 'In the app: OpenTB can send the ticket SMS itself, after asking you, so it knows it was sent. It never reads your messages.' },
   { icon: 'pin', text: 'Your location catches up straight away when you come back to OpenTB from another app.' },
@@ -35,17 +47,41 @@ const CHANGES: Change[] = [
   { icon: 'phone', added: 3, text: 'Fixed: the browser’s translation no longer mangles OpenTB (such as “21 de ani” for tram 21). OpenTB has its own Romanian and English in Settings.' },
   { icon: 'phone', added: 3, text: 'Fixed: on iPhones, OpenTB asks for your location once when you open it, not again on every page and every half minute.' },
   { icon: 'bus', added: 4, text: 'Fixed: when STB’s alerts feed has been empty for hours, the Alerts tab says STB isn’t sending alerts, instead of “all running normally”.' },
+] },
+{ version: '0.2.14', changes: [
+  { icon: 'clock', text: 'The look-ahead window now reaches past midnight: late in the evening you see the first trips of the morning, with Saturday’s and Sunday’s timetables when the next day is one.' },
+  { icon: 'stop', text: 'On phones, drag the arrivals all the way up to fill the screen.' },
+  { icon: 'pin', text: 'The locate button sits in the same place on line pages as on the map.' },
+  { icon: 'pin', text: 'A line’s Timetable opens at the stop nearest to you.' },
+  { icon: 'phone', text: 'In the app: the notification test says what to check when nothing shows up.' },
+] },
+{ version: '0.2.13', changes: [
+  { icon: 'stop', text: 'Bus, tram and trolleybus stops now come straight from info.stb, so stops that showed nothing, like Intrarea Diamantului (482), show their times.' },
+  { icon: 'clock', text: 'Every line has a Timetable button: today’s departures at any stop, with the next one highlighted.' },
+  { icon: 'snow', text: 'The AC tab fills in the vehicle number from the line you were following in the Lines tab too.' },
+  { icon: 'bus', text: 'With several stops open, the map shows the vehicles coming to each of them.' },
+  { icon: 'pin', text: 'Your dot follows you as you move, and live vehicles come back by themselves after info.stb was down.' },
+  { icon: 'phone', text: 'In the app: Attach files opens your files, and the app offers to turn Location on.' },
+] },
 ];
+const { version: VERSION, changes: CHANGES } = RELEASES[0];
 
 const ROUND = Math.max(0, ...CHANGES.map((c) => c.added ?? 0));
 // "0.2.15", then "0.2.15+1", "0.2.15+2" as changes are added.
 export const CHANGES_ID = ROUND ? `${VERSION}+${ROUND}` : VERSION;
 
-// The additions this device hasn't seen: all of them after an older
-// version, the later ones after an earlier list of this version.
+// The additions this device hasn't seen, marked only when it had seen an
+// earlier list of this version (after an older one, everything is new).
 function freshFrom(last: string | null): number {
   const [version, round] = (last ?? '').split('+');
-  return version === VERSION ? Number(round) || 0 : 0;
+  return version === VERSION ? Number(round) || 0 : Infinity;
+}
+
+// The versions this device missed: those after the last one it saw, or
+// all of them on a device from before What's new existed.
+function missedSince(last: string | null): Release[] {
+  const version = (last ?? '').split('+')[0];
+  return RELEASES.filter((r) => !version || r.version === VERSION || compareVersions(r.version, version) > 0);
 }
 
 function seen(): string | null {
@@ -60,10 +96,12 @@ function markSeen(): void {
 // to catch up on.
 let decided: boolean | null = null;
 let seenRound = 0;
+let missed: Release[] = RELEASES.slice(0, 1);
 function shouldShow(): boolean {
   if (decided == null) {
     const last = seen();
     seenRound = freshFrom(last);
+    missed = missedSince(last);
     if (last === CHANGES_ID) decided = false;
     else if (last == null && !useSettings.getState().deviceNameConfirmed) { markSeen(); decided = false; }
     else decided = true;
@@ -98,21 +136,36 @@ export function WhatsNew() {
           <h2 id="opentb-whats-new-title" className="relative mt-0.5 text-[22px] font-extrabold leading-tight">
             {t('What’s new in OpenTB')} <span aria-hidden>🎉</span>
           </h2>
-          <p className="relative mt-1 text-[13px] leading-snug opacity-95">{t('Here’s what got better since your last visit.')}</p>
+          <p className="relative mt-1 text-[13px] leading-snug opacity-95">
+            {missed.length > 1
+              ? t('You missed {n} updates. Here’s everything, newest first.', { n: missed.length })
+              : t('Here’s what got better since your last visit.')}
+          </p>
         </div>
-        <ul className="opentb-scroll max-h-[46dvh] overflow-y-auto px-4 py-3 space-y-2.5">
-          {listed().map((c) => (
-            <li key={c.text} className={`flex items-start gap-3 ${isFresh(c) ? 'opentb-whats-new-added -mx-2 px-2 py-2 rounded-[10px]' : ''}`}>
-              <span className="shrink-0 w-8 h-8 grid place-items-center rounded-full bg-[color:var(--color-primary-soft)] text-[color:var(--color-primary-text)]">
-                <ChangeIcon icon={c.icon} />
-              </span>
-              <span className="pt-1 text-[13px] leading-snug text-[color:var(--color-text-1)]">
-                {isFresh(c) && <span className="mr-1.5 align-[1px] text-[10px] font-bold uppercase tracking-[0.08em] text-[color:var(--color-warn)]">{t('Just added')}</span>}
-                {t(c.text)}
-              </span>
-            </li>
+        <div className="opentb-scroll max-h-[46dvh] overflow-y-auto px-4 py-3 space-y-4">
+          {missed.map((r) => (
+            <section key={r.version} aria-label={t('Version {v}', { v: r.version })}>
+              {missed.length > 1 && (
+                <h3 className="mb-2 text-[11px] font-bold uppercase tracking-[0.1em] text-[color:var(--color-text-3)]">
+                  {t('Version {v}', { v: r.version })}
+                </h3>
+              )}
+              <ul className="space-y-2.5">
+                {listed(r).map((c) => (
+                  <li key={c.text} className={`flex items-start gap-3 ${isFresh(c) ? 'opentb-whats-new-added -mx-2 px-2 py-2 rounded-[10px]' : ''}`}>
+                    <span className="shrink-0 w-8 h-8 grid place-items-center rounded-full bg-[color:var(--color-primary-soft)] text-[color:var(--color-primary-text)]">
+                      <ChangeIcon icon={c.icon} />
+                    </span>
+                    <span className="pt-1 text-[13px] leading-snug text-[color:var(--color-text-1)]">
+                      {isFresh(c) && <span className="mr-1.5 align-[1px] text-[10px] font-bold uppercase tracking-[0.08em] text-[color:var(--color-warn)]">{t('Just added')}</span>}
+                      {t(c.text)}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </section>
           ))}
-        </ul>
+        </div>
         <div className="px-4 pb-4 pt-1">
           <button type="button" onClick={close} className="btn-primary w-full py-2.5 text-[14px]" autoFocus>
             {t('Great, got it')}
@@ -126,8 +179,8 @@ export function WhatsNew() {
 const isFresh = (c: Change) => (c.added ?? 0) > seenRound;
 
 // The newest additions first, the version's first list after them.
-function listed(): Change[] {
-  return [...CHANGES].sort((a, b) => (b.added ?? 0) - (a.added ?? 0));
+function listed(r: Release): Change[] {
+  return [...r.changes].sort((a, b) => (b.added ?? 0) - (a.added ?? 0));
 }
 
 // A few dots of colour in the header, in the modes' colours.

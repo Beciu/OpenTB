@@ -38,6 +38,9 @@ import { ticketOfficesRouter } from './routes/ticketOffices.js';
 import { weatherRouter } from './routes/weather.js';
 import { pushRouter } from './routes/push.js';
 import { devicesRouter } from './routes/devices.js';
+import { appUpdateRouter } from './routes/appUpdate.js';
+import { adminsRouter } from './routes/admins.js';
+import { ADMIN_HEADER, initAdmins } from './services/admins.js';
 
 // Boot stage gates the API. Until we're `ready`, /api/* returns 503 and
 // /health reports the current stage so external probes can distinguish
@@ -59,7 +62,7 @@ app.use(
   cors({
     origin: config.corsOrigin,
     allowMethods: ['GET', 'POST', 'DELETE', 'OPTIONS'],
-    allowHeaders: ['Content-Type', DEVICE_HEADER, 'X-OpenTB-Version'],
+    allowHeaders: ['Content-Type', DEVICE_HEADER, ADMIN_HEADER, 'X-OpenTB-Version'],
     maxAge: 600,
   }),
 );
@@ -126,6 +129,8 @@ app.route('/api/v1', ticketOfficesRouter);
 app.route('/api/v1', weatherRouter);
 app.route('/api/v1', pushRouter);
 app.route('/api/v1', devicesRouter);
+app.route('/api/v1', appUpdateRouter);
+app.route('/api/v1', adminsRouter);
 
 // The server's version (backend/package.json), shown in Settings → About.
 // package.json sits next to dist/ in the image and next to src/ in dev.
@@ -236,6 +241,7 @@ async function bootstrap() {
   // Device names, the info.stb throttle log and feedback:
   // files in local-data, read before the first call to info.stb.
   await initDevices();
+  await initAdmins();
   await initThrottleLog();
   await initFeedback();
 
