@@ -12,21 +12,21 @@ TimeoutStartSec=10min
 TimeoutStopSec=60
 RestartSec=10
 StartLimitBurst=5
-WorkingDirectory=/usr/share/opentb
+WorkingDirectory=/srv/opentb
 # Wait until the server can look up names (a VPN like NetBird may still be
 # setting up DNS right after boot)
-ExecStartPre=/usr/libexec/opentb/wait-dns
+ExecStartPre=/srv/opentb/scripts/wait-dns
 # Load the images that came with the package, if Docker doesn't have them yet
-ExecStartPre=/usr/libexec/opentb/load-images
+ExecStartPre=/srv/opentb/scripts/load-images
 # Shutdown container (if running) when unit is started
-ExecStartPre=/usr/bin/docker compose -f /usr/share/opentb/docker-compose.yml --env-file /etc/opentb/opentb.env down --remove-orphans
+ExecStartPre=/usr/bin/docker compose -f /srv/opentb/docker-compose.yml --env-file /srv/opentb/opentb.env down --remove-orphans
 # Start container when unit is started
-ExecStart=/usr/bin/docker compose -f /usr/share/opentb/docker-compose.yml --env-file /etc/opentb/opentb.env up
+ExecStart=/usr/bin/docker compose -f /srv/opentb/docker-compose.yml --env-file /srv/opentb/opentb.env up
 # Containers keep the DNS settings the server had when they started: if the
 # backend can't look up names, fail so systemd starts everything again
-ExecStartPost=/usr/libexec/opentb/check-dns
+ExecStartPost=/srv/opentb/scripts/check-dns
 # Stop container when unit is stopped
-ExecStop=/usr/bin/docker compose -f /usr/share/opentb/docker-compose.yml --env-file /etc/opentb/opentb.env down --remove-orphans
+ExecStop=/usr/bin/docker compose -f /srv/opentb/docker-compose.yml --env-file /srv/opentb/opentb.env down --remove-orphans
 
 [Install]
 WantedBy=multi-user.target

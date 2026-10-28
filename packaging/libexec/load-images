@@ -6,4 +6,4 @@ if docker image inspect "opentb-backend:$VERSION" "opentb-frontend:$VERSION" >/d
   exit 0
 fi
 echo "loading OpenTB $VERSION images"
-exec docker load -q -i /usr/share/opentb/images.tar
+exec docker load -q -i /srv/opentb/images.tar

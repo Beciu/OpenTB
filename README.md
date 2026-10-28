@@ -315,18 +315,20 @@ sudo systemctl enable --now docker
 Then install OpenTB and start it:
 
 ```bash
-sudo dnf install ./opentb-0.4.0-1.el9.x86_64.rpm
-sudoedit /etc/opentb/opentb.env      # info.stb keys, port, push keys…
+sudo dnf install ./opentb-0.4.0-2.el9.x86_64.rpm
+sudoedit /srv/opentb/opentb.env      # info.stb keys, port, push keys…
 sudo systemctl enable --now opentb
 ```
 
+Everything lives in `/srv/opentb`:
+
 | What | Where |
 |---|---|
-| Settings (the `.env`) | `/etc/opentb/opentb.env`, kept on updates |
-| Owner files (AC reports by device, APKs, feedback) | `/var/lib/opentb/local-data` |
+| Settings (the `.env`) | `/srv/opentb/opentb.env`, kept on updates |
+| Owner files (AC reports by device, APKs, feedback) | `/srv/opentb/local-data` |
+| Compose file, images, start-up scripts | `/srv/opentb` |
 | Database | Docker volume `opentb_opentb-pg-data` |
-| Compose file and images | `/usr/share/opentb` |
-| Log | `journalctl -u opentb` |
+| Service and log | `opentb.service`, `journalctl -u opentb` |
 
 A new install gets its own database password. **Update:** `sudo dnf install
 ./opentb-<new version>.rpm`; the service restarts with the new images, and
@@ -344,9 +346,9 @@ backend can look up info.stb. If it can't, systemd starts everything again.
 because the Compose project is still called `opentb`):
 
 ```bash
-sudo dnf install ./opentb-0.4.0-1.el9.x86_64.rpm
-sudo cp /path/to/OpenTB/.env /etc/opentb/opentb.env
-sudo cp -a /path/to/OpenTB/local-data/. /var/lib/opentb/local-data/
+sudo dnf install ./opentb-0.4.0-2.el9.x86_64.rpm
+sudo cp /path/to/OpenTB/.env /srv/opentb/opentb.env
+sudo cp -a /path/to/OpenTB/local-data/. /srv/opentb/local-data/
 sudo systemctl enable --now opentb   # replaces the git install's containers
 ```
 

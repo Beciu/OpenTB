@@ -20,14 +20,19 @@ docker tag opentb-backend:latest "opentb-backend:$TAG"
 docker tag opentb-frontend:latest "opentb-frontend:$TAG"
 docker save -o "$SRC/images.tar" "opentb-backend:$TAG" "opentb-frontend:$TAG"
 
-# Text files go in with Linux line endings, whatever the checkout has
-lf() { tr -d '' < "$1"; }
+# Text files go in with Linux line endings, whatever the checkout has.
+# \015 is the carriage return, written as octal: Git Bash drops a literal
+# one from the script before running it.
+lf() { tr -d '\015' < "$1"; }
 lf packaging/docker-compose.yml | sed "s/@VERSION@/$TAG/g" > "$SRC/docker-compose.yml"
 lf packaging/libexec/load-images | sed "s/@VERSION@/$TAG/g" > "$SRC/load-images"
 for f in packaging/libexec/wait-dns packaging/libexec/check-dns packaging/opentb.service LICENSE; do
   lf "$f" > "$SRC/$(basename "$f")"
 done
 lf .env.example > "$SRC/opentb.env"
+if grep -q $'\r' "$SRC"/opentb.env "$SRC"/docker-compose.yml "$SRC"/opentb.service; then
+  echo "carriage returns left in the package's text files" >&2; exit 1
+fi
 
 echo "==> rpmbuild"
 ROOT=$(pwd -W 2>/dev/null || pwd)

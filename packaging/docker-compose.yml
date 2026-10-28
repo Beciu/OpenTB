@@ -1,7 +1,7 @@
-# OpenTB as installed by the opentb package (/usr/share/opentb).
+# OpenTB as installed by the opentb package: everything lives in /srv/opentb.
 #
-# Started and stopped by opentb.service; settings in /etc/opentb/opentb.env,
-# owner files in /var/lib/opentb/local-data. The backend and frontend images
+# Started and stopped by opentb.service; settings in /srv/opentb/opentb.env,
+# owner files in /srv/opentb/local-data. The backend and frontend images
 # come with the package (images.tar), so nothing is built on the server.
 #
 # The project name stays `opentb`, as with a git install, so the database
@@ -33,7 +33,7 @@ services:
     container_name: opentb-backend
     restart: unless-stopped
     env_file:
-      - /etc/opentb/opentb.env
+      - /srv/opentb/opentb.env
     environment:
       PORT: 3000
       DATABASE_URL: postgresql://${POSTGRES_USER:-opentb}:${POSTGRES_PASSWORD:-change-me}@db:5432/${POSTGRES_DB:-opentb}
@@ -42,7 +42,7 @@ services:
     ports:
       - "${BACKEND_PORT:-3000}:3000"
     volumes:
-      - /var/lib/opentb/local-data:/app/local-data
+      - /srv/opentb/local-data:/app/local-data
     depends_on:
       db:
         condition: service_healthy
