@@ -1,0 +1,174 @@
+# OpenTB on Kubernetes — the same three services as docker-compose.yml.
+#
+# Setup, step by step: README.md › "Kubernetes". In short:
+#   kubectl create namespace opentb
+#   kubectl -n opentb create secret generic opentb-env --from-env-file=.env
+#   kubectl -n opentb apply -f deploy/kubernetes/opentb.yaml
+#
+# The images (opentb-backend, opentb-frontend) are built from this repository
+# and are not published anywhere: build them where the cluster can find them
+# (README) or push them to your registry and change `image:` below.
+#
+# The services keep the names they have in docker-compose.yml (db, backend,
+# frontend), so the backend reaches Postgres at `db` and the frontend's web
+# server reaches the API at `backend`, as with Docker.
+
+# --- Postgres -----------------------------------------------------------------
+apiVersion: v1
+kind: Service
+metadata:
+  name: db
+spec:
+  selector: { app: opentb-db }
+  ports:
+    - port: 5432
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: opentb-db
+spec:
+  serviceName: db
+  replicas: 1
+  selector:
+    matchLabels: { app: opentb-db }
+  template:
+    metadata:
+      labels: { app: opentb-db }
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:18-alpine
+          env:
+            - { name: POSTGRES_USER, valueFrom: { secretKeyRef: { name: opentb-env, key: POSTGRES_USER } } }
+            - { name: POSTGRES_PASSWORD, valueFrom: { secretKeyRef: { name: opentb-env, key: POSTGRES_PASSWORD } } }
+            - { name: POSTGRES_DB, valueFrom: { secretKeyRef: { name: opentb-env, key: POSTGRES_DB } } }
+            - { name: TZ, value: Europe/Bucharest }
+            - { name: PGTZ, value: Europe/Bucharest }
+          ports:
+            - containerPort: 5432
+          readinessProbe:
+            exec:
+              command: ["sh", "-c", "pg_isready -U \"$POSTGRES_USER\" -d \"$POSTGRES_DB\""]
+            periodSeconds: 5
+          volumeMounts:
+            # Postgres 18 keeps its data in a version subfolder under this path.
+            - { name: pg-data, mountPath: /var/lib/postgresql }
+  volumeClaimTemplates:
+    - metadata:
+        name: pg-data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: 5Gi
+---
+# --- Backend ------------------------------------------------------------------
+# One replica: it keeps per-server state in memory (info.stb throttle,
+# lead tracking) and writes its own files to local-data.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: opentb-local-data
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: backend
+spec:
+  selector: { app: opentb-backend }
+  ports:
+    - port: 3000
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: opentb-backend
+spec:
+  replicas: 1
+  strategy: { type: Recreate }
+  selector:
+    matchLabels: { app: opentb-backend }
+  template:
+    metadata:
+      labels: { app: opentb-backend }
+    spec:
+      securityContext:
+        # The image runs as the `node` user (uid 1000); this lets it write
+        # to the local-data volume.
+        fsGroup: 1000
+      containers:
+        - name: backend
+          image: opentb-backend:latest
+          imagePullPolicy: IfNotPresent
+          # Every variable from .env (see .env.example), then the ones
+          # docker-compose.yml sets itself.
+          envFrom:
+            - secretRef: { name: opentb-env }
+          env:
+            - { name: PORT, value: "3000" }
+            - { name: TZ, value: Europe/Bucharest }
+            - { name: INFO_STB_WORKERS, value: "1" }
+            - { name: POSTGRES_USER, valueFrom: { secretKeyRef: { name: opentb-env, key: POSTGRES_USER } } }
+            - { name: POSTGRES_PASSWORD, valueFrom: { secretKeyRef: { name: opentb-env, key: POSTGRES_PASSWORD } } }
+            - { name: POSTGRES_DB, valueFrom: { secretKeyRef: { name: opentb-env, key: POSTGRES_DB } } }
+            - { name: DATABASE_URL, value: "postgresql://$(POSTGRES_USER):$(POSTGRES_PASSWORD)@db:5432/$(POSTGRES_DB)" }
+          ports:
+            - containerPort: 3000
+          readinessProbe:
+            httpGet: { path: /health, port: 3000 }
+            periodSeconds: 10
+          # The first start downloads the GTFS feed (~40 s).
+          startupProbe:
+            httpGet: { path: /health, port: 3000 }
+            periodSeconds: 5
+            failureThreshold: 36
+          volumeMounts:
+            - { name: local-data, mountPath: /app/local-data }
+      volumes:
+        - name: local-data
+          persistentVolumeClaim: { claimName: opentb-local-data }
+---
+# --- Frontend (the web app, and the /api proxy to the backend) ------------------
+apiVersion: v1
+kind: Service
+metadata:
+  name: frontend
+spec:
+  # NodePort: OpenTB answers on port 30080 of every node. Use ClusterIP
+  # instead behind an Ingress (README).
+  type: NodePort
+  selector: { app: opentb-frontend }
+  ports:
+    - port: 8080
+      nodePort: 30080
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: opentb-frontend
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: opentb-frontend }
+  template:
+    metadata:
+      labels: { app: opentb-frontend }
+    spec:
+      containers:
+        - name: frontend
+          image: opentb-frontend:latest
+          imagePullPolicy: IfNotPresent
+          env:
+            - { name: API_UPSTREAM, value: "http://backend:3000" }
+            - { name: TZ, value: Europe/Bucharest }
+          ports:
+            - containerPort: 8080
+          readinessProbe:
+            httpGet: { path: /, port: 8080 }
+            periodSeconds: 10

@@ -342,6 +342,89 @@ downloads the GTFS dataset (~9 MB, refreshed daily at 03:00 by default),
 seeds `vehicle_models` from `tramvaie.csv` and warms STB auth. Subsequent
 boots are sub-second when the GTFS feed and CSV are unchanged.
 
+## Other ways to run it
+
+Docker Compose (above) is the main way and the one `setup.sh` and the
+start-up updater use. OpenTB also runs on nerdctl (containerd) and on
+Kubernetes, with the same `.env`.
+
+### nerdctl (containerd)
+
+nerdctl reads the same `docker-compose.yml`. It needs
+[nerdctl-full](https://github.com/containerd/nerdctl/releases) (it brings
+BuildKit and the CNI network plugins; rootless works too, after
+`containerd-rootless-setuptool.sh install` and
+`containerd-rootless-setuptool.sh install-buildkit`).
+
+```bash
+git clone https://github.com/Beciu/OpenTB.git && cd OpenTB
+cp .env.example .env   # then edit it: every variable is explained in the file
+mkdir -p local-data && chmod a+rwx local-data
+nerdctl compose up -d --build
+```
+
+- Same addresses as with Docker: <http://localhost:8080> (or `FRONTEND_PORT`).
+- Update: `git pull && nerdctl compose up -d --build`. Logs:
+  `nerdctl compose logs -f backend`. Stop: `nerdctl compose stop`.
+- If the backend starts before Postgres is ready, it exits and its restart
+  policy starts it again a few seconds later.
+- `setup.sh` and the start-up updater (`docker-compose.autoupdate.yml`)
+  talk to Docker, so with nerdctl fill in `.env` by hand and update with
+  the command above.
+
+### Kubernetes
+
+`deploy/kubernetes/opentb.yaml` has the same three services: Postgres (a
+StatefulSet with a 5 GiB volume), the backend (one replica, with a 1 GiB
+volume for `local-data`) and the web app, published on port 30080 of every
+node. The settings come from your `.env`, stored as a Secret.
+
+1. **Images.** OpenTB's images are built from this repository, not
+   downloaded. Build them where the cluster's container runtime sees them.
+   On k3s, build straight into its containerd:
+
+   ```bash
+   sudo nerdctl --address /run/k3s/containerd/containerd.sock --namespace k8s.io build -t opentb-backend:latest ./backend
+   sudo nerdctl --address /run/k3s/containerd/containerd.sock --namespace k8s.io build -t opentb-frontend:latest ./frontend
+   ```
+
+   On other clusters, build with Docker or nerdctl, push both images to a
+   registry the cluster can pull from, and change the two `image:` lines in
+   the manifest.
+
+2. **Settings.** Make `.env` from `.env.example` as above, then store it:
+
+   ```bash
+   kubectl create namespace opentb
+   kubectl -n opentb create secret generic opentb-env --from-env-file=.env
+   ```
+
+   After changing `.env`, replace the Secret and restart the backend:
+   `kubectl -n opentb create secret generic opentb-env --from-env-file=.env --dry-run=client -o yaml | kubectl apply -f -`,
+   then `kubectl -n opentb rollout restart deployment/opentb-backend`.
+
+3. **Start it.**
+
+   ```bash
+   kubectl -n opentb apply -f deploy/kubernetes/opentb.yaml
+   kubectl -n opentb get pods -w   # the backend is ready after ~40 s the first time
+   ```
+
+   OpenTB is then at `http://<any node's address>:30080`. To try it without
+   opening a port: `kubectl -n opentb port-forward svc/frontend 8080:8080`.
+
+- **Behind an Ingress** (for a name and HTTPS): change the `frontend`
+  Service to `type: ClusterIP` (and drop `nodePort`), point the Ingress at
+  `frontend` port 8080, and set `TRUSTED_PROXY_HOPS=2` in `.env`.
+- **Updating:** `git pull`, rebuild the two images, then
+  `kubectl -n opentb rollout restart deployment/opentb-backend deployment/opentb-frontend`.
+- Keep the backend at **one replica**: it holds the info.stb throttle and
+  other state in memory, and its `local-data` volume can be mounted by one
+  pod at a time.
+- The database and `local-data` live on the two volumes, so deleting the
+  pods or re-applying the manifest keeps them. `kubectl delete namespace
+  opentb` deletes everything, data included.
+
 ## Publishing the AC reports weekly
 
 The backend writes one CSV per finished week (Monday–Sunday, Bucharest
