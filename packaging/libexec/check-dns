@@ -1,0 +1,15 @@
+#!/bin/sh
+# Runs once `docker compose up` has started. Waits up to 3 minutes for the
+# backend to look up info.stb.ro from inside its container. If it can't,
+# exits 1: systemd then stops OpenTB and starts it again (Restart=always),
+# so the containers get fresh DNS settings.
+for _ in $(seq 1 36); do
+  if docker exec opentb-backend node -e \
+    "require('dns').lookup('info.stb.ro',e=>process.exit(e?1:0))" >/dev/null 2>&1; then
+    echo "backend can look up info.stb.ro"
+    exit 0
+  fi
+  sleep 5
+done
+echo "backend can't look up info.stb.ro: restarting OpenTB"
+exit 1

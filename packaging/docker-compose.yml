@@ -1,0 +1,64 @@
+# OpenTB as installed by the opentb package (/usr/share/opentb).
+#
+# Started and stopped by opentb.service; settings in /etc/opentb/opentb.env,
+# owner files in /var/lib/opentb/local-data. The backend and frontend images
+# come with the package (images.tar), so nothing is built on the server.
+#
+# The project name stays `opentb`, as with a git install, so the database
+# volume (opentb_opentb-pg-data) carries over.
+
+name: opentb
+
+services:
+  db:
+    image: postgres:18-alpine
+    container_name: opentb-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER:     ${POSTGRES_USER:-opentb}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-me}
+      POSTGRES_DB:       ${POSTGRES_DB:-opentb}
+      TZ:                ${TZ:-Europe/Bucharest}
+      PGTZ:              ${TZ:-Europe/Bucharest}
+    volumes:
+      - opentb-pg-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-opentb} -d ${POSTGRES_DB:-opentb}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  backend:
+    image: opentb-backend:@VERSION@
+    container_name: opentb-backend
+    restart: unless-stopped
+    env_file:
+      - /etc/opentb/opentb.env
+    environment:
+      PORT: 3000
+      DATABASE_URL: postgresql://${POSTGRES_USER:-opentb}:${POSTGRES_PASSWORD:-change-me}@db:5432/${POSTGRES_DB:-opentb}
+      TZ: ${TZ:-Europe/Bucharest}
+      INFO_STB_WORKERS: ${INFO_STB_WORKERS:-1}
+    ports:
+      - "${BACKEND_PORT:-3000}:3000"
+    volumes:
+      - /var/lib/opentb/local-data:/app/local-data
+    depends_on:
+      db:
+        condition: service_healthy
+
+  frontend:
+    image: opentb-frontend:@VERSION@
+    container_name: opentb-frontend
+    restart: unless-stopped
+    environment:
+      API_UPSTREAM: http://backend:3000
+      TZ: ${TZ:-Europe/Bucharest}
+    ports:
+      - "${FRONTEND_PORT:-8080}:8080"
+    depends_on:
+      backend:
+        condition: service_started
+
+volumes:
+  opentb-pg-data:

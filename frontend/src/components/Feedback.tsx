@@ -16,7 +16,8 @@ const mb = (bytes: number) => (bytes / (1024 * 1024)).toFixed(1);
 // A file's size: KB below one MB.
 const size = (bytes: number) => (bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${mb(bytes)} MB`);
 
-export function FeedbackForm() {
+// heading: off on its own Settings page, whose title says the same.
+export function FeedbackForm({ heading = true }: { heading?: boolean }) {
   const t = useT();
   const [text, setText] = useState('');
   const [files, setFiles] = useState<File[]>([]);
@@ -53,7 +54,7 @@ export function FeedbackForm() {
   };
   return (
     <section data-setting="Report a bug or send feedback">
-      <h2 className="px-1 mb-2 text-[12px] font-semibold text-[color:var(--color-text-3)]">{t('Report a bug or send feedback')}</h2>
+      {heading && <h2 className="px-1 mb-2 text-[12px] font-semibold text-[color:var(--color-text-3)]">{t('Report a bug or send feedback')}</h2>}
       <div className="card p-3 space-y-2">
         <textarea
           value={text}

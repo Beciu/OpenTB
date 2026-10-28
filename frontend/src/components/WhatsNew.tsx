@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useSettings } from '../store';
 import { useBackCloses } from '../lib/backCloses';
-import { useT } from '../lib/i18n';
+import { useLocale, useT } from '../lib/i18n';
 import { compareVersions } from '../lib/androidApp';
 
 // What changed since the last version, shown once after an update, in
@@ -18,12 +18,21 @@ import { compareVersions } from '../lib/androidApp';
 const SEEN_KEY = 'opentb-whats-new-seen';
 
 type Change = { icon: Icon; text: string; added?: number };
-type Icon = 'stop' | 'clock' | 'snow' | 'bus' | 'pin' | 'phone';
-type Release = { version: string; changes: Change[] };
+type Icon = 'stop' | 'clock' | 'snow' | 'bus' | 'pin' | 'phone' | 'bell';
+// `date`: the day the version came out. `before`: the work before the
+// first numbered version, headed "Before version x".
+type Release = { version: string; date: string; before?: boolean; changes: Change[] };
 
 // English is the key; the Romanian is in lib/i18n.
 const RELEASES: Release[] = [
-{ version: '0.3.0', changes: [
+{ version: '0.4.0', date: '2026-10-28', changes: [
+  { icon: 'phone', text: 'Settings are tidier: map options all in Map, your device’s name in This device, feedback on its own page, one Language choice (Auto, English or Română), and bigger text and switches.' },
+  { icon: 'clock', text: 'A Changelog in Settings lists every change since the first version.' },
+  { icon: 'bus', text: 'After a power cut, the server checks OpenTB can reach STB and restarts it by itself if not, so live times come back on their own.' },
+  { icon: 'phone', text: 'In the app: the home-screen icon is no longer cut off at the edges.' },
+  { icon: 'clock', text: 'Admins: link codes last a month and stay listed in Settings → Admins, with the time left or who used each and on which device (APK or PWA); any code can be deleted.' },
+] },
+{ version: '0.3.0', date: '2026-10-26', changes: [
   { icon: 'phone', text: 'Admins sign in once on each of their devices and keep the admin pages anywhere, at home or on mobile data. The app and the phone’s browser link to each other by themselves, and every device says whether it uses the app (APK) or the browser (PWA).' },
   { icon: 'clock', text: 'What’s new lists everything you missed, version by version, when you skipped updates.' },
   { icon: 'pin', text: 'Fixed: stopping the map mid-flight (with a finger or the locate button) no longer leaves the vehicles’ routes drawn in the wrong place, folding the arrivals zooms in on the stop and its vehicles when there’s room, and the locate button keeps the map on you.' },
@@ -31,7 +40,7 @@ const RELEASES: Release[] = [
   { icon: 'phone', text: 'App logo: in the Android app, a Restart OpenTB button switches the home-screen icon right away. On the website, Settings explain how your phone changes the home-screen icon.' },
   { icon: 'phone', text: 'In the app: updates download from your OpenTB server while you keep using the app, pick up again if the connection drops, and install with no questions on Android 12 and newer. This needs the new app installed by hand once.' },
 ] },
-{ version: '0.2.15', changes: [
+{ version: '0.2.15', date: '2026-10-17', changes: [
   { icon: 'clock', text: 'SMS tickets get a timer: after you buy one, the map’s ticket button counts down how long it’s still valid.' },
   { icon: 'phone', text: 'In the app: OpenTB can send the ticket SMS itself, after asking you, so it knows it was sent. It never reads your messages.' },
   { icon: 'pin', text: 'Your location catches up straight away when you come back to OpenTB from another app.' },
@@ -48,20 +57,72 @@ const RELEASES: Release[] = [
   { icon: 'phone', added: 3, text: 'Fixed: on iPhones, OpenTB asks for your location once when you open it, not again on every page and every half minute.' },
   { icon: 'bus', added: 4, text: 'Fixed: when STB’s alerts feed has been empty for hours, the Alerts tab says STB isn’t sending alerts, instead of “all running normally”.' },
 ] },
-{ version: '0.2.14', changes: [
+{ version: '0.2.14', date: '2026-10-16', changes: [
   { icon: 'clock', text: 'The look-ahead window now reaches past midnight: late in the evening you see the first trips of the morning, with Saturday’s and Sunday’s timetables when the next day is one.' },
   { icon: 'stop', text: 'On phones, drag the arrivals all the way up to fill the screen.' },
   { icon: 'pin', text: 'The locate button sits in the same place on line pages as on the map.' },
   { icon: 'pin', text: 'A line’s Timetable opens at the stop nearest to you.' },
   { icon: 'phone', text: 'In the app: the notification test says what to check when nothing shows up.' },
 ] },
-{ version: '0.2.13', changes: [
+{ version: '0.2.13', date: '2026-10-14', changes: [
   { icon: 'stop', text: 'Bus, tram and trolleybus stops now come straight from info.stb, so stops that showed nothing, like Intrarea Diamantului (482), show their times.' },
   { icon: 'clock', text: 'Every line has a Timetable button: today’s departures at any stop, with the next one highlighted.' },
   { icon: 'snow', text: 'The AC tab fills in the vehicle number from the line you were following in the Lines tab too.' },
   { icon: 'bus', text: 'With several stops open, the map shows the vehicles coming to each of them.' },
   { icon: 'pin', text: 'Your dot follows you as you move, and live vehicles come back by themselves after info.stb was down.' },
   { icon: 'phone', text: 'In the app: Attach files opens your files, and the app offers to turn Location on.' },
+] },
+];
+
+// The versions from before What's new existed, for the changelog only
+// (Settings > About): the card never lists them.
+const HISTORY: Release[] = [
+{ version: '0.2.12', date: '2026-10-13', changes: [
+  { icon: 'stop', text: 'Several stops at once: open the other stops in the same place, or add any stop from the map, up to four, each with its own arrivals. The star saves them as one favourite.' },
+  { icon: 'pin', text: 'The locate button finds you as soon as OpenTB opens, never disappears, and says why when it can’t find you.' },
+  { icon: 'phone', text: 'Bug reports and feedback can carry files, up to 10 MB per message.' },
+  { icon: 'bus', text: 'The arrivals say when info.stb is down and timetables are shown instead.' },
+] },
+{ version: '0.2.11', date: '2026-10-13', changes: [
+  { icon: 'phone', text: 'Every device has a name, asked when OpenTB first opens, and is known by its own id instead of its address.' },
+  { icon: 'snow', text: 'AC reports count per device: one vote per vehicle, at most 2 reports a day about one vehicle and 20 in all.' },
+  { icon: 'bus', text: 'Metro trains are drawn in their line’s colours in the arrivals.' },
+  { icon: 'phone', text: 'A bug report and feedback box at the end of Settings, and an admin page for the server’s owner.' },
+  { icon: 'pin', text: 'The map loads its tiles and stops while you drag it; the locate button moved to the bottom right, tickets to the bottom left.' },
+] },
+{ version: '0.2.10', date: '2026-10-12', changes: [
+  { icon: 'bus', text: 'M5 is one line: one tile, one line page with all its branches, and one list at each station.' },
+  { icon: 'snow', text: 'Both AC counters open the reports they count.' },
+  { icon: 'pin', text: 'Line pages show where you are, with a locate button.' },
+  { icon: 'phone', text: 'Back closes an open panel before leaving the page or the app, and settings and favourites stick even right after a change.' },
+] },
+{ version: '0.2.9', date: '2026-10-11', changes: [
+  { icon: 'phone', text: 'Easier to read: hints, buttons and line badges have enough contrast in every theme, and green buttons no longer turn salmon when pressed.' },
+  { icon: 'phone', text: 'In the app: home-network addresses typed without a dot connect, and setup errors show in red.' },
+] },
+{ version: '0.2.8', date: '2026-10-10', changes: [
+  { icon: 'pin', text: 'Faster map zooming, double tap to zoom anywhere, and one-finger zoom like in Google Maps.' },
+  { icon: 'phone', text: 'New Settings: a search at the top and one page per category.' },
+  { icon: 'phone', text: 'In the app: the weather opens in the browser when the phone has no weather app.' },
+] },
+{ version: '0.2.7', date: '2026-10-10', changes: [
+  { icon: 'phone', text: 'In the app: when OpenTB can’t be reached, it says why (no connection, not at home, server off) and what to do.' },
+] },
+{ version: '0.2.6', date: '2026-10-10', changes: [
+  { icon: 'phone', text: 'In the app: a loading screen instead of a black one while OpenTB connects, and a quicker “can’t reach the server” screen.' },
+] },
+{ version: '0.2.5', date: '2026-10-10', changes: [
+  { icon: 'bell', text: 'Notifications for favourite stops and followed lines, even with OpenTB closed, and a bell on every line to follow it.' },
+  { icon: 'snow', text: 'AC reports are votes that fade over two weeks, can be shared between OpenTB servers, and need a device name.' },
+  { icon: 'bus', text: 'Line numbers on the vehicles and routes on the map, each line in its own shade, and “At the stop” on vehicle cards.' },
+  { icon: 'phone', text: 'The Android app: OpenTB as an app, with notifications, updates from inside the app and the logo you pick as its icon.' },
+] },
+{ version: '0.2.5', date: '2026-05-13', before: true, changes: [
+  { icon: 'bus', text: 'A live map of every stop, with the arrivals at any stop, the vehicles on their way and their routes drawn.' },
+  { icon: 'stop', text: 'Stop search, favourite stops, ticket buying through STB’s channels and a guide to buying on board.' },
+  { icon: 'clock', text: 'OpenTB’s own estimates for vehicles info.stb gives no time for, and warnings on lines with incidents.' },
+  { icon: 'pin', text: 'The weather on the map, metro stations in their lines’ colours, and stop groups that stay fast when zooming.' },
+  { icon: 'phone', text: 'Romanian and English, dark, light and AMOLED themes, and the faulty-AC list.' },
 ] },
 ];
 const { version: VERSION, changes: CHANGES } = RELEASES[0];
@@ -183,6 +244,42 @@ function listed(r: Release): Change[] {
   return [...r.changes].sort((a, b) => (b.added ?? 0) - (a.added ?? 0));
 }
 
+// Every version from the start, newest first (Settings > About >
+// Changelog). Changes added later to a version sit on top of it.
+export function Changelog() {
+  const t = useT();
+  const locale = useLocale();
+  const day = (iso: string) => new Date(`${iso}T12:00:00`).toLocaleDateString(locale, { day: 'numeric', month: 'long', year: 'numeric' });
+  return (
+    <div className="space-y-4">
+      <p className="px-1 text-[13px] text-[color:var(--color-text-2)]">{t('Every change to OpenTB since the first version, newest first.')}</p>
+      {[...RELEASES, ...HISTORY].map((r) => {
+        const title = r.before ? t('Before version {v}', { v: r.version }) : t('Version {v}', { v: r.version });
+        return (
+          <section key={title} aria-label={title} className="card px-4 py-3">
+            <h3 className="mb-2.5 flex flex-wrap items-baseline justify-between gap-x-3">
+              <span className="text-[14px] font-bold text-[color:var(--color-text-1)]">{title}</span>
+              <span className="text-[12px] text-[color:var(--color-text-3)]">
+                {r.before ? t('Since {date}', { date: day(r.date) }) : day(r.date)}
+              </span>
+            </h3>
+            <ul className="space-y-2.5">
+              {listed(r).map((c) => (
+                <li key={c.text} className="flex items-start gap-3">
+                  <span className="shrink-0 w-8 h-8 grid place-items-center rounded-full bg-[color:var(--color-primary-soft)] text-[color:var(--color-primary-text)]">
+                    <ChangeIcon icon={c.icon} />
+                  </span>
+                  <span className="pt-1 text-[13px] leading-snug text-[color:var(--color-text-1)]">{t(c.text)}</span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        );
+      })}
+    </div>
+  );
+}
+
 // A few dots of colour in the header, in the modes' colours.
 function Confetti() {
   const dots = [
@@ -208,5 +305,6 @@ function ChangeIcon({ icon }: { icon: Icon }) {
     case 'bus': return <svg {...p}><rect x="4" y="3" width="16" height="15" rx="3" /><path d="M4 11h16M8 21v-3M16 21v-3" /><circle cx="8" cy="14.5" r="0.6" /><circle cx="16" cy="14.5" r="0.6" /></svg>;
     case 'pin': return <svg {...p}><circle cx="12" cy="12" r="3" /><path d="M12 2v3M12 19v3M2 12h3M19 12h3" /></svg>;
     case 'phone': return <svg {...p}><rect x="6" y="2" width="12" height="20" rx="2.5" /><path d="M11 18h2" /></svg>;
+    case 'bell': return <svg {...p}><path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.94 1.94 0 0 0 3.4 0" /></svg>;
   }
 }

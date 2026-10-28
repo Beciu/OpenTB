@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { fetchServerVersion } from '../api';
 import { ANDROID_SERVER_SETTINGS, appVersion, canRestartApp, checkAppUpdate, installAppUpdate, isAndroidApp, restartApp, updatesFromServer, type AppUpdate } from '../lib/androidApp';
 import { phoneOs } from '../lib/device';
-import { MAX_ALERT_HOURS, MAX_WEATHER_HOURS, useSettings, type Language, type Theme } from '../store';
+import { MAX_ALERT_HOURS, MAX_WEATHER_HOURS, useSettings, type LanguagePref, type Theme } from '../store';
 import { useWeatherFit } from '../lib/weatherFit';
 import type { StopArrivalsSource } from '../types';
 import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-router-dom';
@@ -15,6 +15,7 @@ import { ThrottleLog } from '../components/ThrottleLog';
 import { FeedbackForm, FeedbackList } from '../components/Feedback';
 import { useAdminMe } from '../lib/admin';
 import { AdminPeople } from '../components/AdminPeople';
+import { Changelog } from '../components/WhatsNew';
 
 type HorizonOpt = '1800' | '3600' | '7200' | '14400' | '28800';
 
@@ -27,18 +28,22 @@ const PAGES = {
   notifications: { title: 'Notifications', icon: 'bell', tint: 'var(--color-danger)' },
   map: { title: 'Map', icon: 'map', tint: 'var(--color-info)' },
   appearance: { title: 'Appearance', icon: 'palette', tint: 'var(--color-gold)' },
+  // Its name, the server it uses (in the app), the way in for admins.
+  device: { title: 'This device', icon: 'phone', tint: 'var(--color-info)' },
+  report: { title: 'Bugs and ideas', icon: 'message', tint: 'var(--color-primary)' },
+  changelog: { title: 'Changelog', icon: 'list', tint: 'var(--color-text-3)' },
   about: { title: 'About', icon: 'info', tint: 'var(--color-text-3)' },
   // The admins' pages (lib/admin).
   admins: { title: 'Admins', icon: 'shield', tint: 'var(--color-warn)' },
   infostb: { title: 'info.stb limits', icon: 'gauge', tint: 'var(--color-warn)' },
   feedback: { title: 'Bug reports and feedback', icon: 'inbox', tint: 'var(--color-primary)' },
-  debug: { title: 'Debug', icon: 'wrench', tint: 'var(--color-text-3)' },
 } as const;
 type PageId = keyof typeof PAGES;
 const isPage = (p: string | undefined): p is PageId => !!p && p in PAGES;
 
-// The root, top to bottom, in groups.
-const ROOT_GROUPS: PageId[][] = [['arrivals', 'notifications', 'map'], ['appearance'], ['about', 'debug']];
+// The root, top to bottom, in groups: what OpenTB shows, how it looks
+// and which device this is, then talking to us and about OpenTB.
+const ROOT_GROUPS: PageId[][] = [['arrivals', 'notifications', 'map'], ['appearance', 'device'], ['report', 'changelog', 'about']];
 // Shown after them, to admins only (lib/admin), under a note saying how.
 const ADMIN_PAGES: PageId[] = ['admins', 'infostb', 'feedback'];
 
@@ -47,8 +52,6 @@ const ADMIN_PAGES: PageId[] = ['admins', 'infostb', 'feedback'];
 const SEARCH: Array<{ page: PageId; title: string; kw?: string }> = [
   { page: 'arrivals', title: 'Data source', kw: 'live schedule both gps timetable sursa date program' },
   { page: 'arrivals', title: 'Vehicles per line', kw: 'how many upcoming count cate vehicule' },
-  { page: 'arrivals', title: 'Vehicles and routes on the map', kw: 'approach follow trasee harta' },
-  { page: 'arrivals', title: 'Map vehicles per line', kw: 'overlay harta' },
   { page: 'arrivals', title: 'Look-ahead window', kw: 'horizon hours future night ore noapte' },
   { page: 'arrivals', title: 'Every vehicle detail', kw: 'card unknown ac plate detalii' },
   { page: 'arrivals', title: 'Line warnings', kw: 'alerts stb problems avertizari' },
@@ -57,23 +60,26 @@ const SEARCH: Array<{ page: PageId; title: string; kw?: string }> = [
   { page: 'notifications', title: 'Each stop', kw: 'favourite favorite statie' },
   { page: 'notifications', title: 'Each line', kw: 'follow bell linie' },
   { page: 'notifications', title: 'Send a test', kw: 'test try' },
+  { page: 'map', title: 'Vehicles and routes on the map', kw: 'approach follow trasee harta' },
+  { page: 'map', title: 'Map vehicles per line', kw: 'overlay harta' },
   { page: 'map', title: 'Smooth vehicle movement', kw: 'glide animation animatie' },
   { page: 'map', title: 'Animate stop groups', kw: 'clusters circles zoom bule' },
   { page: 'map', title: 'Weather hours', kw: 'weather forecast vremea meteo' },
   { page: 'appearance', title: 'Theme', kw: 'dark light amoled black mode tema intunecat' },
-  { page: 'appearance', title: 'Language', kw: 'english romanian romana engleza limba' },
-  { page: 'appearance', title: 'Use the device language', kw: 'system phone sistem' },
+  { page: 'appearance', title: 'Language', kw: 'english romanian romana engleza limba auto automat system phone sistem device' },
   { page: 'appearance', title: 'App logo', kw: 'icon home screen logo pictograma' },
   { page: 'admins', title: 'Admins', kw: 'owner link code administrator administratori cod' },
-  { page: 'about', title: 'Device name', kw: 'phone name this device nume dispozitiv telefon' },
-  { page: 'about', title: 'Server address', kw: 'home internet url adresa' },
+  { page: 'device', title: 'Device name', kw: 'phone name this device nume dispozitiv telefon' },
+  { page: 'device', title: 'Server address', kw: 'home internet url adresa' },
+  { page: 'report', title: 'Bugs and ideas', kw: 'bug report feedback problem idea suggestion problema sugestie idee' },
+  { page: 'changelog', title: 'Changelog', kw: 'what’s new versions history updates noutati versiuni modificari schimbari' },
   { page: 'about', title: 'Beyond InfoTB', kw: 'tour guide ghid' },
   { page: 'about', title: 'Map data', kw: 'openstreetmap osm credits' },
   { page: 'about', title: 'Weather data', kw: 'open-meteo credits' },
   { page: 'about', title: 'Independent project', kw: 'stb tpbi official oficial' },
   { page: 'infostb', title: 'info.stb limits', kw: 'throttle 412 token limit limite blocat admin' },
   { page: 'feedback', title: 'Bug reports and feedback', kw: 'bug feedback report problema sugestie admin' },
-  { page: 'debug', title: 'Show data source overlay', kw: 'debug badge info.stb gtfs' },
+  { page: 'map', title: 'Show data source overlay', kw: 'debug developer badge info.stb gtfs depanare' },
 ];
 
 // Folds case and Romanian diacritics, so "statie" finds "Stație".
@@ -95,7 +101,7 @@ function SettingsRoot() {
   const navigate = useNavigate();
   const [q, setQ] = useState(lastQuery);
   const set = (v: string) => { lastQuery = v; setQ(v); };
-  const { arrivalsSource, theme, debugMode } = useSettings();
+  const { arrivalsSource, theme, deviceName } = useSettings();
   const shownLang = useLang();
   const open = (page: PageId, find?: string) => navigate(`/settings/${page}`, { state: { fromRoot: true, find } });
   // The admins' pages.
@@ -115,7 +121,8 @@ function SettingsRoot() {
   const preview: Partial<Record<PageId, string>> = {
     arrivals: t(arrivalsSource === 'both' ? 'Both' : arrivalsSource === 'live' ? 'Live' : 'Schedule'),
     appearance: `${t(theme === 'dark' ? 'Dark' : theme === 'light' ? 'Light' : 'AMOLED')} · ${LANGUAGE_OPTIONS.find((o) => o.value === shownLang)?.label ?? shownLang}`,
-    debug: t(debugMode ? 'On' : 'Off'),
+    device: deviceName.trim(),
+    changelog: __APP_VERSION__,
   };
 
   return (
@@ -182,7 +189,6 @@ function SettingsRoot() {
             ))}
           </Group>
         )}
-        {!hits && <FeedbackForm />}
         {!hits && <Versions />}
       </div>
     </div>
@@ -198,14 +204,14 @@ function NavRow({ page, title, sub, value, onClick }: {
     <button
       type="button"
       onClick={onClick}
-      className="w-full flex items-center gap-3 px-4 py-3 desktop:py-2 text-left hover:bg-[color:var(--color-surface-2)] transition-colors"
+      className="w-full flex items-center gap-3 px-4 py-2.5 min-h-[52px] desktop:min-h-[44px] desktop:py-2 text-left hover:bg-[color:var(--color-surface-2)] transition-colors"
     >
       <PageIcon name={PAGES[page].icon} tint={PAGES[page].tint} />
       <span className="min-w-0 flex-1">
-        <span className="block text-[14px] desktop:text-[13px] text-[color:var(--color-text-1)]">{title}</span>
+        <span className="block text-[15px] desktop:text-[14px] text-[color:var(--color-text-1)]">{title}</span>
         {sub && <span className="block mt-0.5 text-[12px] desktop:text-[11px] text-[color:var(--color-text-3)]">{sub}</span>}
       </span>
-      {value && <span className="shrink-0 max-w-[45%] truncate text-[13px] text-[color:var(--color-text-2)]">{value}</span>}
+      {value && <span className="shrink-0 max-w-[45%] truncate text-[14px] desktop:text-[13px] text-[color:var(--color-text-2)]">{value}</span>}
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
         strokeLinecap="round" strokeLinejoin="round" aria-hidden className="shrink-0 text-[color:var(--color-text-3)]">
         <path d="M9 5l7 7-7 7" />
@@ -254,7 +260,7 @@ function SettingsSubpage({ page }: { page: PageId }) {
           <button
             type="button"
             onClick={back}
-            className="-ml-1 mb-1 inline-flex items-center gap-0.5 text-[13px] font-semibold text-[color:var(--color-primary)] hover:underline"
+            className="-ml-1 mb-1 -my-2 py-2 pr-2 inline-flex items-center gap-0.5 text-[13px] font-semibold text-[color:var(--color-primary)] hover:underline"
           >
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2"
               strokeLinecap="round" strokeLinejoin="round" aria-hidden>
@@ -283,6 +289,9 @@ const ICON_PATHS: Record<string, string> = {
   inbox: 'M22 12h-6l-2 3h-4l-2-3H2M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11Z',
   shield: 'M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z',
   wrench: 'M14.7 6.3a4 4 0 0 0 5 5L21 13l-8 8-3-3 8-8M14.7 6.3 13 4.6a4 4 0 0 0-5.6 5.6L3 14.6 6.4 18l4.4-4.4',
+  list: 'M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01',
+  phone: 'M8 2h8a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2ZM11 18h2',
+  message: 'M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2Z',
   search: 'M21 21l-4.3-4.3M17 11a6 6 0 1 1-12 0 6 6 0 0 1 12 0Z',
 };
 
@@ -335,7 +344,7 @@ function SettingsSection({ page }: { page: PageId }) {
         <Group>
           <Row
             title={t('Data source')}
-            description={t('Live = real GPS only. Schedule = timetable only. Both = the richest view.')}
+            description={t('Live: GPS positions only. Schedule: the timetable only. Both: live first, then the timetable.')}
           >
             <Segmented<StopArrivalsSource>
               value={arrivalsSource}
@@ -349,30 +358,13 @@ function SettingsSection({ page }: { page: PageId }) {
           </Row>
           <Row
             title={t('Vehicles per line')}
-            description={t('How many upcoming arrivals to show under each line at a stop. Live entries fill first.')}
+            description={t('Upcoming arrivals under each line at a stop, live ones first.')}
           >
             <Stepper value={vehiclesPerLine} min={1} max={12} onChange={setVehiclesPerLine} />
           </Row>
           <Row
-            title={t('Vehicles and routes on the map')}
-            description={t('With a stop selected, show its approaching vehicles and the routes they take on the map, and follow them. Off, the map shows only the stop.')}
-          >
-            <Toggle value={mapApproach} onChange={setMapApproach} />
-          </Row>
-          {mapApproach && <Row
-            title={t('Map vehicles per line')}
-            description={t('When a stop is selected, how many live vehicles per line to plot on the map. 0 disables the overlay entirely. Capped by the panel setting above.')}
-          >
-            <Stepper
-              value={mapVehiclesPerLine}
-              min={0}
-              max={vehiclesPerLine}
-              onChange={setMapVehiclesPerLine}
-            />
-          </Row>}
-          <Row
             title={t('Look-ahead window')}
-            description={t('How far into the future arrivals can surface, night lines included. A shorter window keeps the panel to what is about to happen.')}
+            description={t('How far ahead arrivals show, night lines included.')}
           >
             <Segmented<HorizonOpt>
               value={String(arrivalsHorizonSec) as HorizonOpt}
@@ -388,13 +380,13 @@ function SettingsSection({ page }: { page: PageId }) {
           </Row>
           <Row
             title={t('Every vehicle detail')}
-            description={t('Where there is room, vehicle cards show every detail, even with no data: Unknown AC, unknown passengers, unknown plate. On small screens, or with this off, they show only what is known.')}
+            description={t('Where there is room, vehicle cards list every detail, unknown ones too (AC, passengers, plate). Off, they list only what is known.')}
           >
             <Toggle value={cardAllDetails} onChange={setCardAllDetails} />
           </Row>
           <Row
             title={t('Line warnings')}
-            description={t('STB warnings on each line in the arrivals tab. A problem shows while it lasts, then for this long once it is solved; other notices for this long after they are posted. 0 turns them off there; the Alerts tab still lists them all.')}
+            description={t('How long STB’s warnings stay on a line in the arrivals once solved or posted. 0 hides them there; the Alerts tab still lists them all.')}
           >
             <Slider
               value={alertHours}
@@ -416,7 +408,7 @@ function SettingsSection({ page }: { page: PageId }) {
         <Group>
           <Row
             title={t('Theme')}
-            description={t('Dark is the default. Light swaps the palette and lightens the map. AMOLED drops the same dark palette onto true black, which saves power on OLED phone screens.')}
+            description={t('AMOLED is the dark theme on true black, which saves power on OLED screens.')}
           >
             <Segmented<Theme>
               value={theme}
@@ -430,15 +422,16 @@ function SettingsSection({ page }: { page: PageId }) {
           </Row>
           <Row
             title={t('Language')}
-            description={t('Language of the interface.')}
+            description={t('Auto follows your phone or browser: Romanian if it’s set to Romanian, English otherwise.')}
           >
-            <LanguageToggle value={shownLang} onChange={setLanguage} label={t('Language')} />
-          </Row>
-          <Row
-            title={t('Use the device language')}
-            description={t('Romanian if your phone or browser is set to Romanian, English otherwise. Picking a language above turns this off.')}
-          >
-            <Toggle value={language === 'system'} onChange={(on) => setLanguage(on ? 'system' : shownLang)} />
+            <Segmented<LanguagePref>
+              value={language}
+              onChange={setLanguage}
+              options={[
+                { value: 'system', label: t('Auto') },
+                ...LANGUAGE_OPTIONS.map((o) => ({ value: o.value as LanguagePref, label: o.label })),
+              ]}
+            />
           </Row>
           <Row
             title={t('App logo')}
@@ -491,7 +484,27 @@ function SettingsSection({ page }: { page: PageId }) {
         </Group>
       )}
       {page === 'map' && (
-        <Group>
+        <>
+          <Group label={t('With a stop open')}>
+            <Row
+              title={t('Vehicles and routes on the map')}
+              description={t('The map shows the vehicles coming to the stop and the routes they take, and follows them.')}
+            >
+              <Toggle value={mapApproach} onChange={setMapApproach} />
+            </Row>
+            {mapApproach && <Row
+              title={t('Map vehicles per line')}
+              description={t('How many of each line’s vehicles the map shows, up to Vehicles per line in Arrivals. 0 shows none.')}
+            >
+              <Stepper
+                value={mapVehiclesPerLine}
+                min={0}
+                max={vehiclesPerLine}
+                onChange={setMapVehiclesPerLine}
+              />
+            </Row>}
+          </Group>
+          <Group label={t('On the map')}>
           <Row
             title={t('Smooth vehicle movement')}
             description={t('Live vehicles glide to each new position instead of jumping when the data refreshes.')}
@@ -500,13 +513,13 @@ function SettingsSection({ page }: { page: PageId }) {
           </Row>
           <Row
             title={t('Animate stop groups')}
-            description={t('The green circles fly apart as you zoom in and together as you zoom out. Turn off for the smoothest zooming on slower phones.')}
+            description={t('The green circles fly apart and together as you zoom. Off zooms more smoothly on slower phones.')}
           >
             <Toggle value={clusterAnimation} onChange={setClusterAnimation} />
           </Row>
           <Row
             title={t('Weather hours')}
-            description={t('How many hours ahead the weather on the map shows, starting with the current one. 0 hides it.')}
+            description={t('Hours of weather on the map, starting with the current one. 0 hides it.')}
             note={weatherFit != null && weatherFit < weatherHours
               ? (weatherFit === 0
                 ? t('The screen space does not allow any hours here, so the weather is hidden.')
@@ -522,8 +535,35 @@ function SettingsSection({ page }: { page: PageId }) {
               format={(n) => (n === 0 ? t('Off') : t('{n} h', { n }))}
             />
           </Row>
+          </Group>
+          <Group label={t('For developers')}>
+            <Row
+              title={t('Show data source overlay')}
+              description={t('A badge on the map saying whether routes, stops and vehicles came from info.stb or GTFS.')}
+            >
+              <Toggle value={debugMode} onChange={setDebugMode} />
+            </Row>
+          </Group>
+        </>
+      )}
+      {page === 'device' && (
+        <Group>
+          <DeviceNameRow />
+          {/* Only in the Android app: change the server it connects to. */}
+          {isAndroidApp() && (
+            <Row
+              title={t('Server address')}
+              description={t('The home network and internet addresses this app connects to.')}
+            >
+              <a href={ANDROID_SERVER_SETTINGS} className="btn-secondary px-3 py-1.5 text-[13px]">
+                {t('Change')}
+              </a>
+            </Row>
+          )}
+          <AdminEntryRow />
         </Group>
       )}
+      {page === 'report' && <FeedbackForm heading={false} />}
       {page === 'about' && (
         <Group>
           {/* The tour of what OpenTB adds (GuidePage), first in About. */}
@@ -543,42 +583,29 @@ function SettingsSection({ page }: { page: PageId }) {
               <path d="M9 5l7 7-7 7" />
             </svg>
           </Link>
-          <DeviceNameRow />
-          <AdminEntryRow />
-          {/* Only in the Android app: change the server it connects to. */}
-          {isAndroidApp() && (
-            <Row
-              title={t('Server address')}
-              description={t('The home network and internet addresses this app connects to.')}
-            >
-              <a href={ANDROID_SERVER_SETTINGS} className="btn-secondary px-3 py-1.5 text-[13px]">
-                {t('Change')}
-              </a>
-            </Row>
-          )}
-          <Row title={t('Map data')}>
+          <ValueRow title={t('Map data')}>
             <a
               href="https://www.openstreetmap.org/copyright"
               target="_blank"
               rel="noreferrer"
-              className="text-[13px] text-[color:var(--color-primary)] hover:underline"
+              className="inline-block -my-2 py-2 text-[14px] desktop:text-[13px] text-[color:var(--color-primary-text)] hover:underline"
             >
               © OpenStreetMap
             </a>
-          </Row>
-          <Row title={t('Weather data')}>
+          </ValueRow>
+          <ValueRow title={t('Weather data')}>
             <a
               href="https://open-meteo.com/"
               target="_blank"
               rel="noreferrer"
-              className="text-[13px] text-[color:var(--color-primary)] hover:underline"
+              className="inline-block -my-2 py-2 text-[14px] desktop:text-[13px] text-[color:var(--color-primary-text)] hover:underline"
             >
               Open-Meteo
             </a>
-          </Row>
-          <Row title={t('Lineage')}>
-            <span className="text-[13px] text-[color:var(--color-text-2)]">{t('Inspired by NexTB')}</span>
-          </Row>
+          </ValueRow>
+          <ValueRow title={t('Lineage')}>
+            <span className="text-[14px] desktop:text-[13px] text-[color:var(--color-text-2)]">{t('Inspired by NexTB')}</span>
+          </ValueRow>
           {/* What STB asked for in writing (reply 14310 / 26.05.2026): say
               plainly that this is not their app, credit the pictograms that are
               theirs (public/vehicles/SOURCES.md), and point the API questions at TPBI. */}
@@ -601,19 +628,10 @@ function SettingsSection({ page }: { page: PageId }) {
           </div>
         </Group>
       )}
+      {page === 'changelog' && <Changelog />}
       {page === 'admins' && <AdminPeople />}
       {page === 'infostb' && <ThrottleLog />}
       {page === 'feedback' && <FeedbackList />}
-      {page === 'debug' && (
-        <Group>
-          <Row
-            title={t('Show data source overlay')}
-            description={t('Floating badge in the corner of the map showing whether the polyline, stops, and vehicles came from info.stb or from a GTFS fallback.')}
-          >
-            <Toggle value={debugMode} onChange={setDebugMode} />
-          </Row>
-        </Group>
-      )}
     </>
   );
 }
@@ -745,7 +763,7 @@ function Group({ label, children }: { label?: string; children: React.ReactNode 
   return (
     <section>
       {label && (
-        <h2 className="px-1 mb-2 text-[12px] font-semibold text-[color:var(--color-text-3)]">
+        <h2 className="px-4 mb-1.5 text-[12px] font-semibold uppercase tracking-[0.06em] text-[color:var(--color-text-3)]">
           {label}
         </h2>
       )}
@@ -789,17 +807,28 @@ function Row({
     // The text keeps at least 14rem: a control too wide to sit beside
     // that (the theme picker on a phone) goes underneath it instead of
     // squeezing the text to a word per line.
-    <div data-setting={title} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3 desktop:py-2">
+    <div data-setting={title} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2.5 px-4 py-3 min-h-[52px] desktop:py-2.5 desktop:min-h-[44px]">
       <div className="min-w-0 flex-[1_1_14rem]">
-        <p className="text-[14px] desktop:text-[13px] text-[color:var(--color-text-1)]">{title}</p>
+        <p className="text-[15px] desktop:text-[14px] font-medium text-[color:var(--color-text-1)]">{title}</p>
         {description && (
-          <p className="mt-0.5 text-[12px] desktop:text-[11px] text-[color:var(--color-text-3)]">{description}</p>
+          <p className="mt-0.5 text-[13px] desktop:text-[12px] leading-snug text-[color:var(--color-text-2)]">{description}</p>
         )}
         {note && (
-          <p role="status" className="mt-1 text-[12px] desktop:text-[11px] font-medium text-[color:var(--color-gold)]">{note}</p>
+          <p role="status" className="mt-1 text-[13px] desktop:text-[12px] font-medium text-[color:var(--color-gold)]">{note}</p>
         )}
       </div>
       <div className="shrink-0 max-w-full">{children}</div>
+    </div>
+  );
+}
+
+// A name and a short value on one line, the value at the end: for short
+// facts such as the credits, which never need the room a control does.
+function ValueRow({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <div data-setting={title} className="flex items-center justify-between gap-4 px-4 py-3 min-h-[52px] desktop:py-2.5 desktop:min-h-[44px]">
+      <p className="min-w-0 text-[15px] desktop:text-[14px] font-medium text-[color:var(--color-text-1)]">{title}</p>
+      <div className="shrink-0 text-right">{children}</div>
     </div>
   );
 }
@@ -849,7 +878,7 @@ function Stepper({
         onClick={() => onChange(value - 1)}
         disabled={value <= min}
         className="
-          w-8 h-8 rounded-full
+          w-9 h-9 rounded-full
           text-[color:var(--color-text-2)] hover:text-[color:var(--color-text-1)]
           disabled:opacity-40 disabled:cursor-not-allowed
           flex items-center justify-center text-lg font-bold
@@ -858,14 +887,14 @@ function Stepper({
       >
         −
       </button>
-      <span className="min-w-[28px] text-center text-[14px] font-bold tabular-nums text-[color:var(--color-text-1)]">
+      <span className="min-w-[28px] text-center text-[15px] font-bold tabular-nums text-[color:var(--color-text-1)]">
         {value}
       </span>
       <button
         onClick={() => onChange(value + 1)}
         disabled={value >= max}
         className="
-          w-8 h-8 rounded-full
+          w-9 h-9 rounded-full
           text-[color:var(--color-text-2)] hover:text-[color:var(--color-text-1)]
           disabled:opacity-40 disabled:cursor-not-allowed
           flex items-center justify-center text-lg font-bold
@@ -873,66 +902,6 @@ function Stepper({
         aria-label={ariaIncrease}
       >
         +
-      </button>
-    </div>
-  );
-}
-
-// English on the left in the turquoise used for retour, Romana on the
-// right in STB green; the switch itself wears whichever side is active.
-// Both names stay in their own language, so they read the same whichever
-// way the switch is thrown.
-const LANG_COLOR: Record<Language, string> = {
-  en: 'var(--color-info)',
-  ro: 'var(--color-primary)',
-};
-
-function LanguageToggle({
-  value, onChange, label,
-}: {
-  value: Language; onChange: (l: Language) => void; label: string;
-}) {
-  const ro = value === 'ro';
-  const name = (l: Language) => LANGUAGE_OPTIONS.find((o) => o.value === l)?.label ?? l;
-  const side = (l: Language) => `
-    text-[12px] font-semibold transition-colors
-    ${value === l ? '' : 'text-[color:var(--color-text-3)] hover:text-[color:var(--color-text-2)]'}
-  `;
-  return (
-    <div className="flex items-center gap-2">
-      <button
-        type="button"
-        onClick={() => onChange('en')}
-        className={side('en')}
-        style={value === 'en' ? { color: LANG_COLOR.en } : undefined}
-      >
-        {name('en')}
-      </button>
-      <button
-        type="button"
-        role="switch"
-        aria-checked={ro}
-        aria-label={label}
-        onClick={() => onChange(ro ? 'en' : 'ro')}
-        className="relative inline-flex items-center w-11 h-6 rounded-full transition-colors shrink-0"
-        style={{ backgroundColor: LANG_COLOR[value] }}
-      >
-        <span
-          className={`
-            absolute top-0.5
-            w-5 h-5 rounded-full bg-white shadow
-            transition-transform
-            ${ro ? 'translate-x-[22px]' : 'translate-x-0.5'}
-          `}
-        />
-      </button>
-      <button
-        type="button"
-        onClick={() => onChange('ro')}
-        className={side('ro')}
-        style={value === 'ro' ? { color: LANG_COLOR.ro } : undefined}
-      >
-        {name('ro')}
       </button>
     </div>
   );
@@ -949,20 +918,20 @@ function Toggle({
       role="switch"
       aria-checked={value}
       className={`
-        relative inline-flex items-center
-        w-11 h-6 rounded-full
+        relative inline-flex items-center shrink-0
+        w-[50px] h-[30px] rounded-full
         transition-colors
         ${value
           ? 'bg-[color:var(--color-primary)]'
-          : 'bg-[color:var(--color-canvas-2)] border border-[color:var(--color-line)]'}
+          : 'bg-[color:var(--color-text-3)]'}
       `}
     >
       <span
         className={`
-          absolute top-0.5
-          w-5 h-5 rounded-full bg-white shadow
+          absolute top-[2px]
+          w-[26px] h-[26px] rounded-full bg-white shadow
           transition-transform
-          ${value ? 'translate-x-[22px]' : 'translate-x-0.5'}
+          ${value ? 'translate-x-[22px]' : 'translate-x-[2px]'}
         `}
       />
     </button>
@@ -983,7 +952,7 @@ function Segmented<T extends string>({
           key={o.value}
           onClick={() => onChange(o.value)}
           className={`
-            px-3 py-1 rounded-full text-[12px] font-semibold
+            min-h-[32px] px-3.5 rounded-full text-[13px] font-semibold
             transition-colors
             ${value === o.value
               ? 'bg-[color:var(--color-primary)] text-[color:var(--color-primary-ink)]'

@@ -9,10 +9,13 @@
 // shared):
 //   people: { id, name, owner, created, clients: [{ id, h, device_id,
 //             kind ('apk' | 'pwa'), host, created, last_seen }] }
-//   links:  { h, person, exp, created }  one-time link codes
+//   links:  { id, code, h, person, by, created, exp, used? }  link codes
 // A client signs in with a random key it keeps (header X-OpenTB-Admin);
-// the file holds only its SHA-256, like the link codes, so a copy of the
-// file lets nobody in.
+// the file holds only its SHA-256, so a copy of the file signs nobody in.
+// Link codes are kept in full (the admins see their codes again, with the
+// time left, and who used each, under which device name), so the file is
+// readable by its owner only (0600); a code is matched by its hash, works
+// once and lasts a month.
 //
 // The first person is the owner, claimed from the server's own network
 // while there is nobody. Only the owner adds and removes people; anyone
@@ -35,18 +38,23 @@ import { DEVICE_HEADER, cleanDeviceId, deviceName } from './devices.js';
 export const ADMIN_HEADER = 'X-OpenTB-Admin';
 const FILE = 'admins.json';
 const LOG_FILE = 'admin-log.jsonl';
-// Long enough to walk to the other device or switch apps; short enough
-// that a code read off a screen is dead soon after.
-export const LINK_TTL_MS = 10 * 60 * 1000;
+// A month (the owner's call): time to reach a device that isn't at hand.
+// Guessing one is still hopeless: 60 random bits, ten wrong tries per
+// address per quarter hour, and each works once.
+export const LINK_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';   // no 0/O, 1/I
 const CODE_LEN = 12;
-const MAX_LINKS = 5;
+// Live (unused, unexpired) codes per person; a newer one cancels the oldest.
+const MAX_LIVE = 10;
+// Used and expired codes kept per person, as a record.
+const MAX_KEPT = 30;
 const NAME_RE = /^[\p{L}\p{N} ._'-]{1,40}$/u;
 
 export type Kind = 'apk' | 'pwa';
 type Client = { id: string; h: string; device_id: string | null; kind: Kind; host: string | null; created: string; last_seen: string };
 type Person = { id: string; name: string; owner: boolean; created: string; clients: Client[] };
-type Link = { h: string; person: string; exp: number; created: string };
+type Used = { at: string; client: string; device_id: string | null; device_name: string | null; kind: Kind };
+type Link = { id: string; code: string; h: string; person: string; by: string | null; created: string; exp: number; used?: Used };
 type Store = { people: Person[]; links: Link[] };
 
 let store: Store = { people: [], links: [] };
@@ -173,28 +181,36 @@ export function claimOwner(c: Context, name: string): { key: string; person: Per
 
 /* ---- Link codes ---- */
 
+const live = (l: Link, t = Date.now()) => !l.used && l.exp > t;
+
+// Codes of people still here, from this version on (older entries had no
+// id); per person the live ones and the newest MAX_KEPT others.
 function prune(): void {
-  const t = Date.now();
-  store.links = store.links.filter((l) => l.exp > t && store.people.some((p) => p.id === l.person));
+  const keep: Link[] = [];
+  for (const p of store.people) {
+    const theirs = store.links.filter((l) => l.person === p.id && l.id && l.code).sort((a, b) => b.created.localeCompare(a.created));
+    keep.push(...theirs.filter((l) => live(l)), ...theirs.filter((l) => !live(l)).slice(0, MAX_KEPT));
+  }
+  store.links = keep;
 }
 
 /**
- * A one-time code that adds a client to `person`: shown on one of their
- * clients (or made by the owner for a new person). Up to MAX_LINKS live
- * per person (several devices to link at once); a newer one pushes out
- * the oldest. Returned once, kept only as its hash.
+ * A one-time code that adds a client to `person`: made on one of their
+ * clients (or by the owner, for anyone). Up to MAX_LIVE live per person;
+ * a newer one cancels the oldest.
  */
-export function makeLink(person: Person, by: Person): { code: string; expires_at: string } {
+export function makeLink(person: Person, by: Person): { id: string; code: string; expires_at: string } {
   prune();
-  const theirs = store.links.filter((l) => l.person === person.id);
-  if (theirs.length >= MAX_LINKS) store.links = store.links.filter((l) => l !== theirs[0]);
+  const theirs = store.links.filter((l) => l.person === person.id && live(l)).sort((a, b) => a.created.localeCompare(b.created));
+  if (theirs.length >= MAX_LIVE) store.links = store.links.filter((l) => l !== theirs[0]);
   const raw = Array.from(crypto.randomBytes(CODE_LEN), (b) => ALPHABET[b % ALPHABET.length]).join('');
   const code = `${raw.slice(0, 4)}-${raw.slice(4, 8)}-${raw.slice(8)}`;
   const exp = Date.now() + LINK_TTL_MS;
-  store.links.push({ h: hashCode(code), person: person.id, exp, created: now() });
+  const link: Link = { id: randomId(6), code, h: hashCode(code), person: person.id, by: by.name, created: now(), exp };
+  store.links.push(link);
   save();
   audit('link code made', by, null, person.id === by.id ? null : person.name);
-  return { code, expires_at: new Date(exp).toISOString() };
+  return { id: link.id, code, expires_at: new Date(exp).toISOString() };
 }
 
 /** Redeems a code: this client joins its person. A wrong, used or expired code all fail alike. */
@@ -202,18 +218,55 @@ export function redeemLink(c: Context, code: string): { key: string; person: Per
   prune();
   if (cleanCode(code).length !== CODE_LEN) return null;
   const h = hashCode(code);
-  const link = store.links.find((l) => sameHash(l.h, h));
+  const link = store.links.find((l) => live(l) && sameHash(l.h, h));
   if (!link) return null;
   const person = store.people.find((p) => p.id === link.person);
   if (!person) return null;
-  store.links = store.links.filter((l) => l !== link);
   const { client, key } = newClient(c);
+  link.used = {
+    at: client.created, client: client.id, device_id: client.device_id,
+    device_name: client.device_id ? deviceName(client.device_id) : null, kind: client.kind,
+  };
   // The same app or browser linking again replaces its old key.
   person.clients = person.clients.filter((x) => !(x.device_id && x.device_id === client.device_id && x.host === client.host));
   person.clients.push(client);
   save();
   audit('client linked', person, client.device_id);
   return { key, person };
+}
+
+/** The codes `me` may see: their own, or (the owner) everyone's; newest first. */
+export function listLinks(me: NonNullable<Caller>) {
+  prune();
+  const t = Date.now();
+  return store.links
+    .filter((l) => me.person.owner || l.person === me.person.id)
+    .sort((a, b) => b.created.localeCompare(a.created))
+    .map((l) => {
+      const p = store.people.find((x) => x.id === l.person);
+      return {
+        id: l.id,
+        code: l.code,
+        person: { id: l.person, name: p?.name ?? '' },
+        by: l.by,
+        created: l.created,
+        expires_at: new Date(l.exp).toISOString(),
+        state: l.used ? 'used' : l.exp > t ? 'live' : 'expired',
+        // The name the device has now, else the one it had then.
+        used: l.used ? { ...l.used, device_name: (l.used.device_id && deviceName(l.used.device_id)) || l.used.device_name } : null,
+      };
+    });
+}
+
+/** Deletes a code (a live one stops working): your own, or anyone's for the owner. */
+export function deleteLink(me: NonNullable<Caller>, id: string): 'ok' | 'not-found' | 'not-allowed' {
+  const l = store.links.find((x) => x.id === id);
+  if (!l) return 'not-found';
+  if (l.person !== me.person.id && !me.person.owner) return 'not-allowed';
+  store.links = store.links.filter((x) => x !== l);
+  save();
+  audit(live(l) ? 'link code cancelled' : 'link code deleted', me.person, null);
+  return 'ok';
 }
 
 /* ---- People (the owner only) ---- */

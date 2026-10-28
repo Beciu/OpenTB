@@ -27,6 +27,9 @@ git clone https://github.com/Beciu/OpenTB.git && cd OpenTB
 then builds, starts and prints the address. More in
 [Quick start](#quick-start-one-command) and [Manual setup](#manual-setup).
 
+On Rocky Linux, AlmaLinux or RHEL 9, install the package instead: see
+[Package (Rocky Linux / RHEL 9)](#package-rocky-linux--rhel-9).
+
 
 ## Android app
 
@@ -294,6 +297,62 @@ The seeds are **CSV-authoritative**: every column the seed reads is
 overwritten on each apply, and rows whose primary key is no longer present
 in the CSV are deleted. Operator-managed tables (`no_ac_reports`, `alerts`)
 are never touched.
+
+## Package (Rocky Linux / RHEL 9)
+
+Each release has an `opentb-<version>.el9.x86_64.rpm`. It holds the backend
+and frontend images (nothing is built on the server), the Compose file and
+the `opentb` systemd service. It needs Docker from Docker's own repository,
+as in Docker's install guide for RHEL:
+
+```bash
+sudo dnf -y install dnf-plugins-core
+sudo dnf config-manager --add-repo https://download.docker.com/linux/rhel/docker-ce.repo
+sudo dnf -y install docker-ce docker-ce-cli containerd.io docker-compose-plugin
+sudo systemctl enable --now docker
+```
+
+Then install OpenTB and start it:
+
+```bash
+sudo dnf install ./opentb-0.4.0-1.el9.x86_64.rpm
+sudoedit /etc/opentb/opentb.env      # info.stb keys, port, push keys…
+sudo systemctl enable --now opentb
+```
+
+| What | Where |
+|---|---|
+| Settings (the `.env`) | `/etc/opentb/opentb.env`, kept on updates |
+| Owner files (AC reports by device, APKs, feedback) | `/var/lib/opentb/local-data` |
+| Database | Docker volume `opentb_opentb-pg-data` |
+| Compose file and images | `/usr/share/opentb` |
+| Log | `journalctl -u opentb` |
+
+A new install gets its own database password. **Update:** `sudo dnf install
+./opentb-<new version>.rpm`; the service restarts with the new images, and
+settings, owner files and the database stay.
+
+**Starting after a reboot or power cut.** Docker brings containers back by
+itself when the server starts, sometimes before the network is fully ready.
+A container started then keeps the DNS settings the server had at that
+moment. If they were incomplete (a VPN such as NetBird or Tailscale still
+setting up DNS), OpenTB runs but shows no live data. The `opentb` service
+waits for DNS, then stops and starts OpenTB's containers, and checks the
+backend can look up info.stb. If it can't, systemd starts everything again.
+
+**Moving a git install to the package** (the database volume carries over,
+because the Compose project is still called `opentb`):
+
+```bash
+sudo dnf install ./opentb-0.4.0-1.el9.x86_64.rpm
+sudo cp /path/to/OpenTB/.env /etc/opentb/opentb.env
+sudo cp -a /path/to/OpenTB/local-data/. /var/lib/opentb/local-data/
+sudo systemctl enable --now opentb   # replaces the git install's containers
+```
+
+Leave out `COMPOSE_FILE` and the auto-update lines from the copied
+`opentb.env`: the package updates through `dnf`. The git folder can stay
+as it is.
 
 ## Quick start (one command)
 

@@ -281,7 +281,13 @@ export type AdminClient = {
   host: string | null; created: string; last_seen: string; me: boolean;
 };
 export type AdminPeople = Array<AdminPerson & { created: string; me: boolean; clients: AdminClient[] }>;
-export type AdminLink = { code: string; expires_at: string };
+export type AdminLink = { id: string; code: string; expires_at: string };
+// A link code as the admins page lists it: time left, or who used it.
+export type AdminLinkRow = AdminLink & {
+  person: { id: string; name: string }; by: string | null; created: string;
+  state: 'live' | 'used' | 'expired';
+  used: { at: string; device_name: string | null; kind: 'apk' | 'pwa' } | null;
+};
 export type AdminLogEntry = { at: string; what: string; by: string | null; device: string | null; target: string | null };
 
 const sendJSON = <T,>(method: string, url: string, body?: unknown) =>
@@ -291,6 +297,8 @@ const sendJSON = <T,>(method: string, url: string, body?: unknown) =>
   });
 
 export const fetchAdminPeople = () => getJSON<{ people: AdminPeople }>('/api/v1/admin/people').then((r) => r.people);
+export const fetchAdminLinks = () => getJSON<{ links: AdminLinkRow[] }>('/api/v1/admin/links').then((r) => r.links);
+export const deleteAdminLink = (id: string) => sendJSON<void>('DELETE', `/api/v1/admin/links/${encodeURIComponent(id)}`);
 export const fetchAdminLog = () => getJSON<{ entries: AdminLogEntry[] }>('/api/v1/admin/log').then((r) => r.entries);
 /** A one-time code that links another client: to yourself, or (owner) to `person`. */
 export const makeAdminLink = (person?: string) => sendJSON<AdminLink>('POST', '/api/v1/admin/link', person ? { person } : {});

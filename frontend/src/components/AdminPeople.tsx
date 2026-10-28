@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
-  addAdminPerson, claimServer, fetchAdminLog, fetchAdminPeople, makeAdminLink, removeAdminClient, removeAdminPerson,
-  type AdminLink, type AdminLogEntry, type AdminPeople as People,
+  addAdminPerson, claimServer, deleteAdminLink, fetchAdminLinks, fetchAdminLog, fetchAdminPeople, makeAdminLink,
+  removeAdminClient, removeAdminPerson,
+  type AdminLink, type AdminLinkRow, type AdminLogEntry, type AdminPeople as People,
 } from '../api';
 import { KIND_LABEL, useAdminMe } from '../lib/admin';
 import { ADMIN_LINKED, linkOutcome, linkUrl, redeemAdminLink, setAdminKey } from '../lib/adminKey';
@@ -16,6 +17,8 @@ import { useLocale, useT } from '../lib/i18n';
 // link code, which the app hands to the phone's browser (and the browser
 // to the app) by itself. The first person claims the server from its own
 // network and is its owner; only the owner adds and removes people.
+// Link codes last a month and stay listed: the time left, or who used
+// each and under which device name; any can be deleted.
 
 type Shown = AdminLink & { for: string | null };
 
@@ -25,6 +28,7 @@ export function AdminPeople() {
   const me = useAdminMe();
   const [people, setPeople] = useState<People | null>(null);
   const [log, setLog] = useState<AdminLogEntry[] | null>(null);
+  const [links, setLinks] = useState<AdminLinkRow[] | null>(null);
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
   const [code, setCode] = useState<Shown | null>(null);
   const [busy, setBusy] = useState(false);
@@ -33,6 +37,7 @@ export function AdminPeople() {
   const reload = useCallback(() => {
     fetchAdminPeople().then(setPeople, () => setPeople(null));
     fetchAdminLog().then(setLog, () => setLog(null));
+    fetchAdminLinks().then(setLinks, () => setLinks(null));
   }, []);
   useEffect(() => { if (person) reload(); }, [person, me.client, reload]);
 
@@ -91,6 +96,12 @@ export function AdminPeople() {
               text={t('Shows a code to enter on your other phone or computer, in Settings → Admins.')} />
             {code && code.for === null && <CodeBox shown={code} onClose={() => setCode(null)} />}
           </Section>
+
+          <LinkCodes links={links} meId={person.id} owner={person.owner} busy={busy}
+            onDelete={(l) => {
+              if (l.state === 'live' && !window.confirm(t('Delete this code? It stops working.'))) return;
+              act(async () => { await deleteAdminLink(l.id); if (code?.id === l.id) setCode(null); reload(); });
+            }} />
 
           <Section title={t('Admins')}>
             {people === null && <p className="px-4 py-3 text-[13px] text-[color:var(--color-text-3)]">{t('Loading…')}</p>}
@@ -188,11 +199,13 @@ const WHAT: Record<string, string> = {
   'client removed': 'Removed a device',
   'admin added': 'Added an admin',
   'admin removed': 'Removed an admin',
+  'link code cancelled': 'Cancelled a link code',
+  'link code deleted': 'Deleted a link code',
 };
 
 function errorText(t: ReturnType<typeof useT>, code: string | null): string {
   switch (code) {
-    case 'CODE_INVALID': return t('That code doesn’t work: it was mistyped, already used or older than 10 minutes.');
+    case 'CODE_INVALID': return t('That code doesn’t work: it was mistyped, already used or older than a month.');
     case 'TOO_MANY_TRIES': return t('Too many wrong codes. Try again in 15 minutes.');
     case 'ALREADY_CLAIMED': return t('Someone already runs this server: ask them for a link code.');
     case 'OWN_NETWORK_ONLY': return t('Claim the server from a device on its own network (at home).');
@@ -248,7 +261,7 @@ function NotLinked({ me, onDone, onError }: {
       <Section title={t('Link code')}>
         <form className="px-4 py-3 space-y-2" onSubmit={(e) => { e.preventDefault(); if (code.trim()) redeem(); }}>
           <p className="text-[12px] leading-relaxed text-[color:var(--color-text-2)]">
-            {t('An admin can give this device admin rights: on one of their devices, Settings → Admins shows a code. It works once, for 10 minutes.')}
+            {t('An admin can give this device admin rights: on one of their devices, Settings → Admins shows a code. It works once, for a month.')}
           </p>
           <Input value={code} onChange={(v) => setCode(v.toUpperCase())} placeholder="XXXX-XXXX-XXXX" label={t('Link code')} />
           <button type="submit" disabled={busy || !code.trim()} className="btn-primary px-4 py-2 text-[13px]">{t('Link this device')}</button>
@@ -266,7 +279,7 @@ function AddPerson({ busy, onAdded, act }: {
   return (
     <Section title={t('Add an admin')}>
       <form className="px-4 py-3 space-y-2"
-        onSubmit={(e) => { e.preventDefault(); if (name.trim()) act(async () => { const r = await addAdminPerson(name.trim()); setName(''); onAdded({ code: r.code, expires_at: r.expires_at, for: r.person.id }); }); }}>
+        onSubmit={(e) => { e.preventDefault(); if (name.trim()) act(async () => { const r = await addAdminPerson(name.trim()); setName(''); onAdded({ id: r.id, code: r.code, expires_at: r.expires_at, for: r.person.id }); }); }}>
         <p className="text-[12px] leading-relaxed text-[color:var(--color-text-2)]">
           {t('They get a link code to enter on their device, in Settings → Admins; then they link their other devices themselves.')}
         </p>
@@ -280,13 +293,14 @@ function AddPerson({ busy, onAdded, act }: {
 // A link code: typed on the other device, or its link opened there.
 function CodeBox({ shown, onClose }: { shown: AdminLink; onClose: () => void }) {
   const t = useT();
+  const locale = useLocale();
   const [copied, setCopied] = useState(false);
   const url = linkUrl(shown.code);
-  const until = new Date(shown.expires_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const until = new Date(shown.expires_at).toLocaleDateString(locale, { day: 'numeric', month: 'long' });
   return (
     <div className="mx-4 my-3 p-3 rounded-[12px] bg-[color:var(--color-surface-2)] space-y-2">
       <p className="text-center text-[22px] font-extrabold tracking-[0.12em] tabular-nums text-[color:var(--color-text-1)] select-all">{shown.code}</p>
-      <p className="text-center text-[11px] text-[color:var(--color-text-3)]">{t('Works once, until {time}.', { time: until })}</p>
+      <p className="text-center text-[11px] text-[color:var(--color-text-3)]">{t('Works once, until {date}.', { date: until })}</p>
       <div className="flex flex-wrap justify-center gap-2">
         {navigator.clipboard && (
           <button type="button" className="btn-secondary px-3 py-1 text-[12px]"
@@ -297,6 +311,66 @@ function CodeBox({ shown, onClose }: { shown: AdminLink; onClose: () => void }) 
         <button type="button" className="btn-secondary px-3 py-1 text-[12px]" onClick={onClose}>{t('Done')}</button>
       </div>
     </div>
+  );
+}
+
+// Every link code made: live ones with the time left, used ones with who
+// used them (the device's name, APK or PWA), expired ones; each can go.
+function LinkCodes({ links, meId, owner, busy, onDelete }: {
+  links: AdminLinkRow[] | null; meId: string; owner: boolean; busy: boolean; onDelete: (l: AdminLinkRow) => void;
+}) {
+  const t = useT();
+  const locale = useLocale();
+  const [copied, setCopied] = useState<string | null>(null);
+  const left = (iso: string) => {
+    const ms = Date.parse(iso) - Date.now();
+    // An hour's grace, so a code made just now says 30 days, not 29.
+    const days = Math.floor((ms + 3_600_000) / 86_400_000), hours = Math.floor(ms / 3_600_000), mins = Math.max(1, Math.ceil(ms / 60_000));
+    return days >= 1 ? t(days === 1 ? '1 day left' : '{n} days left', { n: days })
+      : hours >= 1 ? t('{n} h left', { n: hours })
+      : t('{n} min left', { n: mins });
+  };
+  const when = (iso: string) => formatRelativeDate(Date.parse(iso), locale);
+  return (
+    <Section title={t('Link codes')}>
+      {links === null && <p className="px-4 py-3 text-[13px] text-[color:var(--color-text-3)]">{t('Loading…')}</p>}
+      {links?.length === 0 && (
+        <p className="px-4 py-3 text-[13px] text-[color:var(--color-text-3)]">{t('No codes yet. Link another device makes one.')}</p>
+      )}
+      {links?.map((l) => (
+        <div key={l.id} className="px-4 py-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+          <span className="min-w-0 flex-[1_1_13rem]">
+            <span className={`block font-mono text-[15px] font-bold tracking-[0.08em] select-all ${l.state === 'live' ? 'text-[color:var(--color-text-1)]' : 'text-[color:var(--color-text-3)] line-through'}`}>
+              {l.code}
+            </span>
+            {owner && l.person.id !== meId && (
+              <span className="block text-[11px] text-[color:var(--color-text-3)]">{t('For {name}', { name: l.person.name })}</span>
+            )}
+            <span className={`block text-[12px] ${l.state === 'live' ? 'text-[color:var(--color-primary-text)]' : 'text-[color:var(--color-text-2)]'}`}>
+              {l.state === 'live' && left(l.expires_at)}
+              {l.state === 'expired' && t('Expired {when}', { when: when(l.expires_at) })}
+              {l.state === 'used' && l.used && t('Used {when} by {device} ({kind})', {
+                when: when(l.used.at),
+                device: l.used.device_name ?? t('an unnamed device'),
+                kind: KIND_LABEL[l.used.kind],
+              })}
+            </span>
+          </span>
+          <span className="shrink-0 flex gap-2">
+            {l.state === 'live' && navigator.clipboard && (
+              <button type="button" className="btn-secondary px-3 py-1 text-[12px]"
+                onClick={() => navigator.clipboard.writeText(linkUrl(l.code)).then(() => setCopied(l.id), () => {})}>
+                {copied === l.id ? t('Link copied') : t('Copy the link')}
+              </button>
+            )}
+            <button type="button" disabled={busy} onClick={() => onDelete(l)}
+              className="btn-secondary px-3 py-1 text-[12px] text-[color:var(--color-danger)]">
+              {t('Delete')}
+            </button>
+          </span>
+        </div>
+      ))}
+    </Section>
   );
 }
 

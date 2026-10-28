@@ -5,6 +5,8 @@
 // Admins only (the /admin/* guard in routes/devices):
 //   GET    /admin/people         everyone and their clients
 //   POST   /admin/link           {person?}: a link code for yourself, or (owner) for someone
+//   GET    /admin/links          your link codes (owner: everyone's): time left, who used each
+//   DELETE /admin/links/:id      deletes one (a live one stops working)
 //   POST   /admin/people         {name}: (owner) a new admin, with a link code for them
 //   DELETE /admin/people/:id     (owner) removes an admin
 //   DELETE /admin/clients/:id    removes a client: yours, or (owner) anyone's
@@ -17,7 +19,7 @@ import { config } from '../config.js';
 import { adminAccess, fromOwnNetwork } from '../services/admin.js';
 import {
   type Caller, addPerson, adminLog, claimOwner, cleanPersonName, findPerson, listPeople, makeLink,
-  missed, redeemLink, removeClient, removePerson, tooManyMisses, unclaimed,
+  deleteLink, listLinks, missed, redeemLink, removeClient, removePerson, tooManyMisses, unclaimed,
 } from '../services/admins.js';
 
 export const adminsRouter = new Hono();
@@ -77,6 +79,19 @@ adminsRouter.post('/admin/link', async (c) => {
   if (!target) return c.json({ error: 'NOT_FOUND' }, 404);
   if (target.id !== me.person.id && !me.person.owner) return c.json({ error: 'OWNER_ONLY' }, 403);
   return c.json(makeLink(target, me.person), 201);
+});
+
+adminsRouter.get('/admin/links', async (c) => {
+  const me = await person(c);
+  return me ? c.json({ links: listLinks(me) }) : c.json(PERSON_ONLY, 403);
+});
+
+adminsRouter.delete('/admin/links/:id', async (c) => {
+  const me = await person(c);
+  if (!me) return c.json(PERSON_ONLY, 403);
+  const r = deleteLink(me, c.req.param('id'));
+  if (r === 'ok') return c.body(null, 204);
+  return r === 'not-found' ? c.json({ error: 'NOT_FOUND' }, 404) : c.json({ error: 'OWNER_ONLY' }, 403);
 });
 
 adminsRouter.post('/admin/people', async (c) => {

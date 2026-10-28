@@ -1,0 +1,10 @@
+#!/bin/sh
+# Waits up to 3 minutes for the server to look up names. Never fails: if
+# DNS stays down, check-dns catches it once the containers are up.
+for i in $(seq 1 36); do
+  getent hosts info.stb.ro >/dev/null 2>&1 && exit 0
+  [ "$i" = 1 ] && echo "waiting for DNS"
+  sleep 5
+done
+echo "DNS still not answering; starting anyway"
+exit 0
