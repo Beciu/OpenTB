@@ -1,9 +1,0 @@
-#!/bin/sh
-# Loads the backend and frontend images shipped in the package, unless
-# Docker already has this version. Older versions' images are left alone.
-VERSION="@VERSION@"
-if docker image inspect "opentb-backend:$VERSION" "opentb-frontend:$VERSION" >/dev/null 2>&1; then
-  exit 0
-fi
-echo "loading OpenTB $VERSION images"
-exec docker load -q -i /srv/opentb/images.tar

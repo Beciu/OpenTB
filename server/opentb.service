@@ -16,8 +16,8 @@ WorkingDirectory=/srv/opentb
 # Wait until the server can look up names (a VPN like NetBird may still be
 # setting up DNS right after boot)
 ExecStartPre=/srv/opentb/scripts/wait-dns
-# Load the images that came with the package, if Docker doesn't have them yet
-ExecStartPre=/srv/opentb/scripts/load-images
+# Get the newest images; without internet, start the ones already here
+ExecStartPre=-/usr/bin/docker compose -f /srv/opentb/docker-compose.yml --env-file /srv/opentb/opentb.env pull --quiet
 # Shutdown container (if running) when unit is started
 ExecStartPre=/usr/bin/docker compose -f /srv/opentb/docker-compose.yml --env-file /srv/opentb/opentb.env down --remove-orphans
 # Start container when unit is started

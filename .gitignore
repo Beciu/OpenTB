@@ -19,9 +19,6 @@
 # Owner-only files the backend writes (AC reports by device)
 local-data/
 
-# Package build outputs (packaging/build-rpm.sh)
-packaging/build/
-packaging/dist/
 
 # Android build outputs (android/build.sh)
 android/.gradle/

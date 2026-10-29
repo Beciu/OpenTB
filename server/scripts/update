@@ -1,0 +1,57 @@
+#!/bin/sh
+# Run every night by opentb-update.timer (or by hand: systemctl start
+# opentb-update). Pulls OpenTB's images and restarts OpenTB if a newer one
+# came. If OPENTB_APK_REPO is set in opentb.env (a public GitHub repo,
+# owner/name), also downloads the Android app's APKs from its latest release
+# into local-data/app, where phones get their updates from.
+cd /srv/opentb || exit 1
+compose() { docker compose -f /srv/opentb/docker-compose.yml --env-file /srv/opentb/opentb.env "$@"; }
+setting() { sed -n "s/^$1=//p" opentb.env | tail -1 | tr -d '\r'; }
+
+# --- images ---
+if compose pull --quiet; then
+  newer=0
+  old=""
+  for c in $(compose ps -q); do
+    ref=$(docker inspect -f '{{.Config.Image}}' "$c")
+    running=$(docker inspect -f '{{.Image}}' "$c")
+    pulled=$(docker image inspect -f '{{.Id}}' "$ref" 2>/dev/null)
+    if [ -n "$pulled" ] && [ "$pulled" != "$running" ]; then
+      echo "newer image: $ref"
+      newer=1
+      old="$old $running"
+    fi
+  done
+  if [ "$newer" = 1 ]; then
+    echo "restarting OpenTB"
+    systemctl restart opentb
+    # The images OpenTB ran before, now unused (only OpenTB's; a failed
+    # removal just means something still uses it)
+    for id in $old; do docker image rm "$id" >/dev/null 2>&1 && echo "removed old image $id"; done
+  else
+    echo "images up to date"
+  fi
+else
+  echo "couldn't reach the image registry; trying again tomorrow"
+fi
+
+# --- Android app ---
+repo=$(setting OPENTB_APK_REPO)
+[ -n "$repo" ] || exit 0
+mkdir -p local-data/app
+urls=$(curl -fsS -m 30 "https://api.github.com/repos/$repo/releases/latest" \
+  | grep -o '"browser_download_url": *"[^"]*/OpenTB-[0-9][0-9.]*-[a-z0-9_-]*\.apk"' \
+  | sed 's/.*"\(https[^"]*\)"$/\1/')
+if [ -z "$urls" ]; then echo "no APKs found in $repo's latest release"; exit 0; fi
+for url in $urls; do
+  name=${url##*/}
+  [ -f "local-data/app/$name" ] && continue
+  echo "downloading $name"
+  if curl -fsSL -m 1800 -o "local-data/app/.$name.part" "$url"; then
+    mv "local-data/app/.$name.part" "local-data/app/$name"
+  else
+    rm -f "local-data/app/.$name.part"
+    echo "download failed: $name"
+  fi
+done
+chown -R 1000:1000 local-data/app

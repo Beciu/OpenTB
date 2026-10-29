@@ -25,6 +25,9 @@ type Release = { version: string; date: string; before?: boolean; changes: Chang
 
 // English is the key; the Romanian is in lib/i18n.
 const RELEASES: Release[] = [
+{ version: '0.4.1', date: '2026-10-29', changes: [
+  { icon: 'bus', text: 'Servers update themselves: every night they get the newest OpenTB from GitHub and restart on it, with nothing to build.' },
+] },
 { version: '0.4.0', date: '2026-10-28', changes: [
   { icon: 'phone', text: 'Settings are tidier: map options all in Map, your device’s name in This device, feedback on its own page, one Language choice (Auto, English or Română), and bigger text and switches.' },
   { icon: 'clock', text: 'A Changelog in Settings lists every change since the first version.' },

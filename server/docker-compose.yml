@@ -1,8 +1,8 @@
-# OpenTB as installed by the opentb package: everything lives in /srv/opentb.
-#
-# Started and stopped by opentb.service; settings in /srv/opentb/opentb.env,
-# owner files in /srv/opentb/local-data. The backend and frontend images
-# come with the package (images.tar), so nothing is built on the server.
+# OpenTB on a server, from the images published on GitHub (ghcr.io):
+# nothing is built on the server. Installed into /srv/opentb by
+# server/install.sh, started and stopped by opentb.service, updated by
+# opentb-update.timer. Settings in opentb.env, owner files in local-data,
+# both next to this file.
 #
 # The project name stays `opentb`, as with a git install, so the database
 # volume (opentb_opentb-pg-data) carries over.
@@ -29,11 +29,11 @@ services:
       retries: 10
 
   backend:
-    image: opentb-backend:@VERSION@
+    image: ${OPENTB_IMAGES:-ghcr.io/beciu/opentb}-backend:${OPENTB_TAG:-latest}
     container_name: opentb-backend
     restart: unless-stopped
     env_file:
-      - /srv/opentb/opentb.env
+      - opentb.env
     environment:
       PORT: 3000
       DATABASE_URL: postgresql://${POSTGRES_USER:-opentb}:${POSTGRES_PASSWORD:-change-me}@db:5432/${POSTGRES_DB:-opentb}
@@ -42,13 +42,13 @@ services:
     ports:
       - "${BACKEND_PORT:-3000}:3000"
     volumes:
-      - /srv/opentb/local-data:/app/local-data
+      - ./local-data:/app/local-data
     depends_on:
       db:
         condition: service_healthy
 
   frontend:
-    image: opentb-frontend:@VERSION@
+    image: ${OPENTB_IMAGES:-ghcr.io/beciu/opentb}-frontend:${OPENTB_TAG:-latest}
     container_name: opentb-frontend
     restart: unless-stopped
     environment:

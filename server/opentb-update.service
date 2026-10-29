@@ -1,0 +1,12 @@
+[Unit]
+Description=OpenTB update check
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=root
+Group=docker
+WorkingDirectory=/srv/opentb
+ExecStart=/srv/opentb/scripts/update

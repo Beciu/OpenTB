@@ -1,0 +1,10 @@
+[Unit]
+Description=Check for a new OpenTB every night
+
+[Timer]
+OnCalendar=*-*-* 04:30
+RandomizedDelaySec=15min
+# No catching up at boot: opentb.service gets the newest images when it starts
+
+[Install]
+WantedBy=timers.target

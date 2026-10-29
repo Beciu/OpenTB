@@ -27,8 +27,8 @@ git clone https://github.com/Beciu/OpenTB.git && cd OpenTB
 then builds, starts and prints the address. More in
 [Quick start](#quick-start-one-command) and [Manual setup](#manual-setup).
 
-On Rocky Linux, AlmaLinux or RHEL 9, install the package instead: see
-[Package (Rocky Linux / RHEL 9)](#package-rocky-linux--rhel-9).
+On a server with systemd, use the ready-made images instead, which update
+themselves: see [Server (systemd, updates itself)](#server-systemd-updates-itself).
 
 
 ## Android app
@@ -298,12 +298,14 @@ overwritten on each apply, and rows whose primary key is no longer present
 in the CSV are deleted. Operator-managed tables (`no_ac_reports`, `alerts`)
 are never touched.
 
-## Package (Rocky Linux / RHEL 9)
+## Server (systemd, updates itself)
 
-Each release has an `opentb-<version>.el9.x86_64.rpm`. It holds the backend
-and frontend images (nothing is built on the server), the Compose file and
-the `opentb` systemd service. It needs Docker from Docker's own repository,
-as in Docker's install guide for RHEL:
+The way to run OpenTB on a Linux server with systemd (Rocky Linux, RHEL,
+Debian, Ubuntu…): the backend and frontend images come ready-made from
+GitHub's registry (`ghcr.io/beciu/opentb-backend`, `-frontend`), so nothing
+is built on the server, and the server updates itself. It needs Docker from
+Docker's own repository. On Rocky Linux / RHEL 9, as in Docker's install
+guide:
 
 ```bash
 sudo dnf -y install dnf-plugins-core
@@ -312,11 +314,11 @@ sudo dnf -y install docker-ce docker-ce-cli containerd.io docker-compose-plugin
 sudo systemctl enable --now docker
 ```
 
-Then install OpenTB and start it:
+Then, from a copy of this repository:
 
 ```bash
-sudo dnf install ./opentb-0.4.0-2.el9.x86_64.rpm
-sudoedit /srv/opentb/opentb.env      # info.stb keys, port, push keys…
+sudo ./server/install.sh
+sudoedit /srv/opentb/opentb.env      # info.stb keys, ports, push keys…
 sudo systemctl enable --now opentb
 ```
 
@@ -324,15 +326,28 @@ Everything lives in `/srv/opentb`:
 
 | What | Where |
 |---|---|
-| Settings (the `.env`) | `/srv/opentb/opentb.env`, kept on updates |
+| Settings (the `.env`) | `/srv/opentb/opentb.env`, never overwritten |
 | Owner files (AC reports by device, APKs, feedback) | `/srv/opentb/local-data` |
-| Compose file, images, start-up scripts | `/srv/opentb` |
+| Compose file and start-up scripts | `/srv/opentb` |
 | Database | Docker volume `opentb_opentb-pg-data` |
-| Service and log | `opentb.service`, `journalctl -u opentb` |
+| Services and logs | `opentb.service`, `opentb-update.timer` (in `/etc/systemd/system`); `journalctl -u opentb`, `journalctl -u opentb-update` |
 
-A new install gets its own database password. **Update:** `sudo dnf install
-./opentb-<new version>.rpm`; the service restarts with the new images, and
-settings, owner files and the database stay.
+A new install gets its own database password. Running `install.sh` again
+(from a newer copy) refreshes the Compose file, scripts and units and keeps
+everything else.
+
+**Updates.** Each release publishes new images (`.github/workflows/images.yml`).
+Every night `opentb-update.timer` pulls them; if one is newer, it restarts
+OpenTB on it and removes the image it replaced. OpenTB also pulls when it
+starts, so a reboot brings it up to date too; without internet it starts the
+images it has. Update right now: `sudo systemctl start opentb-update`.
+To stay on one version, set `OPENTB_TAG=0.4.0` in `opentb.env`.
+
+**The Android app.** Set `OPENTB_APK_REPO=owner/name` in `opentb.env` to a
+public GitHub repository whose releases carry the APKs
+(`OpenTB-<version>-<abi>.apk`). The nightly check downloads new ones into
+`local-data/app`, and phones update from there. Without it, copy the APKs
+into `local-data/app` by hand.
 
 **Starting after a reboot or power cut.** Docker brings containers back by
 itself when the server starts, sometimes before the network is fully ready.
@@ -342,19 +357,30 @@ setting up DNS), OpenTB runs but shows no live data. The `opentb` service
 waits for DNS, then stops and starts OpenTB's containers, and checks the
 backend can look up info.stb. If it can't, systemd starts everything again.
 
-**Moving a git install to the package** (the database volume carries over,
-because the Compose project is still called `opentb`):
+**Moving from the 0.4.0 RPM package.** Removing the package keeps the
+settings (as `opentb.env.rpmsave`, which `install.sh` takes back),
+`local-data` and the database:
 
 ```bash
-sudo dnf install ./opentb-0.4.0-2.el9.x86_64.rpm
+sudo dnf remove opentb
+sudo ./server/install.sh
+sudo systemctl enable --now opentb
+sudo docker image rm opentb-backend:0.4.0-2 opentb-frontend:0.4.0-2
+```
+
+**Moving a git install** (the database volume carries over, because the
+Compose project is still called `opentb`):
+
+```bash
+sudo ./server/install.sh
 sudo cp /path/to/OpenTB/.env /srv/opentb/opentb.env
 sudo cp -a /path/to/OpenTB/local-data/. /srv/opentb/local-data/
 sudo systemctl enable --now opentb   # replaces the git install's containers
 ```
 
 Leave out `COMPOSE_FILE` and the auto-update lines from the copied
-`opentb.env`: the package updates through `dnf`. The git folder can stay
-as it is.
+`opentb.env`: this setup updates through `opentb-update.timer`. The git
+folder can stay as it is.
 
 ## Quick start (one command)
 
