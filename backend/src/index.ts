@@ -30,6 +30,7 @@ import { startFleetRegistry } from './services/fleetRegistry.js';
 import { startFleetExport } from './services/fleetExport.js';
 import { fetchBusData, fetchDataset } from './services/mobi.js';
 import * as upstreamHealth from './services/upstreamHealth.js';
+import { sourceWatchStatus, startSourceWatch } from './services/sourceWatch.js';
 import { stopsRouter } from './routes/stops.js';
 import { routesRouter } from './routes/routes.js';
 import { acReportsRouter } from './routes/acReports.js';
@@ -152,6 +153,7 @@ app.get('/api/v1/_status', (c) => {
     ok: allHealthy,
     version: SERVER_VERSION,
     upstreams: ups,
+    source_watch: sourceWatchStatus(),
   });
 });
 
@@ -288,6 +290,8 @@ async function bootstrap() {
   // Register of every vehicle seen live, and the weekly fleet workbook.
   startFleetRegistry(async () => { await Promise.all([fetchBusData(), fetchDataset()]); });
   startFleetExport();
+  // info.stb and mo-bi checked side by side, outages noted (local-data/source-watch).
+  await startSourceWatch();
   // Sharing AC votes with other OpenTB servers over Nostr, if AC_SYNC=on.
   startAcSync().catch((err) => log.error('ac sync failed to start', { err: String(err) }));
 }

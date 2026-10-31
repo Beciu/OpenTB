@@ -122,10 +122,12 @@ const DATASET_TTL_MS = config.cacheTtls.mobiDatasetMs;
 const busDataCache: Cache<MobiBusVehicle[]> = { value: [], expiresAt: 0, inflight: null, settled: false };
 const datasetCache: Cache<MobiDatasetEntry[]> = { value: [], expiresAt: 0, inflight: null, settled: false };
 
-function cached<T>(c: Cache<T>, ttlMs: number, load: () => Promise<T>): Promise<T> {
+// `wait`: wait for the refresh instead (sourceWatch compares the
+// positions with info.stb's, which a minute-old payload would skew).
+function cached<T>(c: Cache<T>, ttlMs: number, load: () => Promise<T>, wait = false): Promise<T> {
   const now = Date.now();
   if (c.expiresAt > now) return Promise.resolve(c.value);
-  if (c.inflight) return c.settled ? Promise.resolve(c.value) : c.inflight;
+  if (c.inflight) return c.settled && !wait ? Promise.resolve(c.value) : c.inflight;
   c.inflight = load()
     .then((v) => {
       c.value = v;
@@ -152,16 +154,16 @@ function cached<T>(c: Cache<T>, ttlMs: number, load: () => Promise<T>): Promise<
   // is served at once and the refresh runs behind it: otherwise every
   // expiry made all concurrent arrivals requests (metro stops too) wait
   // on mo-bi, which while it is down meant the full 3 s cap every 30 s.
-  return c.settled ? Promise.resolve(c.value) : c.inflight;
+  return c.settled && !wait ? Promise.resolve(c.value) : c.inflight;
 }
 
 // Each fresh download is also noted in the fleet register (weekly fleet
 // workbook): fleet numbers, lines, plates, passenger sensors.
-export function fetchBusData(signal?: AbortSignal): Promise<MobiBusVehicle[]> {
+export function fetchBusData(signal?: AbortSignal, wait = false): Promise<MobiBusVehicle[]> {
   return cached(busDataCache, BUS_DATA_TTL_MS, () =>
     getJSON<MobiBusVehicle[]>(config.mobi.busData, signal, { timeoutMs: MOBI_BULK_TIMEOUT_MS })
       .then((v) => { noteMobiBusData(v); return v; }),
-  );
+  wait);
 }
 
 export function fetchDataset(signal?: AbortSignal): Promise<MobiDatasetEntry[]> {

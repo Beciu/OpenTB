@@ -25,6 +25,9 @@ type Release = { version: string; date: string; before?: boolean; changes: Chang
 
 // English is the key; the Romanian is in lib/i18n.
 const RELEASES: Release[] = [
+{ version: '0.4.2', date: '2026-10-31', changes: [
+  { icon: 'bus', text: 'Servers keep watch of both live sources (info.stb and mo-bi) and note each time one goes quiet and whether the other kept showing vehicles, to learn if mo-bi can stand in when info.stb is down.' },
+] },
 { version: '0.4.1', date: '2026-10-29', changes: [
   { icon: 'bus', text: 'Servers update themselves: every night they get the newest OpenTB from GitHub and restart on it, with nothing to build.' },
 ] },

@@ -46,6 +46,7 @@ const RO: Record<string, string> = {
   'Before version {v}': 'Înainte de versiunea {v}',
   'Since {date}': 'Din {date}',
   'A Changelog in Settings lists every change since the first version.': 'Istoricul versiunilor din Setări arată toate schimbările de la prima versiune.',
+  'Servers keep watch of both live sources (info.stb and mo-bi) and note each time one goes quiet and whether the other kept showing vehicles, to learn if mo-bi can stand in when info.stb is down.': 'Serverele urmăresc ambele surse live (info.stb și mo-bi) și notează de fiecare dată când una tace și dacă cealaltă a arătat în continuare vehiculele, ca să aflăm dacă mo-bi poate ține locul lui info.stb când acesta nu merge.',
   'Servers update themselves: every night they get the newest OpenTB from GitHub and restart on it, with nothing to build.': 'Serverele se actualizează singure: în fiecare noapte iau cea mai nouă versiune OpenTB de pe GitHub și repornesc cu ea, fără nimic de compilat.',
   'After a power cut, the server checks OpenTB can reach STB and restarts it by itself if not, so live times come back on their own.': 'După o pană de curent, serverul verifică dacă OpenTB ajunge la STB și, dacă nu, îl repornește singur, așa că timpii în timp real revin de la sine.',
   'In the app: the home-screen icon is no longer cut off at the edges.': 'În aplicație: pictograma de pe ecranul principal nu mai e tăiată la margini.',
