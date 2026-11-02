@@ -31,6 +31,7 @@ import { startFleetExport } from './services/fleetExport.js';
 import { fetchBusData, fetchDataset } from './services/mobi.js';
 import * as upstreamHealth from './services/upstreamHealth.js';
 import { sourceWatchStatus, startSourceWatch } from './services/sourceWatch.js';
+import { noteUserRequest } from './services/userActivity.js';
 import { stopsRouter } from './routes/stops.js';
 import { routesRouter } from './routes/routes.js';
 import { acReportsRouter } from './routes/acReports.js';
@@ -100,6 +101,12 @@ app.use('/api/*', async (c, next) => {
 // Rate limit every public API route. Defends against accidental loops and
 // trivial abuse; tune via RATE_LIMIT_* env vars.
 app.use('/api/*', rateLimit);
+
+// Someone is using the app (services/userActivity): the source watch waits.
+app.use('/api/*', async (c, next) => {
+  if (c.req.path !== '/api/v1/_status') noteUserRequest();
+  await next();
+});
 
 // Which device each call is for (services/devices): the info.stb
 // throttle log says which devices the calls before a throttle were for.

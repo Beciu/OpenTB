@@ -1,8 +1,11 @@
 // Watches both live-position feeds side by side, to learn whether mo-bi
 // could stand in for info.stb when info.stb is down (and the other way
-// round). Once a minute it asks:
+// round). Once a minute, 30 s after the alerts poll, it asks:
 //   info.stb  the vehicles of a few probe lines (one direction each);
-//   mo-bi     busData (the whole network in one call) and its dataset.
+//   mo-bi     busData (the whole network in one call), and every 10
+//             minutes its dataset (for the fleet numbers).
+// While someone is using the app (an /api call in the last 90 s) the
+// check is skipped: people's calls to both feeds come first.
 // and notes, for each feed, whether it answered, how many vehicles it
 // has and how many of them moved since the last check. It also checks
 // the vehicles info.stb last listed on the probe lines in mo-bi: are
@@ -29,6 +32,8 @@ import { haversine } from './geo.js';
 import { fetchBusData, fetchDataset } from './mobi.js';
 import { fetchVehicles, lastGoodVehicles } from './stbInfo.js';
 import * as upstreamHealth from './upstreamHealth.js';
+import { alertsPolledAt } from './alertsSync.js';
+import { msSinceUserRequest } from './userActivity.js';
 
 const DIR = 'source-watch';
 const EVERY_MS = 60_000;
@@ -43,6 +48,13 @@ const MOBI_FRESH_MS = config.vehiclePositionMaxAgeMs;
 const MOVED_M = 15;
 const FROZEN_AFTER = 3;
 const KEEP_OUTAGES = 50;
+const DATASET_EVERY_MS = 10 * 60_000;
+// Checks run this long after the alerts poll (also once a minute), so
+// the two never ask info.stb in the same second.
+const AFTER_ALERTS_MS = 30_000;
+// A check waits while someone used the app this recently: their calls
+// to info.stb and mo-bi come first.
+const USER_QUIET_MS = 90_000;
 
 type Feed = 'info_stb' | 'mo_bi';
 type FeedState = 'up' | 'down' | 'frozen';
@@ -106,6 +118,11 @@ let mobiTs = new Map<string, number>();
 // The vehicles info.stb last listed on the probe lines, kept through an
 // info.stb outage: they are what mo-bi is checked against.
 let probeFleets = new Map<string, [number, number]>();
+// mo-bi vehicle id -> fleet number, from the dataset (refreshed every 10 min).
+let fleetById = new Map<string, string>();
+let fleetByIdAt = 0;
+// Checks left out because someone was using the app.
+let skippedBusy = 0;
 
 const dayOf = (d: Date) => d.toLocaleDateString('en-CA', { timeZone: 'Europe/Bucharest' });
 const short = (s: string | null | undefined) => (s ?? '').replace(/https?:\/\/\S+/g, '').replace(/[,\n\r]/g, ' ').trim().slice(0, 120);
@@ -160,12 +177,22 @@ async function checkMobi(): Promise<{ state: FeedState; fresh: number; moved: nu
   // Both are cached and, after a failure, serve their last payload: the
   // positions' own times tell whether it is live. busData is waited for
   // (fresh, to compare with info.stb's); the fleet numbers can be older.
-  const [bus, ds] = await Promise.all([fetchBusData(undefined, true), fetchDataset()]);
-  const fleetById = new Map<string, string>();
-  for (const e of ds) {
-    const id = e.vehicle?.vehicle?.id;
-    const th = e.vehicle?.vehicle?.th_id;
-    if (id != null && th != null) fleetById.set(String(id), String(th));
+  // The fleet numbers barely change: the dataset (~70 KB) is fetched
+  // once every DATASET_EVERY_MS, not every check.
+  const needDs = Date.now() - fleetByIdAt >= DATASET_EVERY_MS;
+  const [bus, ds] = await Promise.all([
+    fetchBusData(undefined, true),
+    needDs ? fetchDataset().catch(() => null) : Promise.resolve(null),
+  ]);
+  if (ds && ds.length) {
+    const m = new Map<string, string>();
+    for (const e of ds) {
+      const id = e.vehicle?.vehicle?.id;
+      const th = e.vehicle?.vehicle?.th_id;
+      if (id != null && th != null) m.set(String(id), String(th));
+    }
+    fleetById = m;
+    fleetByIdAt = Date.now();
   }
   const now = Date.now();
   const ts = new Map<string, number>();
@@ -330,22 +357,35 @@ export async function startSourceWatch(): Promise<void> {
   } catch (err) {
     log.warn('source watch: no files (kept in memory only)', { dir, err: String(err) });
   }
-  let running = false;
   const tick = () => {
-    if (running) return;
-    running = true;
+    // Someone is using the app: skip this minute, try the next one.
+    if (msSinceUserRequest() < USER_QUIET_MS) {
+      skippedBusy++;
+      schedule();
+      return;
+    }
     check()
       .catch((err) => log.warn('source watch check failed', { err: String(err) }))
-      .finally(() => { running = false; });
+      .finally(schedule);
   };
-  tick();
-  setInterval(tick, EVERY_MS).unref();
+  // Next check: AFTER_ALERTS_MS after an alerts poll, at least
+  // EVERY_MS/2 from now (a check never follows the last one too soon).
+  const schedule = () => {
+    const now = Date.now();
+    const base = alertsPolledAt() || now;
+    let at = base + AFTER_ALERTS_MS;
+    while (at < now + EVERY_MS / 2) at += EVERY_MS;
+    setTimeout(tick, at - now).unref();
+  };
+  schedule();
   log.info('source watch on', { dir, probeLines: PROBE_LINES.join(' ') });
 }
 
 export function sourceWatchStatus() {
   return {
     last_check: last,
+    skipped_while_in_use: skippedBusy,
+    user_quiet_s: Math.round(Math.min(msSinceUserRequest(), 864e5) / 1000),
     ongoing: Object.values(open),
     outages: outages.slice(-10),
   };

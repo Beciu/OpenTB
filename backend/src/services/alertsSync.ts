@@ -26,7 +26,14 @@ let timer: NodeJS.Timeout | null = null;
 // within a process. Same map the API used to consult at query time.
 const ALERT_ALIASES = alertAliasesByRouteId();
 
+let polledAt = 0;
+/** When the last alerts poll started (0: none yet, or the poller is off). */
+export function alertsPolledAt(): number {
+  return polledAt;
+}
+
 async function pollOnce(): Promise<void> {
+  polledAt = Date.now();
   let body: StbAlertsResponse;
   try {
     body = await fetchAlerts();
