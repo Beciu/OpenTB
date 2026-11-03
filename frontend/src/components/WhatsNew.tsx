@@ -25,6 +25,10 @@ type Release = { version: string; date: string; before?: boolean; changes: Chang
 
 // English is the key; the Romanian is in lib/i18n.
 const RELEASES: Release[] = [
+{ version: '0.4.4', date: '2026-11-03', changes: [
+  { icon: 'clock', text: "Weekly fleet and AC files: plain letters only (no diacritics), other companies' buses (STV, STCM, Regio Serv) listed with their operator, and a copy of every week in a public GitHub repository, OpenTB-db." },
+  { icon: 'phone', text: 'The Android app downloads now live in their own repository, OpenTB-APK.' },
+] },
 { version: '0.4.3', date: '2026-11-02', changes: [
   { icon: 'bus', text: 'Servers check the two live sources less often and wait while someone is using the app, so your live times always come first.' },
 ] },

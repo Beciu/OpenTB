@@ -46,7 +46,7 @@ export async function exportFinishedWeeks(): Promise<string[]> {
       SELECT id, reported_at AS at, vehicle_id AS v, status AS s FROM ac_report_events
       WHERE origin = ${origin} AND ${sql.raw(WEEK)} = ${week}
       ORDER BY reported_at, id`);
-    const body = HEADER + rows.rows.map((r) => `${r.id},${new Date(r.at).toISOString()},${r.v},${r.s === 'broken' ? 'defect' : 'funcțional'}\n`).join('');
+    const body = HEADER + rows.rows.map((r) => `${r.id},${new Date(r.at).toISOString()},${r.v},${r.s === 'broken' ? 'defect' : 'functional'}\n`).join('');
     // 'wx': fails if the file exists, so a published week is never replaced.
     try {
       await fs.promises.writeFile(file, body, { flag: 'wx' });

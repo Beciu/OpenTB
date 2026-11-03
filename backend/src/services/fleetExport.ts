@@ -1,6 +1,8 @@
-// Weekly workbook of the whole STB fleet, for publishing alongside the AC
+// Weekly workbook of the whole STB fleet, and the other companies' buses
+// seen live (STV, STCM, Regio Serv), for publishing alongside the AC
 // report CSVs (scripts/publish-ac-reports.sh). In Romanian, the language
-// of its readers (column names in plain ASCII so databases import them):
+// of its readers, and all in plain ASCII (no diacritics) so any program
+// or database reads it the same way:
 //
 //   local-data/exports/fleet/2026-W41.xlsx   Vehicule · Modele · Rapoarte AC · Despre
 //   local-data/exports/fleet/2026-W41.csv    the Vehicule sheet, for databases
@@ -22,7 +24,8 @@ import { config } from '../config.js';
 import { db } from '../db/client.js';
 import { log } from '../log.js';
 import { serverId, tally } from './acVotes.js';
-import { flushFleetRegistry } from './fleetRegistry.js';
+import { flushFleetRegistry, normalPlate, PLATE_KEY } from './fleetRegistry.js';
+import { ascii, asciiValue } from './ascii.js';
 
 // Batches listed vehicle by vehicle (every number in the range exists).
 const LISTED_BATCHES = [{ min: 5601, max: 5622 }];
@@ -33,9 +36,9 @@ export const fleetExportDir = () => path.join(config.localDataDir, 'exports', 'f
 type Row = Record<string, string | number | boolean | Date | null>;
 
 const COLUMNS: Array<{ key: string; width: number; about: string }> = [
-  { key: 'nr_parc', width: 9, about: 'Numărul de parc, cel scris pe vehicul.' },
+  { key: 'nr_parc', width: 9, about: 'Numărul de parc, cel scris pe vehicul. Gol la autobuzele altor operatori pentru care niciun API nu dă numărul de parc: acolo vehiculul e dat de numărul de înmatriculare.' },
   { key: 'tip_vehicul', width: 11, about: 'tramvai, troleibuz sau autobuz (din lista parcului, altfel din seria de modele).' },
-  { key: 'operator', width: 16, about: 'STB când numărul e în lista parcului sau într-o serie STB cunoscută; altfel „nu e în listele STB” (de ex. operatori regionali văzuți live).' },
+  { key: 'operator', width: 20, about: 'STB când numărul e în lista parcului sau într-o serie STB cunoscută. Altfel, operatorul liniilor pe care a circulat (STV, STCM, Regio Serv Transport sau STB); necunoscut când nu a fost văzut pe nicio linie.' },
   { key: 'model', width: 24, about: 'Modelul (din lista parcului, altfel din seria din ranges.csv).' },
   { key: 'submodel', width: 22, about: 'Submodel / variantă (lista parcului).' },
   { key: 'model_initial', width: 18, about: 'Modelul dinainte de o modernizare (lista parcului).' },
@@ -61,6 +64,8 @@ const COLUMNS: Array<{ key: string; width: number; about: string }> = [
 ];
 
 const MODE_RO: Record<string, string> = { tram: 'tramvai', trolleybus: 'troleibuz', bus: 'autobuz' };
+// routes.operator (from the GTFS agencies) -> the name in the files.
+const OPERATOR_NAME: Record<string, string> = { stbsa: 'STB', stvsa: 'STV', stcm: 'STCM', regioserv: 'Regio Serv Transport' };
 
 async function weekBounds(week: string): Promise<{ start: Date; end: Date }> {
   const [y, w] = week.split('-W');
@@ -86,6 +91,23 @@ export async function buildFleetWorkbook(week: string, asOf?: Date): Promise<{ x
     db.execute<Record<string, unknown>>(sql`SELECT * FROM fleet_week WHERE week = ${week}`),
     db.execute<{ vehicle_id: string; status: string }>(sql`SELECT vehicle_id, status FROM ac_reports`),
   ]);
+  const lineOps = await db.execute<{ name: string; operator: string | null }>(sql`SELECT route_short_name AS name, operator FROM routes`);
+  const opsOfLine = new Map<string, Set<string>>();
+  for (const r of lineOps.rows) {
+    if (!r.operator) continue;
+    const set = opsOfLine.get(r.name) ?? new Set<string>();
+    set.add(r.operator);
+    opsOfLine.set(r.name, set);
+  }
+  // The company running the lines a vehicle was seen on: another company
+  // wins over STB (lines shared by name, or mo-bi naming the wrong line).
+  const operatorOf = (lines: string[]): string => {
+    const count = new Map<string, number>();
+    for (const l of lines) for (const o of opsOfLine.get(l) ?? []) count.set(o, (count.get(o) ?? 0) + 1);
+    const other = [...count.entries()].filter(([o]) => o !== 'stbsa').sort((a, b) => b[1] - a[1])[0];
+    if (other) return OPERATOR_NAME[other[0]] ?? other[0];
+    return count.has('stbsa') ? 'STB' : 'necunoscut';
+  };
   const reports = await db.execute<{ id: string; vehicle_id: string; status: string; reported_at: Date; reporter: string | null }>(sql`
     SELECT id, vehicle_id, status, reported_at, reporter FROM ac_report_events
     WHERE origin = ${origin} AND reported_at < ${cut} AND reported_at >= ${new Date(cut.getTime() - 14 * 86_400_000)}`);
@@ -103,34 +125,61 @@ export async function buildFleetWorkbook(week: string, asOf?: Date): Promise<{ x
   }
   const rangeOf = (n: number) => ranges.rows.find((r) => n >= r.min_fleet && n <= r.max_fleet);
 
+  // A bus first kept under its plate and later linked to its fleet number
+  // is one vehicle: its plate rows fold into the numbered one.
+  const fleetByPlate = new Map<string, string>();
+  for (const [k, r] of fs_) if (!k.startsWith(PLATE_KEY) && r.plate) fleetByPlate.set(normalPlate(String(r.plate)), k);
+  for (const k of new Set([...fs_.keys(), ...fw.keys()])) {
+    if (!k.startsWith(PLATE_KEY)) continue;
+    const to = fleetByPlate.get(k.slice(PLATE_KEY.length));
+    if (!to) continue;
+    const pw = fw.get(k), tw = fw.get(to);
+    if (pw) {
+      fw.set(to, tw ? {
+        ...tw,
+        lines: [...new Set([...(tw.lines as string[]), ...(pw.lines as string[])])].sort(),
+        first_at: new Date(Math.min(+new Date(tw.first_at as string), +new Date(pw.first_at as string))).toISOString(),
+        last_at: new Date(Math.max(+new Date(tw.last_at as string), +new Date(pw.last_at as string))).toISOString(),
+      } : pw);
+    }
+    const ps = fs_.get(k), ts = fs_.get(to);
+    if (ps && ts && +new Date(ps.first_seen as string) < +new Date(ts.first_seen as string)) fs_.set(to, { ...ts, first_seen: ps.first_seen });
+    fs_.delete(k); fw.delete(k);
+  }
+
   const numbers = new Set<string>([...vm.keys(), ...fs_.keys(), ...fw.keys()]);
   for (const b of LISTED_BATCHES) for (let n = b.min; n <= b.max; n++) numbers.add(String(n));
 
   const rows: Row[] = [];
   for (const fleet of numbers) {
-    const n = Number(fleet);
-    const m = vm.get(fleet);
-    const rg = rangeOf(n);
+    const byPlate = fleet.startsWith(PLATE_KEY);
+    const n = byPlate ? NaN : Number(fleet);
+    const m = byPlate ? undefined : vm.get(fleet);
+    const rg = byPlate ? undefined : rangeOf(n);
     const model = (m?.model as string | undefined) ?? rg?.model ?? null;
     const s = fs_.get(fleet);
     const w = fw.get(fleet);
     const listed = !!m || LISTED_BATCHES.some((b) => n >= b.min && n <= b.max);
+    const linesSeen = w ? (w.lines as string[]) : s?.last_line ? [String(s.last_line)] : [];
     const weekVotes = (votesByVehicle.get(fleet) ?? []).filter((v) => v.reportedAt >= start);
     const verdict = tally(votesByVehicle.get(fleet) ?? [], cut.getTime());
     const modelAc = model != null && hasAc.has(model) ? hasAc.get(model)! : null;
     const b = badge.get(fleet);
-    const mode = (m?.transport_type as string | undefined) ?? rg?.transport_type ?? null;
+    // Other companies run buses only.
+    const operator = m || rg || listed ? 'STB' : operatorOf(linesSeen);
+    const mode = (m?.transport_type as string | undefined) ?? rg?.transport_type
+      ?? (byPlate || (operator !== 'STB' && operator !== 'necunoscut') ? 'bus' : null);
     rows.push({
-      nr_parc: n,
+      nr_parc: byPlate ? null : n,
       tip_vehicul: mode ? MODE_RO[mode] ?? mode : null,
-      operator: m || rg || listed ? 'STB' : 'nu e în listele STB',
+      operator,
       model,
       submodel: (m?.sub_model as string | null) ?? null,
       model_initial: (m?.original_model as string | null) ?? null,
       an_fabricatie: (m?.year_built as number | null) ?? null,
       depou: (m?.depot as string | null) ?? null,
       inmatriculare_lista: (m?.registration as string | null) ?? null,
-      numar_inmatriculare: (s?.plate as string | null) ?? null,
+      numar_inmatriculare: (s?.plate as string | null) ?? (byPlate ? fleet.slice(PLATE_KEY.length) : null),
       model_are_ac: model == null ? 'necunoscut' : yn(modelAc),
       in_lista_parc: listed ? 'da' : 'nu',
       vazut_saptamana_aceasta: w ? 'da' : 'nu',
@@ -142,7 +191,7 @@ export async function buildFleetWorkbook(week: string, asOf?: Date): Promise<{ x
       numarare_pasageri: s ? yn(s.passenger_counts as boolean) : null,
       rapoarte_ac_defect: weekVotes.filter((v) => v.status === 'broken').length,
       rapoarte_ac_functional: weekVotes.filter((v) => v.status === 'functional').length,
-      verdict_ac_final_saptamana: verdict ? (verdict.status === 'broken' ? 'defect' : 'funcțional') : 'niciunul',
+      verdict_ac_final_saptamana: verdict ? (verdict.status === 'broken' ? 'defect' : 'functional') : 'niciunul',
       eticheta_ac_la_export: b ? (b === 'broken' ? 'raportat_defect' : 'raportat_functional')
         : modelAc == null ? 'necunoscut' : modelAc ? 'are_ac' : 'fara_ac',
       istoric: (m?.history as string | null) ?? null,
@@ -150,7 +199,14 @@ export async function buildFleetWorkbook(week: string, asOf?: Date): Promise<{ x
     });
   }
   const modeOrder: Record<string, number> = { tramvai: 0, troleibuz: 1, autobuz: 2 };
-  rows.sort((a, b) => (modeOrder[String(a.tip_vehicul)] ?? 3) - (modeOrder[String(b.tip_vehicul)] ?? 3) || Number(a.nr_parc) - Number(b.nr_parc));
+  // STB first, then each other company; by fleet number, plate-only rows last.
+  const opOrder = (r: Row) => (r.operator === 'STB' ? 0 : r.operator === 'necunoscut' ? 2 : 1);
+  rows.sort((a, b) => (modeOrder[String(a.tip_vehicul)] ?? 3) - (modeOrder[String(b.tip_vehicul)] ?? 3)
+    || opOrder(a) - opOrder(b) || String(a.operator).localeCompare(String(b.operator))
+    || (a.nr_parc == null ? 1 : 0) - (b.nr_parc == null ? 1 : 0)
+    || Number(a.nr_parc ?? 0) - Number(b.nr_parc ?? 0)
+    || String(a.numar_inmatriculare ?? '').localeCompare(String(b.numar_inmatriculare ?? '')));
+  for (const r of rows) for (const k of Object.keys(r)) r[k] = asciiValue(r[k]);
 
   const wb = new ExcelJS.Workbook();
   wb.creator = 'OpenTB';
@@ -183,7 +239,7 @@ export async function buildFleetWorkbook(week: string, asOf?: Date): Promise<{ x
   }
   for (const rg of ranges.rows) byModel.get(rg.model)?.ranges.push(`${rg.min_fleet}–${rg.max_fleet}`);
   ms.addRows([...byModel.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([model, e]) => ({
-    model, mode: e.mode, has_ac: model === '(necunoscut)' ? 'necunoscut' : yn(hasAc.has(model) ? hasAc.get(model)! : null), range: e.ranges.join(', ') || null, count: e.count, seen: e.seen,
+    model: ascii(model), mode: e.mode, has_ac: model === '(necunoscut)' ? 'necunoscut' : yn(hasAc.has(model) ? hasAc.get(model)! : null), range: ascii(e.ranges.join(', ')) || null, count: e.count, seen: e.seen,
   })));
   header(ms);
 
@@ -194,7 +250,7 @@ export async function buildFleetWorkbook(week: string, asOf?: Date): Promise<{ x
   ];
   rs.addRows(reports.rows.filter((r) => new Date(r.reported_at) >= start)
     .sort((a, b) => +new Date(a.reported_at) - +new Date(b.reported_at))
-    .map((r) => ({ id: r.id, at: new Date(r.reported_at), v: Number(r.vehicle_id), s: r.status === 'broken' ? 'defect' : 'funcțional' })));
+    .map((r) => ({ id: r.id, at: new Date(r.reported_at), v: Number(r.vehicle_id), s: r.status === 'broken' ? 'defect' : 'functional' })));
   rs.getColumn('at').numFmt = 'yyyy-mm-dd hh:mm';
   header(rs);
 
@@ -206,7 +262,7 @@ export async function buildFleetWorkbook(week: string, asOf?: Date): Promise<{ x
     { c: 'id_raport (foaia Rapoarte AC)', m: 'Codul unic al fiecărui raport, dat de server când îl salvează. Același cod apare în fișierele săptămânale și în jurnalul local pe dispozitive, așa că un raport poate fi regăsit oriunde fără să se știe cine l-a trimis.' },
     { c: '', m: '' },
     ...COLUMNS.map((c) => ({ c: c.key, m: c.about })),
-  ]);
+  ].map((r) => ({ c: ascii(r.c), m: ascii(r.m) })));
   header(as);
 
   const xlsx = Buffer.from(await wb.xlsx.writeBuffer());
@@ -243,8 +299,67 @@ export async function exportFinishedFleetWeeks(): Promise<string[]> {
   return written;
 }
 
+// Once (0.4.4): the files written before had diacritics and no operator
+// names for other companies' buses. Each finished week's files are
+// rebuilt in today's form, and the AC report CSVs made plain ASCII; the
+// originals are kept in <folder>/inainte-de-0.4.4/. A mark file stops it
+// from ever running again.
+const REBUILT_MARK = '.refacut-0.4.4';
+const KEEP_DIR = 'inainte-de-0.4.4';
+
+async function keepOriginal(dir: string, file: string): Promise<void> {
+  const keep = path.join(dir, KEEP_DIR);
+  await fs.promises.mkdir(keep, { recursive: true });
+  try { await fs.promises.copyFile(path.join(dir, file), path.join(keep, file), fs.constants.COPYFILE_EXCL); }
+  catch (err) { if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err; }
+}
+
+async function replaceFile(file: string, data: string | Buffer): Promise<void> {
+  const tmp = `${file}.tmp`;
+  await fs.promises.writeFile(tmp, data);
+  await fs.promises.rename(tmp, file);
+}
+
+export async function rebuildOldExportsOnce(): Promise<void> {
+  const root = path.join(config.localDataDir, 'exports');
+  if (!fs.existsSync(root) || fs.existsSync(path.join(root, REBUILT_MARK))) return;
+  const done: string[] = [];
+  const fleetDir = fleetExportDir();
+  if (fs.existsSync(fleetDir)) {
+    await flushFleetRegistry();
+    const files = (await fs.promises.readdir(fleetDir)).filter((f) => /^\d{4}-W\d{2}\.(csv|xlsx)$/.test(f));
+    for (const week of [...new Set(files.map((f) => f.slice(0, 8)))].sort()) {
+      const { xlsx, csv } = await buildFleetWorkbook(week);
+      for (const [name, data] of [[`${week}.xlsx`, xlsx], [`${week}.csv`, csv]] as const) {
+        if (!files.includes(name)) continue;
+        await keepOriginal(fleetDir, name);
+        await replaceFile(path.join(fleetDir, name), data);
+        done.push(`fleet/${name}`);
+      }
+    }
+  }
+  const acDir = path.join(root, 'ac-reports');
+  if (fs.existsSync(acDir)) {
+    for (const name of (await fs.promises.readdir(acDir)).filter((f) => /^\d{4}-W\d{2}\.csv$/.test(f))) {
+      const text = await fs.promises.readFile(path.join(acDir, name), 'utf8');
+      const plain = ascii(text);
+      if (plain === text) continue;
+      await keepOriginal(acDir, name);
+      await replaceFile(path.join(acDir, name), plain);
+      done.push(`ac-reports/${name}`);
+    }
+  }
+  await fs.promises.writeFile(path.join(root, REBUILT_MARK), `${new Date().toISOString()}\n${done.join('\n')}\n`);
+  log.info('old weekly files rebuilt (plain ASCII, operators named)', { files: done.length, kept: KEEP_DIR });
+}
+
 export function startFleetExport(): void {
-  const run = () => { exportFinishedFleetWeeks().catch((err) => log.warn('fleet export failed', { err: String(err) })); };
+  const run = () => {
+    rebuildOldExportsOnce()
+      .catch((err) => log.warn('old weekly files not rebuilt', { err: String(err) }))
+      .then(() => exportFinishedFleetWeeks())
+      .catch((err) => log.warn('fleet export failed', { err: String(err) }));
+  };
   setTimeout(run, 90_000).unref(); // after the register's first writes
   cron.schedule('20 0 * * *', run, { timezone: 'Europe/Bucharest' });
 }

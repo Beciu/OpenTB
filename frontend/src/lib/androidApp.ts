@@ -66,7 +66,8 @@ export function takeDeviceNameFromApp(current: string, set: (name: string) => vo
 export const appVersion = (): string | null =>
   /OpenTBAndroid\/([0-9][0-9A-Za-z.-]*)/.exec(navigator.userAgent)?.[1] ?? null;
 
-const RELEASES = 'https://api.github.com/repos/Beciu/OpenTB/releases/latest';
+// The APKs live in their own public repository (since 0.4.4).
+const RELEASES = 'https://api.github.com/repos/Beciu/OpenTB-APK/releases/latest';
 // The APKs this server hands out (backend routes/appUpdate).
 const SERVER_LATEST = '/api/v1/app/latest';
 

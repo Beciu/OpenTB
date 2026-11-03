@@ -33,7 +33,7 @@ themselves: see [Server (systemd, updates itself)](#server-systemd-updates-itsel
 
 ## Android app
 
-**[⬇ Download the latest APK from Releases](https://github.com/Beciu/OpenTB/releases/latest)**:
+**[⬇ Download the latest APK from Releases](https://github.com/Beciu/OpenTB-APK/releases/latest)**:
 Android 8.0 or newer. On first start it asks for your OpenTB server's
 address: the home-network one, the internet one, or both. It uses the
 internet one whenever it answers and the home one only as a backup (no
@@ -345,7 +345,7 @@ To stay on one version, set `OPENTB_TAG=0.4.0` in `opentb.env`.
 
 **The Android app.** Set `OPENTB_APK_REPO=owner/name` in `opentb.env` to a
 public GitHub repository whose releases carry the APKs
-(`OpenTB-<version>-<abi>.apk`). The nightly check downloads new ones into
+(`OpenTB-<version>-<abi>.apk`): OpenTB's own are in `Beciu/OpenTB-APK`. The nightly check downloads new ones into
 `local-data/app`, and phones update from there. Without it, copy the APKs
 into `local-data/app` by hand.
 

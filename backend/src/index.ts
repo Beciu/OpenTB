@@ -41,6 +41,7 @@ import { weatherRouter } from './routes/weather.js';
 import { pushRouter } from './routes/push.js';
 import { devicesRouter } from './routes/devices.js';
 import { appUpdateRouter } from './routes/appUpdate.js';
+import { exportsRouter } from './routes/exports.js';
 import { adminsRouter } from './routes/admins.js';
 import { ADMIN_HEADER, initAdmins } from './services/admins.js';
 
@@ -104,7 +105,8 @@ app.use('/api/*', rateLimit);
 
 // Someone is using the app (services/userActivity): the source watch waits.
 app.use('/api/*', async (c, next) => {
-  if (c.req.path !== '/api/v1/_status') noteUserRequest();
+  // Not a person: the status check and the data repo copying the weekly files.
+  if (c.req.path !== '/api/v1/_status' && !c.req.path.startsWith('/api/v1/exports')) noteUserRequest();
   await next();
 });
 
@@ -138,6 +140,7 @@ app.route('/api/v1', weatherRouter);
 app.route('/api/v1', pushRouter);
 app.route('/api/v1', devicesRouter);
 app.route('/api/v1', appUpdateRouter);
+app.route('/api/v1', exportsRouter);
 app.route('/api/v1', adminsRouter);
 
 // The server's version (backend/package.json), shown in Settings → About.

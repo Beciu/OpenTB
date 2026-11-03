@@ -59,7 +59,7 @@ import java.util.Locale;
  * the same key.
  */
 final class Updater {
-    static final String REPO = "Beciu/OpenTB";
+    static final String REPO = "Beciu/OpenTB-APK";
     private static final String TAG = "OpenTB";
     private static final String APK = "opentb-update.apk";
     private static final int TRIES = 6;   // about 40 s of no connection

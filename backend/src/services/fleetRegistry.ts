@@ -32,9 +32,20 @@ let lineNamesAt = 0;
 // (busData only carries the internal id).
 let mobiFleetById = new Map<string, { fleet: string; plate: string | null }>();
 let busDataWaiting: Parameters<typeof noteMobiBusData>[0] | null = null;
+// The same internal vehicle id → fleet number, from info.stb's lists. The
+// dataset has no fleet number (th_id) for other companies' buses (STV,
+// STCM, Regio Serv), but info.stb has, under the same id.
+const stbFleetById = new Map<string, string>();
+
+// Other companies' buses that neither API gives a fleet number for are
+// kept under their plate: "plate:IF-49-STV".
+export const PLATE_KEY = 'plate:';
+export function normalPlate(p: string): string {
+  return p.trim().toUpperCase().replace(/[\s-]+/g, '-');
+}
 
 function note(fleet: string, s: Partial<Sighting>): void {
-  if (!/^\d{1,5}$/.test(fleet)) return;
+  if (!/^\d{1,5}$/.test(fleet) && !/^plate:[A-Z0-9-]{4,12}$/.test(fleet)) return;
   const prev = pending.get(fleet);
   const keepPrev = !s.infoStb && !!prev?.lineInfoStb;
   pending.set(fleet, {
@@ -63,7 +74,11 @@ async function infoStbLineName(lineId: number): Promise<string | null> {
 }
 
 // info.stb: a line's vehicle list (stbInfo.fetchVehicles).
-export function noteInfoStbVehicles(lineId: number, vehicles: Array<{ fleet: string }>): void {
+export function noteInfoStbVehicles(lineId: number, vehicles: Array<{ fleet: string; id?: number }>): void {
+  for (const v of vehicles) {
+    const f = v.fleet.trim();
+    if (v.id != null && /^\d{1,5}$/.test(f)) stbFleetById.set(String(v.id), f);
+  }
   infoStbLineName(lineId)
     .then((line) => { for (const v of vehicles) note(v.fleet.trim(), { line, infoStb: true }); })
     .catch(() => undefined);
@@ -72,21 +87,28 @@ export function noteInfoStbVehicles(lineId: number, vehicles: Array<{ fleet: str
 // mo-bi busData: positions, keyed by mo-bi's internal vehicle id, with the
 // trip's GTFS route id. Turned into fleet number and line number through
 // the dataset (id → th_id) and the routes table (route id → line number).
-type BusDataEntry = { vehicle?: { trip?: { routeId?: unknown }; vehicle?: { id?: unknown; label?: unknown; licensePlate?: unknown } } };
+type BusDataEntry = { vehicle?: { trip?: { agencyId?: unknown; routeId?: unknown }; vehicle?: { id?: unknown; label?: unknown; licensePlate?: unknown } } };
 export function noteMobiBusData(entries: BusDataEntry[]): void {
   if (mobiFleetById.size === 0) { busDataWaiting = entries; return; }
   loadLineNames().then(() => {
     for (const e of entries) {
       const id = e.vehicle?.vehicle?.id ?? e.vehicle?.vehicle?.label;
-      const known = id != null ? mobiFleetById.get(String(id)) : undefined;
-      if (!known) continue;
       const route = e.vehicle?.trip?.routeId;
-      const plate = e.vehicle?.vehicle?.licensePlate;
-      note(known.fleet, {
-        line: route != null ? routeNames!.get(String(route)) ?? null : null,
-        plate: typeof plate === 'string' && plate ? plate : known.plate,
-        mobi: true,
-      });
+      const line = route != null ? routeNames!.get(String(route)) ?? null : null;
+      const raw = e.vehicle?.vehicle?.licensePlate;
+      const plate = typeof raw === 'string' && raw.trim() ? normalPlate(raw) : null;
+      const known = id != null ? mobiFleetById.get(String(id)) : undefined;
+      const fleet = known?.fleet ?? (id != null ? stbFleetById.get(String(id)) : undefined);
+      if (fleet) {
+        note(fleet, { line, plate: plate ?? known?.plate ?? null, mobi: true });
+        continue;
+      }
+      // Another company's bus (not agency 1, STB) with no fleet number
+      // anywhere yet: kept under its plate.
+      const agency = e.vehicle?.trip?.agencyId;
+      if (plate && agency != null && String(agency) !== '1') {
+        note(PLATE_KEY + plate, { line, plate, mobi: true });
+      }
     }
   }).catch(() => undefined);
 }
@@ -99,7 +121,7 @@ export function noteMobiDataset(entries: Array<{ vehicle?: { vehicle?: { id?: un
     const th = e.vehicle?.vehicle?.th_id;
     if (th == null) continue;
     const plate = e.vehicle?.vehicle?.license_plate;
-    const p = typeof plate === 'string' && plate ? plate : null;
+    const p = typeof plate === 'string' && plate.trim() ? normalPlate(plate) : null;
     if (e.vehicle?.vehicle?.id != null) byId.set(String(e.vehicle.vehicle.id), { fleet: String(th), plate: p });
     note(String(th), { plate: p, mobi: true, passengers: typeof e.vehicle?.passenger_info?.on_board === 'number' });
   }
