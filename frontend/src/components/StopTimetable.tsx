@@ -1,26 +1,23 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { fetchRouteTimetable, type RouteTimetable } from '../api';
-import type { ArrivalLine } from '../types';
-import { useBackCloses } from '../lib/backCloses';
-import { useLang, useT } from '../lib/i18n';
+import type { ArrivalLine, Stop } from '../types';
+import { useT } from '../lib/i18n';
 import { inkOn } from '../lib/ink';
 import { lineModeColor } from './mapConfig';
+import { StopSelect, TimetableSheet, departuresOf, type Departure } from './LineTimetable';
 
 // A stop's timetable for today, from the Timetable button in its arrivals
-// panel: every line serving the stop, merged hour by hour, each departure
-// marked with its line in the line's colour. The chips at the top narrow
-// it to one line (and direction) at a time. Each line's times are its own
-// timetable at this stop (GET /routes/:id/timetable, as the line page's
-// Timetable shows them).
-
-const TZ = 'Europe/Bucharest';
-const clockFmt = new Intl.DateTimeFormat('en-GB', { timeZone: TZ, hour: '2-digit', minute: '2-digit', hour12: false });
-const two = (n: number) => String(n).padStart(2, '0');
-
-function nowMinutes(): number {
-  const [h, m] = clockFmt.format(new Date()).split(':').map((x) => parseInt(x, 10));
-  return h * 60 + m;
-}
+// panel, on the line timetable's sheet (TimetableSheet): every line
+// serving the stop merged hour by hour, each time marked with its line in
+// the line's colour. The chips narrow it to one line (and direction) at a
+// time. With several stops open, a picker switches between them, the
+// header in each stop's colour. Each line's times are its own timetable at
+// this stop (GET /routes/:id/timetable, as the line page's Timetable shows
+// them).
+//
+// The lines are taken once, when the sheet opens: the arrivals refresh
+// every few seconds, lines come and go from them, and following them
+// crashed the sheet (a time whose line had just left the list).
 
 // The colour a line wears in the arrivals panel: metro lines their own,
 // surface lines their mode's.
@@ -31,157 +28,119 @@ export function arrivalLineColor(line: Pick<ArrivalLine, 'class' | 'color'>): st
 }
 
 const lineKeyOf = (L: ArrivalLine) => `${L.id}:${L.direction ?? 0}`;
+const STOP_ACCENT = '#33AA44';
 
-type Dep = { key: string; hour: number; minute: number; at: number };
+export type TimetableStop = { stop: Pick<Stop, 'stop_id' | 'stop_name'>; lines: ArrivalLine[]; tag?: { letter: string; color: string } };
 
-// One line's departures on a running clock: past midnight the minutes go
-// on (00:10 after 23:50 is minute 1450), as the hours come in service order.
-function departuresOf(key: string, t: RouteTimetable): Dep[] {
-  const out: Dep[] = [];
-  let day = 0;
-  let prev = -1;
-  for (const h of t.hours) {
-    if (h.hour < prev) day += 1;
-    prev = h.hour;
-    for (const m of h.minutes) out.push({ key, hour: h.hour, minute: m, at: day * 1440 + h.hour * 60 + m });
-  }
-  return out;
-}
-
-export function StopTimetable({ stopId, stopName, lines, onClose }: {
-  stopId: string;
-  stopName: string;
-  lines: ArrivalLine[];
+export function StopTimetable({ stops: given, initialStopId, onClose }: {
+  stops: TimetableStop[];
+  initialStopId: string;
   onClose: () => void;
 }) {
   const t = useT();
-  const lang = useLang();
-  useBackCloses(true, onClose);
+  // Taken once (see above).
+  const [stops] = useState(given);
+  const [stopId, setStopId] = useState(stops.some((s) => s.stop.stop_id === initialStopId) ? initialStopId : stops[0]?.stop.stop_id);
+  const current = stops.find((s) => s.stop.stop_id === stopId) ?? stops[0];
 
-  // One entry per line and direction, in the panel's order.
+  // One entry per line and direction, in the panel's order. The arrivals
+  // can list one line twice under two ids (same number, same way): its
+  // times came out twice.
   const serving = useMemo(() => {
     const seen = new Set<string>();
-    return lines.filter((L) => {
-      const k = lineKeyOf(L);
+    return (current?.lines ?? []).filter((L) => {
+      const k = `${L.name}|${L.direction_name ?? L.direction ?? 0}`;
       if (seen.has(k)) return false;
       seen.add(k);
       return true;
     });
-  }, [lines]);
-  const byKey = useMemo(() => new Map(serving.map((L) => [lineKeyOf(L), L])), [serving]);
+  }, [current]);
   // Two directions of one line at one stop (a terminus) show their ends.
   const twoWays = useMemo(() => {
     const n = new Map<string, number>();
     for (const L of serving) n.set(L.name, (n.get(L.name) ?? 0) + 1);
     return n;
   }, [serving]);
+  const label = (L: ArrivalLine) => ((twoWays.get(L.name) ?? 0) > 1 && L.direction_name ? `${L.name} → ${L.direction_name}` : L.name);
 
   const [only, setOnly] = useState<string | null>(null);
   const [tables, setTables] = useState<Map<string, RouteTimetable | 'failed'>>(new Map());
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
+    if (!current) return;
     const c = new AbortController();
     setTables(new Map());
+    setOnly(null);
     for (const L of serving) {
       const k = lineKeyOf(L);
-      fetchRouteTimetable(String(L.id), stopId, L.direction === 1 ? 1 : 0, c.signal)
+      fetchRouteTimetable(String(L.id), current.stop.stop_id, L.direction === 1 ? 1 : 0, c.signal)
         .then((tt) => setTables((m) => new Map(m).set(k, tt)))
         .catch(() => { if (!c.signal.aborted) setTables((m) => new Map(m).set(k, 'failed')); });
     }
     return () => c.abort();
-  }, [serving, stopId]);
-
-  const [now, setNow] = useState(nowMinutes);
-  useEffect(() => {
-    const id = setInterval(() => setNow(nowMinutes()), 20_000);
-    return () => clearInterval(id);
-  }, []);
+  }, [current, serving, attempt]);
 
   const loaded = [...tables.values()].filter((x): x is RouteTimetable => x !== 'failed');
-  const loading = tables.size < serving.length;
-  const deps = useMemo(() => {
-    const out: Dep[] = [];
-    for (const [k, tt] of tables) {
-      if (tt === 'failed' || (only && k !== only)) continue;
-      out.push(...departuresOf(k, tt));
+  const done = tables.size >= serving.length;
+  const departures = useMemo(() => {
+    const out: Departure[] = [];
+    for (const L of serving) {
+      const k = lineKeyOf(L);
+      const tt = tables.get(k);
+      if (!tt || tt === 'failed' || (only && k !== only)) continue;
+      out.push(...departuresOf(tt, only ? undefined : { label: L.name, color: arrivalLineColor(L) }));
     }
-    return out.sort((a, b) => a.at - b.at || a.key.localeCompare(b.key));
-  }, [tables, only]);
-
-  // In the small hours, while a run past midnight is still going, now is
-  // on its clock.
-  const lastAt = deps.at(-1)?.at ?? 0;
-  const nowAt = now + 1440 <= lastAt ? now + 1440 : now;
-  const upcoming = deps.filter((d) => d.at >= nowAt).slice(0, 4);
-
-  const rows = useMemo(() => {
-    const out: Array<{ hour: number; day: number; deps: Dep[] }> = [];
-    for (const d of deps) {
-      const day = Math.floor(d.at / 1440);
-      const last = out.at(-1);
-      if (last && last.hour === d.hour && last.day === day) last.deps.push(d);
-      else out.push({ hour: d.hour, day, deps: [d] });
-    }
-    return out;
-  }, [deps]);
-
-  const nextRow = useRef<HTMLDivElement>(null);
-  const firstNextAt = upcoming[0]?.at ?? null;
-  const scrolled = useRef(false);
-  useEffect(() => {
-    if (scrolled.current || firstNextAt == null) return;
-    scrolled.current = true;
-    nextRow.current?.scrollIntoView({ block: 'start' });
-  }, [firstNextAt]);
-
-  const today = new Intl.DateTimeFormat(lang === 'ro' ? 'ro-RO' : 'en-GB', { timeZone: TZ, weekday: 'long', day: 'numeric', month: 'long' })
-    .format(new Date());
-  const label = (L: ArrivalLine) => ((twoWays.get(L.name) ?? 0) > 1 && L.direction_name ? `${L.name} → ${L.direction_name}` : L.name);
+    // At a line's terminus both its directions give the same times: once each.
+    const seen = new Set<string>();
+    return out.sort((a, b) => a.at - b.at).filter((d) => {
+      const k = `${d.tag?.label}|${d.at}`;
+      if (seen.has(k)) return false;
+      seen.add(k);
+      return true;
+    });
+  }, [serving, tables, only]);
   const sources = new Set(loaded.map((x) => x.source));
+  const accent = current?.tag?.color ?? STOP_ACCENT;
+  const ink = inkOn(accent);
+  const failedAll = done && serving.length > 0 && loaded.length === 0;
 
+  if (!current) return null;
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label={t('{name} timetable', { name: stopName })}
-      className="fixed inset-0 z-[3000] flex items-end md:items-center justify-center bg-black/55 md:p-6"
-      onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
-    >
-      <section className="
-        opentb-sheet-in w-full md:max-w-lg flex flex-col overflow-hidden
-        max-h-[92dvh] md:max-h-[86vh]
-        rounded-t-[24px] md:rounded-[24px]
-        bg-[color:var(--color-canvas)] shadow-[var(--shadow-pop)]
-      ">
-        <header className="shrink-0 px-4 pt-4 pb-3 border-b border-[color:var(--color-line-soft)]">
-          <div className="flex items-start gap-3">
-            <div className="min-w-0 flex-1">
-              <h2 className="text-[20px] font-extrabold leading-tight text-[color:var(--color-text-1)] truncate">{stopName}</h2>
-              <p className="mt-0.5 text-[12px] font-medium text-[color:var(--color-text-2)] first-letter:uppercase">
-                {t('Timetable')} · {today}
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label={t('Close')}
-              className="shrink-0 w-9 h-9 grid place-items-center rounded-full text-[color:var(--color-text-2)] hover:bg-[color:var(--color-surface-2)]"
-            >
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden>
-                <path d="M6 6l12 12M18 6 6 18" />
-              </svg>
-            </button>
-          </div>
-
+    <TimetableSheet
+      ariaLabel={t('{name} timetable', { name: current.stop.stop_name })}
+      accent={accent}
+      badge={current.tag?.letter ?? <PinGlyph />}
+      title={current.stop.stop_name}
+      onClose={onClose}
+      // Shown once some line's times are in, or all have answered.
+      departures={departures.length > 0 || done ? (failedAll ? null : departures) : null}
+      failed={failedAll}
+      onRetry={() => setAttempt((n) => n + 1)}
+      footnote={loaded.length > 0 && (
+        <>
+          {[sources.has('info_stb') && t('Timetable from info.stb'), sources.has('gtfs') && t('Official timetable (GTFS)')].filter(Boolean).join(' · ')}
+          {tables.size > loaded.length && ` · ${t('Some lines’ timetables couldn’t load')}`}
+        </>
+      )}
+      controls={(
+        <>
+          {stops.length > 1 && (
+            <StopSelect
+              value={current.stop.stop_id}
+              options={stops.map((s) => ({ value: s.stop.stop_id, label: s.tag ? `${s.tag.letter} · ${s.stop.stop_name}` : s.stop.stop_name }))}
+              onChange={setStopId}
+              t={t}
+            />
+          )}
           {/* The lines serving the stop: all of them, or one. */}
-          <div role="radiogroup" aria-label={t('Lines')} className="mt-3 flex flex-wrap gap-1.5">
+          <div role="radiogroup" aria-label={t('Lines')} className="mt-2.5 flex flex-wrap gap-1.5">
             <button
               type="button"
               role="radio"
               aria-checked={only == null}
               onClick={() => setOnly(null)}
-              className={`h-8 px-3 rounded-full text-[13px] font-semibold border transition-colors ${only == null
-                ? 'bg-[color:var(--color-primary)] text-[color:var(--color-primary-ink)] border-transparent'
-                : 'border-[color:var(--color-line)] text-[color:var(--color-text-1)] hover:bg-[color:var(--color-surface-2)]'}`}
+              className="h-8 px-3 rounded-full text-[13px] font-semibold transition-colors"
+              style={only == null ? { background: ink, color: accent } : { background: 'color-mix(in srgb, currentColor 14%, transparent)' }}
             >
               {t('All lines')}
             </button>
@@ -199,92 +158,24 @@ export function StopTimetable({ stopId, stopName, lines, onClose }: {
                   title={L.direction_name ? `${L.name} → ${L.direction_name}` : L.name}
                   className="h-8 px-2.5 rounded-full text-[13px] font-bold border-2 transition-colors max-w-full truncate"
                   style={on
-                    ? { background: c, color: inkOn(c), borderColor: c }
-                    : { borderColor: c, color: 'var(--color-text-1)' }}
+                    ? { background: c, color: inkOn(c), borderColor: ink }
+                    : { background: c, color: inkOn(c), borderColor: 'transparent', opacity: only ? 0.6 : 1 }}
                 >
                   {label(L)}
                 </button>
               );
             })}
           </div>
-        </header>
+        </>
+      )}
+    />
+  );
+}
 
-        <div className="opentb-scroll flex-1 overflow-y-auto px-4 pt-3 pb-[max(env(safe-area-inset-bottom),1rem)]">
-          {/* The next few, across the lines shown */}
-          {upcoming.length > 0 && (
-            <div className="card px-3 py-2.5 mb-3" aria-live="polite">
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-[color:var(--color-text-3)]">{t('Next departures')}</p>
-              <ul className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1.5">
-                {upcoming.map((d) => {
-                  const L = byKey.get(d.key)!;
-                  const c = arrivalLineColor(L);
-                  const wait = d.at - nowAt;
-                  return (
-                    <li key={`${d.key}-${d.at}`} className="flex items-center gap-1.5">
-                      <span className="px-1.5 h-[22px] grid place-items-center rounded-[6px] text-[12px] font-bold" style={{ background: c, color: inkOn(c) }}>{L.name}</span>
-                      <span className="text-[15px] font-extrabold tabular-nums text-[color:var(--color-text-1)]">
-                        {wait <= 0 ? t('now') : wait < 60 ? t('in {n} min', { n: wait }) : `${two(d.hour)}:${two(d.minute)}`}
-                      </span>
-                    </li>
-                  );
-                })}
-              </ul>
-            </div>
-          )}
-          {loading && deps.length === 0 && <p className="text-[14px] text-[color:var(--color-text-2)]">{t('Loading…')}</p>}
-          {!loading && deps.length === 0 && (
-            <p className="card p-4 text-[14px] font-semibold text-[color:var(--color-text-1)]">{t('No timetable for this stop today')}</p>
-          )}
-          {rows.length > 0 && (
-            <div className="card overflow-hidden">
-              {rows.map((r, ri) => {
-                const past = r.deps.at(-1)!.at < nowAt;
-                const holdsNext = firstNextAt != null && r.deps.some((d) => d.at === firstNextAt);
-                return (
-                  <div
-                    key={`${r.day}-${r.hour}`}
-                    ref={holdsNext ? nextRow : undefined}
-                    className={`scroll-mt-2 flex items-start gap-3 px-3 py-2 ${ri > 0 ? 'border-t border-[color:var(--color-line-soft)]' : ''}`}
-                    style={holdsNext ? { background: 'var(--color-primary-soft)' } : undefined}
-                  >
-                    <span className={`shrink-0 w-8 pt-[3px] text-[18px] font-extrabold tabular-nums leading-none ${past ? 'text-[color:var(--color-text-3)] opacity-60' : 'text-[color:var(--color-text-1)]'}`}>
-                      {two(r.hour)}
-                    </span>
-                    <div className="flex-1 flex flex-wrap gap-1.5">
-                      {r.deps.map((d) => {
-                        const L = byKey.get(d.key)!;
-                        const c = arrivalLineColor(L);
-                        const gone = d.at < nowAt;
-                        return (
-                          <span
-                            key={`${d.key}-${d.at}`}
-                            aria-label={`${L.name} ${two(d.hour)}:${two(d.minute)}`}
-                            className={`h-[26px] pl-1.5 pr-1 inline-flex items-center gap-1 rounded-full text-[13px] font-semibold tabular-nums ${gone ? 'opacity-45' : ''}`}
-                            style={{ background: 'var(--color-surface-2)', color: 'var(--color-text-1)', boxShadow: `inset 3px 0 0 ${c}` }}
-                          >
-                            <span className="pl-0.5">{two(d.minute)}</span>
-                            {!only && (
-                              <span className="px-1 h-[18px] grid place-items-center rounded-full text-[10px] font-bold" style={{ background: c, color: inkOn(c) }}>
-                                {L.name}
-                              </span>
-                            )}
-                          </span>
-                        );
-                      })}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-          {loaded.length > 0 && (
-            <p className="mt-2 text-center text-[11px] text-[color:var(--color-text-3)]">
-              {[sources.has('info_stb') && t('Timetable from info.stb'), sources.has('gtfs') && t('Official timetable (GTFS)')].filter(Boolean).join(' · ')}
-              {tables.size > loaded.length && ` · ${t('Some lines’ timetables couldn’t load')}`}
-            </p>
-          )}
-        </div>
-      </section>
-    </div>
+function PinGlyph() {
+  return (
+    <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
+      <path d="M12 2a7 7 0 0 0-7 7c0 5.2 7 13 7 13s7-7.8 7-13a7 7 0 0 0-7-7Zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5Z" />
+    </svg>
   );
 }

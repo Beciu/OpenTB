@@ -108,25 +108,14 @@ export function ModeBadges({ stops, selectedId, selectedMode, onPickMode, drawn 
       return sel ? SELECTED_RADIUS : STOP_RADIUS;
     };
 
-    // Where each badge sits, and the point of the stop it glides out of:
-    // a ring stop's badges leave from their own arc of the ring; a metro
-    // sign's from their own upright band, left to right (M1 yellow, M2
-    // blue, M3 red at Piața Unirii), fanned over the sign's top.
+    // Where each badge sits.
     const spots = (stop: Stop, n: number) => {
       const dot = dotOf(stop);
-      const k = badgeScale(map.getZoom());
       // Four badges need a little more room to sit side by side.
-      const reach = dot + GAP + (BADGE * k) / 2 + (n > 3 ? 6 * k : 0);
-      if (isMetro(stop)) {
-        return Array.from({ length: n }, (_, i) => {
-          const a = Math.PI + ((i + 0.5) * Math.PI) / n;
-          return { dx: Math.cos(a) * reach, dy: Math.sin(a) * reach, sx: -dot + ((i + 0.5) * 2 * dot) / n, sy: 0 };
-        });
-      }
-      return segments(n).map((p) => ({
-        dx: Math.cos(p.centre) * reach, dy: Math.sin(p.centre) * reach,
-        sx: Math.cos(p.centre) * dot, sy: Math.sin(p.centre) * dot,
-      }));
+      const reach = dot + GAP + BADGE / 2 + (n > 3 ? 6 : 0);
+      // Positions as before 0.4.5 (the user's call): out of the stop's
+      // middle, round it; only their size follows the zoom (badgeScale).
+      return segments(n).map((p) => ({ dx: Math.cos(p.centre) * reach, dy: Math.sin(p.centre) * reach, sx: 0, sy: 0 }));
     };
     const place = (disc: HTMLElement, at: { dx: number; dy: number; sx: number; sy: number }) => {
       disc.style.setProperty('--dx', `${at.dx.toFixed(1)}px`);

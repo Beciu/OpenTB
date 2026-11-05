@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { inkOn } from '../lib/ink';
 import { Link } from 'react-router-dom';
 import DOMPurify from 'dompurify';
@@ -21,7 +21,7 @@ import { FavouriteToggle, StackIcon, stopGroupTitle } from './FavouriteStops';
 import { PinIcon } from './StopSearch';
 import { AcBadge, acTone } from './AcBadge';
 import { Sheet } from './Sheet';
-import { StopTimetable, arrivalLineColor } from './StopTimetable';
+import { StopTimetable, arrivalLineColor, type TimetableStop } from './StopTimetable';
 import { openStopTag } from '../lib/openStops';
 
 // The stop's arrivals panel (the "info tab"), laid out after NexTB's: per
@@ -119,7 +119,11 @@ type Props = {
   // the active stop's: the one whose vehicles the map shows.
   sections?: Array<{ stop: Stop; state: StopArrivalsState }>;
   activeId?: string | null;
+  // The stop shown alone on the map ("Show on map"), else all are.
+  soloId?: string | null;
   onActivate?: (stop: Stop) => void;
+  // A live vehicle's picture tapped: the map goes to it (MapPage).
+  onPickVehicle?: (line: { id: string | number; name: string }, fleet: string) => void;
   onRemove?: (stopId: string) => void;
   // Picking another stop on the map to open as well.
   onAddStop?: () => void;
@@ -237,7 +241,7 @@ function useLineNotices(): Map<string, LineNotice> {
 export function ArrivalsPanel({
   stopId, stopClasses, regionalBus, metroLines, loading, error, data, timetableOnly = false, onClose, dataUpdatedAt, refreshMs, mode, modeColor,
   onClearMode, minimized = false, onMinimizedChange, expanded = false, onExpandedChange,
-  sections, activeId, onActivate, onRemove, onAddStop, siblings = 0, onAddSiblings, full = false, maxStops = 4,
+  sections, activeId, soloId = null, onActivate, onPickVehicle, onRemove, onAddStop, siblings = 0, onAddSiblings, full = false, maxStops = 4,
 }: Props) {
   const t = useT();
   const noticeByLine = useLineNotices();
@@ -245,14 +249,17 @@ export function ArrivalsPanel({
   const stopName = group
     ? stopGroupTitle(group.map((g) => g.stop.stop_name))
     : data?.stop.stop_name || (loading ? t('Loading…') : t('Pick a stop'));
-  // The active stop's timetable (StopTimetable), for the lines it lists.
+  // The stops' timetable (StopTimetable): the active one first shown,
+  // the other open stops a pick away.
   const [timetableOpen, setTimetableOpen] = useState(false);
-  useEffect(() => { setTimetableOpen(false); }, [stopId]);
-  const timetableLines = data?.lines ?? [];
+  const timetableStops: TimetableStop[] = group
+    ? group.map((g, i) => ({ stop: g.stop, lines: (g.stop.stop_id === activeId ? data : g.state.data)?.lines ?? [], tag: openStopTag(i) }))
+    : data ? [{ stop: data.stop, lines: data.lines }] : [];
+  const hasTimetable = timetableStops.some((s) => s.lines.length > 0);
   return (
-    <>
-    {timetableOpen && data && timetableLines.length > 0 && (
-      <StopTimetable stopId={data.stop.stop_id} stopName={data.stop.stop_name} lines={timetableLines} onClose={() => setTimetableOpen(false)} />
+    <PickVehicle.Provider value={onPickVehicle ?? null}>
+    {timetableOpen && hasTimetable && (
+      <StopTimetable stops={timetableStops} initialStopId={activeId ?? data?.stop.stop_id ?? ''} onClose={() => setTimetableOpen(false)} />
     )}
     <Sheet
       minimized={minimized}
@@ -285,14 +292,12 @@ export function ArrivalsPanel({
       )}
       actions={(
         <>
-          {data && timetableLines.length > 0 && (
+          {hasTimetable && (
             <button
               type="button"
               onClick={() => setTimetableOpen(true)}
-              aria-label={group
-                ? t('Timetable of {name}', { name: data.stop.stop_name })
-                : t('Timetable')}
-              title={group ? t('Timetable of {name}', { name: data.stop.stop_name }) : t('Timetable')}
+              aria-label={t('Timetable')}
+              title={t('Timetable')}
               className="
                 shrink-0
                 w-11 h-11 desktop:w-9 desktop:h-9 rounded-full
@@ -341,7 +346,7 @@ export function ArrivalsPanel({
                 <StopSectionHeader
                   stop={g.stop}
                   tag={openStopTag(i)}
-                  active={g.stop.stop_id === activeId}
+                  active={g.stop.stop_id === soloId}
                   onActivate={() => onActivate?.(g.stop)}
                   onRemove={() => onRemove?.(g.stop.stop_id)}
                   t={t}
@@ -368,7 +373,7 @@ export function ArrivalsPanel({
               style={tag ? { borderColor: tag.color } : undefined}
               aria-label={g?.stop.stop_name}
             >
-              {g && tag && <StopBand stop={g.stop} tag={tag} lines={shown?.lines ?? []} active={active} t={t} />}
+              {g && tag && <StopBand stop={g.stop} tag={tag} lines={shown?.lines ?? []} active={g.stop.stop_id === soloId} t={t} />}
               {g && active && mode && <ModeChip mode={mode} modeColor={modeColor} onClearMode={onClearMode} t={t} />}
               {active || !g ? (
                 <StopLines data={data} loading={loading} error={error} timetableOnly={timetableOnly} mode={mode ?? null} notices={noticeByLine} t={t} />
@@ -380,9 +385,12 @@ export function ArrivalsPanel({
         })}
       </div>
     </Sheet>
-    </>
+    </PickVehicle.Provider>
   );
 }
+
+// A live vehicle's picture tapped in the list: the map shows it (MapPage).
+const PickVehicle = createContext<Props['onPickVehicle'] | null>(null);
 
 // The stop's letter on its colour (lib/openStops).
 function StopLetter({ tag, size = 22 }: { tag: { letter: string; color: string }; size?: number }) {
@@ -564,7 +572,7 @@ function StopSectionHeader({ stop, tag, active, onActivate, onRemove, t }: {
           </span>
         </span>
         <span className={`shrink-0 text-[11px] font-semibold ${active ? 'text-[color:var(--color-primary-text)]' : 'text-[color:var(--color-text-2)]'}`}>
-          {active ? t('On the map') : t('Show on map')}
+          {active ? t('Show all stops') : t('Show on map')}
         </span>
       </button>
       <button
@@ -734,6 +742,7 @@ const WIDE_ONLY = {
 
 function VehicleCard({ entry, line, t }: { entry: UpcomingEntry; line: ArrivalLine; t: Translate }) {
   const lang = useLang();
+  const pick = useContext(PickVehicle);
   const allDetails = useSettings((s) => s.cardAllDetails);
   // A detail with no data: shown (as a placeholder) only on a wide card
   // with the setting on, hidden otherwise.
@@ -793,9 +802,22 @@ function VehicleCard({ entry, line, t }: { entry: UpcomingEntry; line: ArrivalLi
       </div>
       <div className="flex flex-col items-end gap-1 text-right">
         <div className="h-[30px] flex items-center">
-          <span className="flex items-center justify-end" style={{ width: VEHICLE_BOX_W }}>
-            <VehicleGlyph model={entry.model} fleet={entry.fleet} cls={line.class} bodyPx={GLYPH_BODY_PX} />
-          </span>
+          {pick && entry.fleet ? (
+            <button
+              type="button"
+              onClick={() => pick(line, entry.fleet!)}
+              aria-label={t('Show #{fleet} on the map', { fleet: entry.fleet })}
+              title={t('Show #{fleet} on the map', { fleet: entry.fleet })}
+              className="flex items-center justify-end rounded-[8px] hover:bg-[color:var(--color-surface-2)] transition-colors"
+              style={{ width: VEHICLE_BOX_W }}
+            >
+              <VehicleGlyph model={entry.model} fleet={entry.fleet} cls={line.class} bodyPx={GLYPH_BODY_PX} />
+            </button>
+          ) : (
+            <span className="flex items-center justify-end" style={{ width: VEHICLE_BOX_W }}>
+              <VehicleGlyph model={entry.model} fleet={entry.fleet} cls={line.class} bodyPx={GLYPH_BODY_PX} />
+            </span>
+          )}
         </div>
         <div className="flex items-baseline justify-end gap-1.5" style={{ maxWidth: VEHICLE_BOX_W + 30 }}>
           <span className={`${shown(!model, 'inline')} min-w-0 text-[11px] leading-snug text-[color:var(--color-text-3)] break-words`}>

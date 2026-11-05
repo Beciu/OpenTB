@@ -41,11 +41,13 @@ type Props = {
   // map at any zoom, so there is one to tap.
   pickingMore?: boolean;
   onSelect: (stop: Stop) => void;
-  // A saved group's star tapped: open all its stops (MapPage).
-  onPickGroup?: (stops: Stop[]) => void;
   // The stops open together, each with its letter and colour
   // (lib/openStops), tagged beside them on the map.
   openTags?: Array<{ stop: Stop; letter: string; color: string }>;
+  // A vehicle picked in the arrivals panel: the map flies to it, close
+  // up and in the middle of the room the panel leaves, and keeps it
+  // there as it moves (FocusVehicle). The usual following waits meanwhile.
+  focusVehicle?: { key: number; lat: number; lon: number } | null;
   ticketOffices?: TicketOffice[];
   selectedOfficeId?: TicketOffice['id'] | null;
   onSelectOffice?: (office: TicketOffice) => void;
@@ -117,8 +119,8 @@ const PAN_REDRAW_MS = 120;
 type Place = { key: string; lat: number; lon: number; look: PlaceLook; onClick: () => void };
 
 function PlaceCluster({
-  stops, selectedId, groupIds, pickingMore = false, onSelect, onPickGroup, ticketOffices, selectedOfficeId, onSelectOffice, drawn,
-}: Pick<Props, 'stops' | 'selectedId' | 'groupIds' | 'pickingMore' | 'onSelect' | 'onPickGroup' | 'ticketOffices' | 'selectedOfficeId' | 'onSelectOffice'> & {
+  stops, selectedId, groupIds, pickingMore = false, onSelect, ticketOffices, selectedOfficeId, onSelectOffice, drawn,
+}: Pick<Props, 'stops' | 'selectedId' | 'groupIds' | 'pickingMore' | 'onSelect' | 'ticketOffices' | 'selectedOfficeId' | 'onSelectOffice'> & {
   drawn: MutableRefObject<DrawnPlaces>;
 }) {
   const map = useMap();
@@ -128,10 +130,6 @@ function PlaceCluster({
   // Saved stops wear the favourites star and stay out of the bubbles, so
   // they show at every zoom.
   const favouriteIds = useFavourites((s) => s.ids);
-  // Saved groups of stops: one numbered star between their stops while
-  // the map is zoomed out to the bubbles; closer in, their stops show as
-  // ordinary stops.
-  const favouriteGroups = useFavourites((s) => s.groups);
   // Places drawn one by one, on one canvas.
   const groupRef = useRef<L.LayerGroup | null>(null);
   const clustersRef = useRef<ClusterCanvasLayer | null>(null);
@@ -263,35 +261,20 @@ function PlaceCluster({
       if (!Number.isFinite(o.lat) || !Number.isFinite(o.lon)) continue;
       out.push({ key: `o:${o.id}`, lat: o.lat, lon: o.lon, look: officeLook(o), onClick: () => onSelectOffice?.(o) });
     }
-    if (onPickGroup) {
-      const byId = new Map(stops.map((s) => [s.stop_id, s]));
-      for (const g of favouriteGroups) {
-        const members = g.stopIds.flatMap((id) => byId.get(id) ?? []);
-        if (members.length < 2) continue;
-        const lat = members.reduce((a, s) => a + s.stop_lat, 0) / members.length;
-        const lon = members.reduce((a, s) => a + s.stop_lon, 0) / members.length;
-        out.push({ key: `g:${g.id}`, lat, lon, look: { kind: 'group', count: members.length }, onClick: () => onPickGroup(members) });
-      }
-    }
     return out;
-  }, [stops, onSelect, ticketOffices, onSelectOffice, favouriteIds, favouriteGroups, onPickGroup]);
+  }, [stops, onSelect, ticketOffices, onSelectOffice, favouriteIds]);
 
   // The bubbles are worked out from every place but the favourites,
   // which are painted over them (a selected one is drawn as selected
   // below instead).
-  const onTopLook = (p: Place) => p.look.kind === 'favourite' || p.look.kind === 'group';
-  const clustered = useMemo(() => places.filter((p) => !onTopLook(p)), [places]);
+  const clustered = useMemo(() => places.filter((p) => p.look.kind !== 'favourite'), [places]);
   useEffect(() => {
     posByKey.current = new Map(places.map((p) => [p.key, [p.lat, p.lon]]));
     clustersRef.current?.setPlaces(clustered.map(({ key, lat, lon }) => ({ key, lat, lon })));
   }, [places, clustered]);
   useEffect(() => {
-    const onTop = places.filter((p) => onTopLook(p) && !selectedKeys.has(p.key));
-    clustersRef.current?.setOnTop(
-      onTop.map((p) => ({ lat: p.lat, lon: p.lon, count: p.look.kind === 'group' ? p.look.count : undefined })),
-      drawFavouriteStar,
-      FAVOURITE_HIT_RADIUS,
-    );
+    const onTop = places.filter((p) => p.look.kind === 'favourite' && !selectedKeys.has(p.key));
+    clustersRef.current?.setOnTop(onTop.map(({ lat, lon }) => ({ lat, lon })), drawFavouriteStar, FAVOURITE_HIT_RADIUS);
   }, [places, selectedKeys]);
 
   // A stop starred or unstarred: its marker, built earlier, changes look,
@@ -314,12 +297,9 @@ function PlaceCluster({
     if (!group || !renderer) return;
     const wanted = new Map<string, Place>();
     for (const p of places) {
-      // A group's star only while zoomed out; closer in its stops show.
-      const show = p.look.kind === 'group'
-        ? !near
-        : near
-          ? selectedKeys.has(p.key) || !area || area.contains([p.lat, p.lon])
-          : singles.has(p.key) || p.look.kind === 'favourite';
+      const show = near
+        ? selectedKeys.has(p.key) || !area || area.contains([p.lat, p.lon])
+        : singles.has(p.key) || p.look.kind === 'favourite';
       if (show) wanted.set(p.key, p);
     }
     for (const key of inGroup.current) {
@@ -621,6 +601,38 @@ function TrackSize() {
   return null;
 }
 
+const FOCUS_VEHICLE_ZOOM = 18;
+function FocusVehicle({ target, sheetFolded }: { target: { key: number; lat: number; lon: number }; sheetFolded: boolean }) {
+  const map = useMap();
+  const flown = useRef<number | null>(null);
+  const userMoved = useRef(false);
+  // A pan for the vehicle's next position would cut the first flight
+  // short, far from the vehicle: they wait for it to land.
+  const flying = useRef(false);
+  useEffect(() => {
+    const take = () => { userMoved.current = true; };
+    map.on('dragstart', take);
+    return () => { map.off('dragstart', take); };
+  }, [map]);
+  const { key, lat, lon } = target;
+  useEffect(() => {
+    const first = flown.current !== key;
+    if (first) { flown.current = key; userMoved.current = false; }
+    if (userMoved.current || (!first && flying.current)) return;
+    // On phones the panel covers the bottom of the map: the vehicle goes
+    // to the middle of what is left above it.
+    const sheetPx = map.getSize().x < 768 ? (sheetFolded ? 84 : Math.round(window.innerHeight * 0.6)) : 0;
+    const zoom = first ? FOCUS_VEHICLE_ZOOM : map.getZoom();
+    const centre = map.unproject(map.project([lat, lon], zoom).add([0, sheetPx / 2]), zoom);
+    if (first) {
+      flying.current = true;
+      map.once('moveend', () => { flying.current = false; });
+      map.flyTo(centre, zoom, { duration: 0.8 });
+    } else map.panTo(centre, { animate: true, duration: 0.6 });
+  }, [map, key, lat, lon, sheetFolded]);
+  return null;
+}
+
 function FocusOn({ target }: { target: FocusTarget | null | undefined }) {
   const map = useMap();
   const done = useRef<number | null>(null);
@@ -655,8 +667,8 @@ export const MapView = memo(function MapView({
   groupIds,
   pickingMore = false,
   onSelect,
-  onPickGroup,
   openTags,
+  focusVehicle,
   ticketOffices,
   selectedOfficeId,
   onSelectOffice,
@@ -735,7 +747,6 @@ export const MapView = memo(function MapView({
         groupIds={groupIds}
         pickingMore={pickingMore}
         onSelect={onSelect}
-        onPickGroup={onPickGroup}
         ticketOffices={ticketOffices}
         selectedOfficeId={selectedOfficeId}
         onSelectOffice={onSelectOffice}
@@ -746,6 +757,7 @@ export const MapView = memo(function MapView({
       <TrackSize />
       <FlyToUser pos={userLocation ?? null} version={flyToUserVersion} />
       <FocusOn target={focusTarget} />
+      {focusVehicle && <FocusVehicle target={focusVehicle} sheetFolded={sheetFolded} />}
       {onPickMode && (
         <ModeBadges stops={stops} selectedId={selectedId} selectedMode={selectedMode} onPickMode={onPickMode} drawn={drawn} />
       )}
@@ -774,7 +786,7 @@ export const MapView = memo(function MapView({
         shapesVersion={shapesVersion ?? 0}
         followKey={followKey}
         sheetFolded={sheetFolded}
-        paused={pickingMore}
+        paused={pickingMore || !!focusVehicle}
         locateKey={locateTapVersion}
       />
       {approachingVehicles && approachingVehicles.length > 0 && onApproachingVehicleSelect && getShape && (

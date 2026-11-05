@@ -25,6 +25,13 @@ type Release = { version: string; date: string; before?: boolean; changes: Chang
 
 // English is the key; the Romanian is in lib/i18n.
 const RELEASES: Release[] = [
+{ version: '0.4.7', date: '2026-11-05', changes: [
+  { icon: 'clock', text: 'A stop’s Timetable no longer closes by itself, and it looks like a line’s: the next departure first, then the day hour by hour. With several stops open, pick the stop at the top.' },
+  { icon: 'pin', text: 'Several stops open: “Show on map” on a card shows only that stop, its lines and vehicles. Press it again to see all the stops.' },
+  { icon: 'bus', text: 'Tap a vehicle’s picture in the arrivals to see it up close on the map.' },
+  { icon: 'stop', text: 'Saved groups of stops no longer show as a star on the map; open them from the favourites button.' },
+  { icon: 'stop', text: 'The vehicle type buttons around a selected stop are back where they were.' },
+] },
 { version: '0.4.6', date: '2026-11-05', changes: [
   { icon: 'phone', text: 'The first time OpenTB opens, the device name box is empty, with nothing suggested or filled in: type a name, then save.' },
 ] },
@@ -33,7 +40,6 @@ const RELEASES: Release[] = [
   { icon: 'phone', text: 'Every panel with a pull tab works the same way: drag it up for full screen, down to fold it, tap the tab to open it again. On the Lines tab, tapping the map folds the panel instead of closing it.' },
   { icon: 'pin', text: 'With several stops open, the map zooms to show all of them and their vehicles, and back in when you close some.' },
   { icon: 'stop', text: 'Several stops open: their cards sit together at the top, each with its own colour and letter, also worn by the band over its arrivals and by its tag on the map.' },
-  { icon: 'stop', text: 'A saved group of stops shows on the map as one star with its number of stops. Closer in, its stops show as usual.' },
   { icon: 'clock', text: 'A Timetable button on every stop: today’s times of all its lines, or of one line at a time.' },
   { icon: 'pin', text: 'Metro lines wear the colours of Metrorex’s own map, everywhere in the app.' },
   { icon: 'bus', text: 'Buses, trams and trolleybuses whose model isn’t known are drawn with STB’s own pictures instead of OpenTB’s red and beige ones.' },

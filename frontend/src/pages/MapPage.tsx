@@ -187,6 +187,12 @@ export function MapPage() {
   );
   const openListRef = useRef(openList);
   openListRef.current = openList;
+  // Several stops open: the map shows all of them (their lines, vehicles,
+  // framed together) until "Show on map" on one card puts that stop alone
+  // on the map, as a single open stop; pressed again, all come back.
+  const [solo, setSolo] = useState(false);
+  const soloOn = solo && openList.length >= 2;
+  useEffect(() => { setSolo(false); }, [openList.length]);
   useEffect(() => {
     if (openList.length !== openStops.length || openList.some((s, i) => s !== openStops[i])) setOpenStops(openList);
   }, [openList, openStops]);
@@ -289,14 +295,14 @@ export function MapPage() {
   // contradict each other: a mode picked from the selected stop's badges
   // narrows that stop only, as in the panel.
   const linesByStop = useMemo(() => {
-    const order = selected ? [selected, ...openList.filter((s) => s.stop_id !== selected.stop_id)] : [];
+    const order = !selected ? [] : soloOn ? [selected] : [selected, ...openList.filter((s) => s.stop_id !== selected.stop_id)];
     return order.map((stop) => ({
       stop,
       lines: visibleLines(stop.stop_id === selected?.stop_id
         ? shownArrivals
         : arrivalsByStop[stop.stop_id]?.data ?? null),
     }));
-  }, [selected, openList, shownArrivals, arrivalsByStop]);
+  }, [selected, openList, soloOn, shownArrivals, arrivalsByStop]);
   // Every open stop's lines, once each: the shapes to fetch.
   const panelLines = useMemo(() => {
     const seen = new Set<string>();
@@ -394,9 +400,32 @@ export function MapPage() {
     l.class === 'bus' && lineModeColor(l.class, l.color) === MODE_COLOR.bus && l.vehicles_upcoming.length > 0,
   ), [arrivals]);
 
+  // A vehicle tapped on the map opens its panel; one picked in the
+  // arrivals panel also takes the map to it, close up (MapView's
+  // FocusVehicle), until its panel closes.
+  const [vehicleFocus, setVehicleFocus] = useState<number | null>(null);
   const handleVehicleSelect = useCallback((v: ApproachingVehicle) => {
+    setVehicleFocus(null);
     setSelectedVehicle(v);
   }, []);
+  const allApproachingRef = useRef<ApproachingVehicle[]>([]);
+  allApproachingRef.current = allApproaching;
+  const pickListedVehicle = useCallback((line: { id: string | number; name: string }, fleet: string) => {
+    const v = allApproachingRef.current.find((x) => x.fleet === fleet && (x.route_id === String(line.id) || x.route_name === line.name));
+    if (!v) return;
+    setSelectedVehicle(v);
+    setVehicleFocus(Date.now());
+  }, []);
+  const focusVehicle = useMemo(
+    () => (selectedVehicle && vehicleFocus != null ? { key: vehicleFocus, lat: selectedVehicle.lat, lon: selectedVehicle.lon } : null),
+    [selectedVehicle, vehicleFocus],
+  );
+  // Its panel closed: the map goes back to following the stop.
+  useEffect(() => {
+    if (selectedVehicle || vehicleFocus == null) return;
+    setVehicleFocus(null);
+    setFollowKey((k) => k + 1);
+  }, [selectedVehicle, vehicleFocus]);
 
   // Each poll: re-bind to the freshest snapshot so the open panel
   // tracks live AC / passenger counts. Close if the vehicle dropped
@@ -530,6 +559,20 @@ export function MapPage() {
     });
   }, [handleStopSelect]);
 
+  // "Show on map" on an open stop's card: that stop alone on the map;
+  // on the card of the stop already alone, all of them again.
+  const soloOnRef = useRef(soloOn);
+  soloOnRef.current = soloOn;
+  const toggleSolo = useCallback((stop: Stop) => {
+    if (soloOnRef.current && selectedRef.current?.stop_id === stop.stop_id) {
+      setSolo(false);
+      setFollowKey((k) => k + 1);
+      return;
+    }
+    selectStop(stop);
+    setSolo(true);
+  }, [selectStop]);
+
   // One open stop closed from its own header; the next one takes the
   // map if it was the selected one. Not through handleStopSelect: while
   // "Add stop" waited, that only re-added the next stop, the closed one
@@ -561,14 +604,14 @@ export function MapPage() {
       .slice(0, room);
   }, [stations, selected, openList, room, vehicleFilter]);
   const groupIds = useMemo(
-    () => openList.filter((s) => s.stop_id !== selected?.stop_id).map((s) => s.stop_id),
-    [openList, selected],
+    () => (soloOn ? [] : openList.filter((s) => s.stop_id !== selected?.stop_id).map((s) => s.stop_id)),
+    [openList, selected, soloOn],
   );
   // Several stops open: each one's letter and colour (lib/openStops), in
   // the order they were opened, on the map and in the panel alike.
   const openTags = useMemo(
-    () => (openList.length >= 2 ? openList.map((stop, i) => ({ stop, ...openStopTag(i) })) : undefined),
-    [openList],
+    () => (openList.length >= 2 && !soloOn ? openList.map((stop, i) => ({ stop, ...openStopTag(i) })) : undefined),
+    [openList, soloOn],
   );
 
   // /?stop=<id> opens that stop, once the stops have loaded: where a
@@ -730,8 +773,8 @@ export function MapPage() {
           groupIds={groupIds}
           pickingMore={adding}
           onSelect={handleStopSelect}
-          onPickGroup={handleGroupPick}
           openTags={openTags}
+          focusVehicle={focusVehicle}
           ticketOffices={visibleOffices}
           selectedOfficeId={selectedOffice?.id ?? null}
           onSelectOffice={handleOfficeSelect}
@@ -941,7 +984,9 @@ export function MapPage() {
                 ? openList.map((stop) => ({ stop, state: arrivalsByStop[stop.stop_id] ?? LOADING_ARRIVALS }))
                 : undefined}
               activeId={selected?.stop_id ?? null}
-              onActivate={selectStop}
+              soloId={soloOn ? selected?.stop_id ?? null : null}
+              onActivate={toggleSolo}
+              onPickVehicle={pickListedVehicle}
               onRemove={removeStop}
               onAddStop={room > 0 ? startAdding : undefined}
               siblings={siblingsToAdd.length}
