@@ -9,6 +9,7 @@ import { useLang, useT, vehicleClassLabel, type Translate } from '../lib/i18n';
 import { VehicleGlyph } from './VehicleGlyph';
 import { RefreshProgressBar } from './RefreshProgressBar';
 import { AC_TONE_COLOR, AcIcon, acTone } from './AcBadge';
+import { Sheet, type SheetFold } from './Sheet';
 
 export type VehicleInfo = {
   fleet: string;
@@ -27,7 +28,8 @@ export function VehicleInfoPanel({
   refreshMs,
   showDirection,
   line,
-}: {
+  ...fold
+}: SheetFold & {
   vehicle: VehicleInfo;
   onClose: () => void;
   // Drives the refresh bar. Omit both to hide the bar.
@@ -42,29 +44,13 @@ export function VehicleInfoPanel({
   const t = useT();
   const lang = useLang();
   return (
-    <aside
-      className="
-        opentb-scroll
-        pointer-events-auto z-10
-        bg-[color:var(--color-canvas-2)]
-        border-t border-[color:var(--color-line)] md:border-t-0 md:border-l
-        text-[color:var(--color-text-1)]
-        w-full md:w-[420px] md:h-full
-        max-h-[60dvh] md:max-h-none
-        overflow-y-auto overscroll-contain
-        rounded-t-2xl md:rounded-none
-        shadow-[0_-12px_32px_-8px_rgba(0,0,0,0.6)] md:shadow-none
-        pb-[env(safe-area-inset-bottom)] md:pb-0
-      "
-    >
-      <header className="
-        relative
-        sticky top-0 z-10
-        bg-[color:var(--color-canvas-2)]
-        border-b border-[color:var(--color-line-soft)]
-        px-4 py-3 desktop:py-2 pb-[14px] desktop:pb-[12px]
-        flex items-start justify-between gap-3
-      ">
+    <Sheet
+      {...fold}
+      title={`${vehicle.model || t('Unknown')} #${vehicle.fleet}`}
+      showLabel={t('Show vehicle')}
+      hideLabel={t('Minimise vehicle')}
+      headerClassName="px-4 py-3 desktop:py-2 pb-[14px] desktop:pb-[12px] items-start gap-3"
+      header={(
         <div className="min-w-0">
           <p className="text-[12px] desktop:text-[11px] text-[color:var(--color-text-3)]">{t('Vehicle')}</p>
           <h2 className="text-[18px] desktop:text-[16px] font-semibold capitalize truncate text-[color:var(--color-text-1)]">
@@ -74,11 +60,13 @@ export function VehicleInfoPanel({
             #{vehicle.fleet}
           </p>
         </div>
+      )}
+      actions={(
         <button
           onClick={onClose}
           aria-label={t('Close')}
           className="
-            shrink-0 -mr-1
+            shrink-0
             w-11 h-11 desktop:w-9 desktop:h-9 rounded-full
             text-[color:var(--color-text-2)] hover:text-[color:var(--color-text-1)]
             hover:bg-[color:var(--color-surface)]
@@ -87,10 +75,11 @@ export function VehicleInfoPanel({
         >
           <CloseIcon />
         </button>
-        {dataUpdatedAt != null && refreshMs != null && (
-          <RefreshProgressBar dataUpdatedAt={dataUpdatedAt} refreshMs={refreshMs} />
-        )}
-      </header>
+      )}
+      headerExtra={dataUpdatedAt != null && refreshMs != null && (
+        <RefreshProgressBar dataUpdatedAt={dataUpdatedAt} refreshMs={refreshMs} />
+      )}
+    >
 
       <div className="bg-[color:var(--color-canvas)] px-4 py-5 flex justify-center border-b border-[color:var(--color-line-soft)]">
         <VehicleGlyph model={vehicle.model} fleet={vehicle.fleet} cls={vehicle.class} bodyPx={28} />
@@ -129,7 +118,7 @@ export function VehicleInfoPanel({
           <AcReportControls vehicleNumber={vehicle.fleet} currentAc={vehicle.ac} />
         )}
       </div>
-    </aside>
+    </Sheet>
   );
 }
 

@@ -14,12 +14,15 @@ import { useSettings } from '../store';
 import { VehicleGlyph } from './VehicleGlyph';
 import { spriteSlot } from './vehicleImages';
 import { RefreshProgressBar } from './RefreshProgressBar';
-import { METRO_LINE_COLOR, MODE_COLOR, isMetroLine, lineModeColor, type StopMode, type SurfaceMode } from './mapConfig';
+import { METRO_LINE_COLOR, MODE_COLOR, isMetroLine, type StopMode, type SurfaceMode } from './mapConfig';
 import { modeIconSvg } from './modeIcons';
 import { metrorexLogoSvg } from './stopMarkers';
 import { FavouriteToggle, StackIcon, stopGroupTitle } from './FavouriteStops';
 import { PinIcon } from './StopSearch';
 import { AcBadge, acTone } from './AcBadge';
+import { Sheet } from './Sheet';
+import { StopTimetable, arrivalLineColor } from './StopTimetable';
+import { openStopTag } from '../lib/openStops';
 
 // The stop's arrivals panel (the "info tab"), laid out after NexTB's: per
 // line a coloured pill with its next few arrivals, then a card for each
@@ -231,124 +234,6 @@ function useLineNotices(): Map<string, LineNotice> {
   }, [data, alertHours]);
 }
 
-// How far a drag has to go before it folds or unfolds the panel, px.
-const SHEET_SNAP_PX = 56;
-// The phone sheet's open height, as its max-h-[60dvh].
-const SHEET_OPEN_FRACTION = 0.6;
-// How long the let-go sheet takes to slide to its height, ms.
-const GLIDE_MS = 220;
-const isPhone = () => window.innerWidth < 768;
-
-// The phone sheet's three heights: folded to its header, open (60% of
-// the screen), and full (all the room above the tab bar, no map).
-type SheetStop = 'folded' | 'open' | 'full';
-
-// Folding the arrivals panel by hand, as in InfoTB: on phones drag the
-// sheet's header down to leave only the header, up (or tap the handle)
-// to bring it back, and further up to fill the screen; on release it
-// settles at the nearest of the three heights. On desktop drag the
-// header right with the mouse to fold the panel into a strip, click the
-// strip (or drag it left) to bring it back. While dragging, the sheet
-// follows the finger or mouse.
-function useSheetDrag(
-  minimized: boolean,
-  onChange: ((m: boolean) => void) | undefined,
-  expanded: boolean,
-  onExpand: ((e: boolean) => void) | undefined,
-) {
-  const asideRef = useRef<HTMLElement>(null);
-  const headerRef = useRef<HTMLElement>(null);
-  const start = useRef<{ x: number; y: number; h: number; id: number; moved: boolean; phone: boolean; handle: boolean } | null>(null);
-  // Live drag: the sheet's height on phones, its sideways shift on desktop.
-  // `glide`: let go, the sheet slides to the height it settles at.
-  const [live, setLive] = useState<{ height?: number; shift?: number; glide?: boolean } | null>(null);
-  const glideTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  useEffect(() => () => { if (glideTimer.current) clearTimeout(glideTimer.current); }, []);
-
-  // The heights the phone sheet settles at. Full is the area the sheet
-  // floats in (MapPage's map column, above the tab bar).
-  const heights = () => {
-    const area = asideRef.current?.parentElement?.parentElement?.getBoundingClientRect().height ?? window.innerHeight;
-    return {
-      folded: headerRef.current?.getBoundingClientRect().height ?? 72,
-      open: Math.min(area, window.innerHeight * SHEET_OPEN_FRACTION),
-      full: area,
-    };
-  };
-  const settle = (to: SheetStop) => {
-    onExpand?.(to === 'full');
-    onChange?.(to === 'folded');
-  };
-  const onPointerDown = (e: React.PointerEvent) => {
-    if (!onChange || e.button !== 0) return;
-    const el = e.target as Element;
-    // Buttons and links inside the header keep their clicks.
-    if (el.closest('button, a') && !el.closest('[data-sheet-handle]')) return;
-    const aside = asideRef.current;
-    if (!aside) return;
-    start.current = {
-      x: e.clientX, y: e.clientY, h: aside.getBoundingClientRect().height, id: e.pointerId,
-      moved: false, phone: isPhone(), handle: !!el.closest('[data-sheet-handle]'),
-    };
-    (e.currentTarget as Element).setPointerCapture(e.pointerId);
-  };
-  const onPointerMove = (e: React.PointerEvent) => {
-    const s = start.current;
-    if (!s || e.pointerId !== s.id) return;
-    const dx = e.clientX - s.x;
-    const dy = e.clientY - s.y;
-    if (!s.moved && Math.hypot(dx, dy) < 6) return;
-    s.moved = true;
-    if (s.phone) {
-      const { folded, full } = heights();
-      setLive({ height: Math.max(folded, Math.min(onExpand ? full : heights().open, s.h - dy)) });
-    } else if (!minimized) {
-      setLive({ shift: Math.max(0, dx) });
-    }
-  };
-  const onPointerUp = (e: React.PointerEvent) => {
-    const s = start.current;
-    if (!s || e.pointerId !== s.id) return;
-    start.current = null;
-    if (!onChange) { setLive(null); return; }
-    if (!(s.phone && s.moved)) setLive(null);
-    if (!s.moved) {
-      // A tap: the handle (or a folded panel's header) toggles; on a
-      // full sheet it goes back to the usual height.
-      if (expanded && s.handle) settle('open');
-      else if (s.handle || minimized) onChange(!minimized);
-      return;
-    }
-    if (s.phone) {
-      // The nearest height to where the finger let go, once the drag
-      // has gone far enough to count (else back where it was), and the
-      // sheet slides there from under the finger.
-      const dy = e.clientY - s.y;
-      const h = s.h - dy;
-      const at = heights();
-      const stops: SheetStop[] = onExpand ? ['folded', 'open', 'full'] : ['folded', 'open'];
-      const was: SheetStop = minimized ? 'folded' : expanded ? 'full' : 'open';
-      const to = Math.abs(dy) < SHEET_SNAP_PX / 2
-        ? was
-        : stops.reduce((a, b) => (Math.abs(at[b] - h) < Math.abs(at[a] - h) ? b : a));
-      // Open is as tall as its content, up to 60% of the screen.
-      const content = asideRef.current?.scrollHeight ?? at.open;
-      const target = to === 'folded' ? at.folded : to === 'full' ? at.full : Math.min(content, at.open);
-      setLive({ height: target, glide: true });
-      if (to !== was) settle(to);
-      if (glideTimer.current) clearTimeout(glideTimer.current);
-      glideTimer.current = setTimeout(() => setLive(null), GLIDE_MS);
-      return;
-    }
-    const along = s.x - e.clientX;
-    // Phones: up opens, down folds. Desktop: left opens, right folds.
-    if (minimized && along > SHEET_SNAP_PX / 2) onChange(false);
-    else if (!minimized && along < -SHEET_SNAP_PX) onChange(true);
-  };
-  const handlers = { onPointerDown, onPointerMove, onPointerUp, onPointerCancel: onPointerUp };
-  return { asideRef, headerRef, live, handlers };
-}
-
 export function ArrivalsPanel({
   stopId, stopClasses, regionalBus, metroLines, loading, error, data, timetableOnly = false, onClose, dataUpdatedAt, refreshMs, mode, modeColor,
   onClearMode, minimized = false, onMinimizedChange, expanded = false, onExpandedChange,
@@ -356,82 +241,29 @@ export function ArrivalsPanel({
 }: Props) {
   const t = useT();
   const noticeByLine = useLineNotices();
-  const { asideRef, headerRef, live, handlers } = useSheetDrag(minimized, onMinimizedChange, expanded, onExpandedChange);
-  // Full screen only while open on a phone (md: ignores it).
-  const fullScreen = expanded && !minimized;
   const group = sections && sections.length >= 2 ? sections : null;
   const stopName = group
     ? stopGroupTitle(group.map((g) => g.stop.stop_name))
     : data?.stop.stop_name || (loading ? t('Loading…') : t('Pick a stop'));
-  // While dragging, the content shows so it slides into view.
-  const folded = minimized && !live;
+  // The active stop's timetable (StopTimetable), for the lines it lists.
+  const [timetableOpen, setTimetableOpen] = useState(false);
+  useEffect(() => { setTimetableOpen(false); }, [stopId]);
+  const timetableLines = data?.lines ?? [];
   return (
-    <aside
-      ref={asideRef}
-      style={live?.height != null
-        ? { height: live.height, maxHeight: 'none', overflow: 'hidden' }
-        : live?.shift != null ? { transform: `translateX(${live.shift}px)` } : undefined}
-      className={`
-        opentb-scroll
-        pointer-events-auto z-10
-        bg-[color:var(--color-canvas-2)]
-        border-t border-[color:var(--color-line)] md:border-t-0 md:border-l
-        text-[color:var(--color-text-1)]
-        w-full ${minimized ? 'md:w-[52px]' : 'md:w-[420px]'} md:h-full
-        ${fullScreen ? 'max-md:h-full max-md:max-h-none max-md:rounded-none max-md:pt-[env(safe-area-inset-top)]' : 'max-h-[60dvh] rounded-t-2xl'} md:max-h-none
-        ${folded ? 'overflow-hidden' : 'overflow-y-auto'} overscroll-contain
-        md:rounded-none
-        shadow-[0_-12px_32px_-8px_rgba(0,0,0,0.6)] md:shadow-none
-        pb-[env(safe-area-inset-bottom)] md:pb-0
-        ${live?.glide ? 'transition-[height] duration-200 ease-out' : live ? '' : 'transition-[width,transform] duration-200'}
-      `}
-    >
-      {minimized && (
-        // Desktop: the folded panel is a strip; click or drag it left.
-        <button
-          type="button"
-          {...handlers}
-          onClick={() => onMinimizedChange?.(false)}
-          aria-label={t('Show arrivals')}
-          title={t('Show arrivals')}
-          className="
-            hidden md:flex h-full w-full flex-col items-center gap-3 pt-4
-            hover:bg-[color:var(--color-surface)] transition-colors cursor-pointer
-          "
-        >
-          <SideChevron dir="left" />
-          <span className="[writing-mode:vertical-rl] text-[14px] font-semibold text-[color:var(--color-text-1)] truncate max-h-[70%]">
-            {stopName}
-          </span>
-        </button>
-      )}
-      <header
-        ref={headerRef}
-        {...handlers}
-        className={`
-          sticky top-0 z-10
-          bg-[color:var(--color-canvas-2)]
-          ${folded ? '' : 'border-b'} border-[color:var(--color-line-soft)]
-          px-4 pt-3.5 pb-3 desktop:pt-3 desktop:pb-2.5
-          ${minimized ? 'flex md:hidden' : 'flex'} items-start justify-between gap-3
-          relative
-          max-md:touch-none select-none md:cursor-grab md:active:cursor-grabbing
-        `}
-      >
-        {onMinimizedChange && (
-          // Phones: the grab handle. Tapping it folds or unfolds too.
-          <span
-            data-sheet-handle
-            role="button"
-            tabIndex={0}
-            aria-label={minimized ? t('Show arrivals') : t('Minimise arrivals')}
-            aria-expanded={!minimized}
-            onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onMinimizedChange(!minimized); } }}
-            className="md:hidden absolute left-1/2 -translate-x-1/2 top-0 w-16 h-4 flex items-center justify-center cursor-grab"
-          >
-            <span className="block w-10 h-1.5 rounded-full bg-[color:var(--color-line)]" />
-          </span>
-        )}
+    <>
+    {timetableOpen && data && timetableLines.length > 0 && (
+      <StopTimetable stopId={data.stop.stop_id} stopName={data.stop.stop_name} lines={timetableLines} onClose={() => setTimetableOpen(false)} />
+    )}
+    <Sheet
+      minimized={minimized}
+      onMinimizedChange={onMinimizedChange}
+      expanded={expanded}
+      onExpandedChange={onExpandedChange}
+      title={stopName}
+      showLabel={t('Show arrivals')}
+      hideLabel={t('Minimise arrivals')}
+      headerClassName="px-4 pt-3.5 pb-3 desktop:pt-3 desktop:pb-2.5 items-start gap-3"
+      header={(
         <div className="min-w-0">
           <div className="flex items-center gap-2 min-w-0">
             {group ? <StackIcon /> : stopClasses && stopClasses.length > 0 && <PinIcon classes={stopClasses} regionalBus={regionalBus} metroLines={metroLines} />}
@@ -450,21 +282,27 @@ export function ArrivalsPanel({
           )}
           {mode && !group && <ModeChip mode={mode} modeColor={modeColor} onClearMode={onClearMode} t={t} />}
         </div>
-        <div className="shrink-0 -mr-1 flex items-center">
-          {onMinimizedChange && (
+      )}
+      actions={(
+        <>
+          {data && timetableLines.length > 0 && (
             <button
               type="button"
-              onClick={() => onMinimizedChange(true)}
-              aria-label={t('Minimise arrivals')}
-              title={t('Minimise arrivals')}
+              onClick={() => setTimetableOpen(true)}
+              aria-label={group
+                ? t('Timetable of {name}', { name: data.stop.stop_name })
+                : t('Timetable')}
+              title={group ? t('Timetable of {name}', { name: data.stop.stop_name }) : t('Timetable')}
               className="
-                hidden md:flex shrink-0 w-9 h-9 rounded-full
+                shrink-0
+                w-11 h-11 desktop:w-9 desktop:h-9 rounded-full
                 text-[color:var(--color-text-2)] hover:text-[color:var(--color-text-1)]
-                hover:bg-[color:var(--color-surface)] transition-colors
-                items-center justify-center
+                hover:bg-[color:var(--color-surface)]
+                transition-colors
+                flex items-center justify-center
               "
             >
-              <SideChevron dir="right" />
+              <TimetableIcon />
             </button>
           )}
           {stopId && <FavouriteToggle stopId={stopId} stopIds={group?.map((g) => g.stop.stop_id)} />}
@@ -482,38 +320,55 @@ export function ArrivalsPanel({
           >
             <CloseIcon />
           </button>
-        </div>
-        {dataUpdatedAt != null && data && (
-          <RefreshProgressBar dataUpdatedAt={dataUpdatedAt} refreshMs={refreshMs} />
-        )}
-      </header>
-
-      <div className={`px-3 py-3 space-y-5 desktop:space-y-4 ${folded ? 'hidden' : ''}`}>
+        </>
+      )}
+      headerExtra={dataUpdatedAt != null && data && (
+        <RefreshProgressBar dataUpdatedAt={dataUpdatedAt} refreshMs={refreshMs} />
+      )}
+    >
+      <div className="px-3 py-3 space-y-5 desktop:space-y-4">
         {(data?.primary_down || group?.some((g) => g.state.data?.primary_down)) && <BackupNotice t={t} />}
         {(onAddStop || (onAddSiblings && siblings > 0) || (group && full)) && (
           <AddStops onAddStop={onAddStop} siblings={siblings} onAddSiblings={onAddSiblings} full={full} maxStops={maxStops} t={t} />
         )}
-        {/* One stop or several, each stop's lines sit in a section keyed
-            by the stop, so opening a second stop or closing back to one
-            keeps the first one's line order and folded lines. */}
-        {(group ?? [null]).map((g) => {
-          const active = !g || g.stop.stop_id === activeId;
-          return (
-            <section
-              key={g?.stop.stop_id ?? stopId ?? ''}
-              data-open-stop={g?.stop.stop_id}
-              className="space-y-3"
-              aria-label={g?.stop.stop_name}
-            >
-              {g && (
+        {/* Several stops: their cards together, one under the other, each
+            in its own colour and letter (lib/openStops), as tagged on the
+            map. Tapping one puts its vehicles on the map. */}
+        {group && (
+          <ul className="card p-1.5 space-y-1" aria-label={t('{n} stops open together', { n: group.length })}>
+            {group.map((g, i) => (
+              <li key={g.stop.stop_id}>
                 <StopSectionHeader
                   stop={g.stop}
-                  active={active}
+                  tag={openStopTag(i)}
+                  active={g.stop.stop_id === activeId}
                   onActivate={() => onActivate?.(g.stop)}
                   onRemove={() => onRemove?.(g.stop.stop_id)}
                   t={t}
                 />
-              )}
+              </li>
+            ))}
+          </ul>
+        )}
+        {/* One stop or several, each stop's lines sit in a section keyed
+            by the stop, so opening a second stop or closing back to one
+            keeps the first one's line order and folded lines. With
+            several, each section starts with a band in its stop's colour
+            (letter, name, where its lines go) and keeps that colour down
+            its left edge. */}
+        {(group ?? [null]).map((g, i) => {
+          const active = !g || g.stop.stop_id === activeId;
+          const tag = g ? openStopTag(i) : null;
+          const shown = active || !g ? data : g.state.data;
+          return (
+            <section
+              key={g?.stop.stop_id ?? stopId ?? ''}
+              data-open-stop={g?.stop.stop_id}
+              className={g ? 'space-y-3 border-l-4 pl-2.5 -ml-0.5' : 'space-y-3'}
+              style={tag ? { borderColor: tag.color } : undefined}
+              aria-label={g?.stop.stop_name}
+            >
+              {g && tag && <StopBand stop={g.stop} tag={tag} lines={shown?.lines ?? []} active={active} t={t} />}
               {g && active && mode && <ModeChip mode={mode} modeColor={modeColor} onClearMode={onClearMode} t={t} />}
               {active || !g ? (
                 <StopLines data={data} loading={loading} error={error} timetableOnly={timetableOnly} mode={mode ?? null} notices={noticeByLine} t={t} />
@@ -524,7 +379,48 @@ export function ArrivalsPanel({
           );
         })}
       </div>
-    </aside>
+    </Sheet>
+    </>
+  );
+}
+
+// The stop's letter on its colour (lib/openStops).
+function StopLetter({ tag, size = 22 }: { tag: { letter: string; color: string }; size?: number }) {
+  return (
+    <span
+      aria-hidden
+      className="shrink-0 grid place-items-center rounded-full font-extrabold"
+      style={{ width: size, height: size, fontSize: Math.round(size * 0.55), background: tag.color, color: inkOn(tag.color) }}
+    >
+      {tag.letter}
+    </span>
+  );
+}
+
+// The band over one stop's arrivals while several are open: its letter
+// and name in its colour, and where its lines go from there.
+function StopBand({ stop, tag, lines, active, t }: {
+  stop: Stop; tag: { letter: string; color: string }; lines: ArrivalLine[]; active: boolean; t: Translate;
+}) {
+  const heads = [...new Set(lines.map((L) => L.direction_name).filter((d): d is string => !!d))];
+  return (
+    <div
+      className="flex items-center gap-2 rounded-[12px] px-2.5 py-1.5"
+      style={{ background: `color-mix(in srgb, ${tag.color} 16%, transparent)` }}
+    >
+      <StopLetter tag={tag} />
+      <span className="min-w-0 flex-1">
+        <span className="block text-[14px] font-bold truncate text-[color:var(--color-text-1)]">{stop.stop_name}</span>
+        {heads.length > 0 && (
+          <span className="block text-[12px] text-[color:var(--color-text-2)] truncate">
+            {t('Towards {places}', { places: heads.join(', ') })}
+          </span>
+        )}
+      </span>
+      {active && (
+        <span className="shrink-0 text-[11px] font-semibold text-[color:var(--color-primary-text)]">{t('On the map')}</span>
+      )}
+    </div>
   );
 }
 
@@ -639,19 +535,19 @@ function AddStops({ onAddStop, siblings, onAddSiblings, full, maxStops, t }: {
   );
 }
 
-// A stop's own header while several are open: tap it to show its
-// vehicles on the map, × to close only this stop.
-function StopSectionHeader({ stop, active, onActivate, onRemove, t }: {
-  stop: Stop; active: boolean; onActivate: () => void; onRemove: () => void; t: Translate;
+// A stop's card while several are open, in the stack at the top of the
+// panel: its letter and colour, tap it to show its vehicles on the map,
+// × to close only this stop.
+function StopSectionHeader({ stop, tag, active, onActivate, onRemove, t }: {
+  stop: Stop; tag: { letter: string; color: string }; active: boolean; onActivate: () => void; onRemove: () => void; t: Translate;
 }) {
   return (
     <div
-      className={`
-        flex items-center gap-1 rounded-[14px] border pl-3 pr-1 py-1
-        ${active
-          ? 'border-[color:var(--color-primary)] bg-[color:var(--color-surface)]'
-          : 'border-[color:var(--color-line)]'}
-      `}
+      className="flex items-center gap-1 rounded-[12px] border-2 pl-2 pr-1 py-0.5 transition-colors"
+      style={{
+        borderColor: active ? tag.color : 'transparent',
+        background: `color-mix(in srgb, ${tag.color} ${active ? 18 : 8}%, transparent)`,
+      }}
     >
       <button
         type="button"
@@ -659,6 +555,7 @@ function StopSectionHeader({ stop, active, onActivate, onRemove, t }: {
         aria-pressed={active}
         className="min-w-0 flex-1 flex items-center gap-2 py-1 text-left"
       >
+        <StopLetter tag={tag} size={24} />
         <PinIcon classes={stop.classes ?? []} regionalBus={stop.regional_bus_only} metroLines={stop.metro_lines} />
         <span className="min-w-0 flex-1">
           <span className="block text-[15px] font-semibold truncate text-[color:var(--color-text-1)]">{stop.stop_name}</span>
@@ -666,7 +563,7 @@ function StopSectionHeader({ stop, active, onActivate, onRemove, t }: {
             {[stop.stop_desc, t('Stop {id}', { id: stop.stop_id })].filter(Boolean).join(' · ')}
           </span>
         </span>
-        <span className={`shrink-0 text-[11px] font-semibold ${active ? 'text-[color:var(--color-primary)]' : 'text-[color:var(--color-text-3)]'}`}>
+        <span className={`shrink-0 text-[11px] font-semibold ${active ? 'text-[color:var(--color-primary-text)]' : 'text-[color:var(--color-text-2)]'}`}>
           {active ? t('On the map') : t('Show on map')}
         </span>
       </button>
@@ -704,9 +601,7 @@ function LineBlock({ line, notice, t }: { line: ArrivalLine; notice: LineNotice 
   const [open, setOpen] = useState(true);
   // Metro lines wear their own colours, as on the Lines tab (M1 yellow,
   // M2 blue, M3 red...); surface lines their mode colour.
-  const color = line.class === 'metro'
-    ? resolveColor(line.color)
-    : lineModeColor(line.class, line.color) ?? resolveColor(line.color);
+  const color = arrivalLineColor(line);
   const operator = line.operator && line.operator !== 'stbsa' ? OPERATOR_NAMES[line.operator] ?? line.operator : null;
 
   // Each direction at the same stop deep-links to its own tour / retour
@@ -779,9 +674,9 @@ function LineBlock({ line, notice, t }: { line: ArrivalLine; notice: LineNotice 
         <ul className="mt-2.5 space-y-2">
           {items.map((u, i) => (u.is_live
             ? <VehicleCard key={`${u.fleet ?? 'l'}-${i}`} entry={u} line={line} t={t} />
-            : metroTrain(line.name)
-              ? <MetroTrainCard key={`m-${i}-${u.arriving_unix ?? u.arriving_time}`} entry={u} src={metroTrain(line.name)!} t={t} />
-              : <ScheduledRow key={`s-${i}-${u.arriving_unix ?? u.arriving_time}`} entry={u} t={t} />))}
+            : metroTrain(line)
+              ? <MetroTrainCard key={`m-${i}-${u.arriving_unix ?? u.arriving_time}`} entry={u} src={metroTrain(line)!} t={t} />
+              : <ScheduledRow key={`s-${i}-${u.arriving_unix ?? u.arriving_time}`} entry={u} cls={line.class} t={t} />))}
         </ul>
       )}
     </section>
@@ -927,10 +822,19 @@ function VehicleCard({ entry, line, t }: { entry: UpcomingEntry; line: ArrivalLi
 }
 
 // A departure from the timetable: no vehicle known yet, so a slim row.
-function ScheduledRow({ entry, t }: { entry: UpcomingEntry; t: Translate }) {
+// A vehicle standing at the start of the route for this trip (the
+// backend's waiting_fleet). No number: which of the waiting vehicles leaves
+// first was right only ~60% of the time (2026-11-05 test), while "one is
+// waiting" held for 89 of 90 rows. When it leaves isn't known, so no time.
+const WAITING_TEXT: Record<string, string> = {
+  tram: 'A tram is waiting at the terminus',
+  trolleybus: 'A trolleybus is waiting at the terminus',
+};
+
+function ScheduledRow({ entry, cls, t }: { entry: UpcomingEntry; cls: string; t: Translate }) {
   return (
     <li className="
-      flex items-center gap-2.5 px-3.5 py-2 rounded-[12px]
+      flex flex-wrap items-center gap-x-2.5 gap-y-1 px-3.5 py-2 rounded-[12px]
       border border-dashed border-[color:var(--color-line)]
       text-[color:var(--color-text-2)]
     ">
@@ -940,6 +844,11 @@ function ScheduledRow({ entry, t }: { entry: UpcomingEntry; t: Translate }) {
       </span>
       <ClockTime unix={entry.arriving_unix} />
       <span className="ml-auto text-[12px]">{t('Scheduled')}</span>
+      {entry.waiting_fleet && (
+        <span className="basis-full pl-6 text-[12px] text-[color:var(--color-text-2)]">
+          {t(WAITING_TEXT[cls] ?? 'A bus is waiting at the terminus')}
+        </span>
+      )}
     </li>
   );
 }
@@ -951,9 +860,10 @@ function ScheduledRow({ entry, t }: { entry: UpcomingEntry; t: Translate }) {
 // time and as tall as the other vehicles' pictures, fading in from the
 // left as if pulling into the station. Phones and computers alike.
 const METRO_TRAIN = { w: 1789, h: 58 };
-function metroTrain(lineName: string): string | null {
-  const n = /^M([1-6])(?!\d)/i.exec(lineName.trim())?.[1];
-  return n ? `/metro/m${n}.png` : null;
+// A metro line without its own colours (a new one) gets the generic grey train.
+function metroTrain(line: { name: string; class: string }): string | null {
+  const n = /^M([1-6])(?!\d)/i.exec(line.name.trim())?.[1];
+  return n ? `/metro/m${n}.png` : line.class === 'metro' ? '/metro/metro.png' : null;
 }
 
 function MetroTrainCard({ entry, src, t }: { entry: UpcomingEntry; src: string; t: Translate }) {
@@ -1093,28 +1003,11 @@ function localNumber(s: string, lang: string): string {
   return lang === 'ro' ? s.replace('.', ',') : s;
 }
 
-function resolveColor(c: string | null | undefined): string {
-  if (!c) return '#7a8290';
-  const s = c.startsWith('#') ? c : `#${c}`;
-  if (/^#(0+|f+)$/i.test(s.replace(/^#/, ''))) return '#7a8290';
-  return s;
-}
-
 function DirectionArrow({ color }: { color: string }) {
   return (
     <svg width="13" height="13" viewBox="0 0 16 16" className="shrink-0" fill="none"
       stroke={color} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
       <path d="M3 8h10M9 4l4 4-4 4" />
-    </svg>
-  );
-}
-
-// Points the way the desktop panel folds (right) or unfolds (left).
-function SideChevron({ dir }: { dir: 'left' | 'right' }) {
-  return (
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-      strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden className="shrink-0">
-      <path d={dir === 'right' ? 'M9 6l6 6-6 6' : 'M15 6l-6 6 6 6'} />
     </svg>
   );
 }
@@ -1166,6 +1059,17 @@ function WarningIcon() {
       strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden className="shrink-0">
       <path d="M10.3 4.2 2.6 17.5A2 2 0 0 0 4.3 20.5h15.4a2 2 0 0 0 1.7-3L13.7 4.2a2 2 0 0 0-3.4 0Z" />
       <path d="M12 9.5v4M12 17h.01" />
+    </svg>
+  );
+}
+
+// The stop's timetable: a calendar page with its rows.
+function TimetableIcon() {
+  return (
+    <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <rect x="3.5" y="5" width="17" height="15.5" rx="2.5" />
+      <path d="M3.5 10h17M8 3v4M16 3v4M7.5 13.5h3M13.5 13.5h3M7.5 17h3" />
     </svg>
   );
 }

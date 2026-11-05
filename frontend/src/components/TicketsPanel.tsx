@@ -1,10 +1,11 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useLang, useT, type Translate } from '../lib/i18n';
 import { SYMBOLS } from '../lib/materialSymbols';
 import { phoneOs } from '../lib/device';
 import { OnBoardCard, OnBoardGuide } from './OnBoardGuide';
 import { SmsTicketsSection, startSms } from './SmsTickets';
 import { appCanSend, smsHref, SMS_NUMBER, type SmsCode } from '../lib/smsTicket';
+import { Sheet, type SheetFold } from './Sheet';
 
 // Ways to buy a ticket, as STB lists them on stb.ro/modplata (checked
 // 2026-09-25): its sales points, the Bilet TB app, SMS to 7458, the 24pay
@@ -44,7 +45,7 @@ const TITLES: Record<Exclude<View, 'menu'>, string> = {
   online: 'Top up online',
 };
 
-export function TicketsPanel({ onClose, onBack, onPointsOfSale, initialView = 'menu' }: {
+export function TicketsPanel({ onClose, onBack, onPointsOfSale, initialView = 'menu', ...fold }: SheetFold & {
   onClose: () => void;
   // Set when opened from a ticket office: the back arrow returns to it.
   onBack?: () => void;
@@ -56,34 +57,17 @@ export function TicketsPanel({ onClose, onBack, onPointsOfSale, initialView = 'm
   const t = useT();
   const [view, setView] = useState<View>(initialView);
   const back = view !== 'menu' ? () => setView('menu') : onBack;
-  // Every view, the menu included, starts at its top.
-  const scrollRef = useRef<HTMLElement>(null);
-  useLayoutEffect(() => { scrollRef.current?.scrollTo({ top: 0 }); }, [view]);
 
   return (
-    <aside
-      ref={scrollRef}
-      className="
-        opentb-scroll
-        pointer-events-auto z-10
-        bg-[color:var(--color-canvas-2)]
-        border-t border-[color:var(--color-line)] md:border-t-0 md:border-l
-        text-[color:var(--color-text-1)]
-        w-full md:w-[420px] md:h-full
-        max-h-[60dvh] md:max-h-none
-        overflow-y-auto overscroll-contain
-        rounded-t-2xl md:rounded-none
-        shadow-[0_-12px_32px_-8px_rgba(0,0,0,0.6)] md:shadow-none
-        pb-[env(safe-area-inset-bottom)] md:pb-0
-      "
-    >
-      <header className="
-        sticky top-0 z-10
-        bg-[color:var(--color-canvas-2)]
-        border-b border-[color:var(--color-line-soft)]
-        px-4 py-3 desktop:py-2
-        flex items-center justify-between gap-2
-      ">
+    <Sheet
+      {...fold}
+      // Every view, the menu included, starts at its top.
+      topKey={view}
+      title={view === 'menu' ? t('Buy a ticket') : t(TITLES[view])}
+      showLabel={t('Show panel')}
+      hideLabel={t('Minimise panel')}
+      headerClassName="px-4 py-3 desktop:py-2 items-center gap-2"
+      header={(
         <div className="flex items-center gap-1 min-w-0">
           {back && (
             <button
@@ -102,15 +86,18 @@ export function TicketsPanel({ onClose, onBack, onPointsOfSale, initialView = 'm
             </h2>
           </div>
         </div>
+      )}
+      actions={(
         <button
           type="button"
           onClick={onClose}
           aria-label={t('Close')}
-          className="shrink-0 -mr-1 w-11 h-11 desktop:w-9 desktop:h-9 rounded-full flex items-center justify-center text-[color:var(--color-text-2)] hover:text-[color:var(--color-text-1)] hover:bg-[color:var(--color-surface)]"
+          className="shrink-0 w-11 h-11 desktop:w-9 desktop:h-9 rounded-full flex items-center justify-center text-[color:var(--color-text-2)] hover:text-[color:var(--color-text-1)] hover:bg-[color:var(--color-surface)]"
         >
           <CloseIcon />
         </button>
-      </header>
+      )}
+    >
 
       <div className="px-4 py-4 space-y-3">
         {view === 'menu' && (
@@ -158,7 +145,7 @@ export function TicketsPanel({ onClose, onBack, onPointsOfSale, initialView = 'm
           </a>
         </p>
       </div>
-    </aside>
+    </Sheet>
   );
 }
 

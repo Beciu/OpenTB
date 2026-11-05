@@ -35,6 +35,9 @@ hash, decoded pixels and outline.
 | tatra-t4r.gif | T4-3_STB_V.gif (archived, 2024) | identical file |
 | zte-granton-12m.gif | Granton-12.gif | identical file |
 | yutong-u12.gif | Trollino+12.gif | same drawing, repainted in Yutong colours for OpenTB |
+| tram.gif | V3A-84.gif (archived, 2024) | identical file; trams with no known model, in place of OpenTB's red and beige tram.png (5 Nov 2026) |
+| bus.gif | DAC_112UDM.87.gif (archived, 2024) | identical file; buses with no known model, in place of OpenTB's bus.png |
+| trolleybus.gif | Roman_112E.444A_r.gif (archived, 2024) | identical file; trolleybuses with no known model, in place of OpenTB's trolleybus.png |
 
 ## opentb/: drawn for OpenTB
 
@@ -45,10 +48,6 @@ by the project author.
 
 | File | Used for |
 | --- | --- |
-| tram.png | trams with no known model |
-| trolleybus.png | trolleybuses with no known model |
-| bus.png | buses with no known model |
-| metro.svg | metro |
 | v3a-93.png, v3a-93m.png, v3a-93m-2000.png, v3a-93-ppc-pafs.png | V3A-93 family (one drawing, four model names) |
 | v3a-93-ppc.png, v3a-2010-ppc-ca.png | green V3A-93 PPC (one drawing, two model names) |
 | v3a-93m-epc.png, v3a-93m-epc-ca.png | V3A-93M EPC (one drawing, two model names) |

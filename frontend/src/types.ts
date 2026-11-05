@@ -153,6 +153,9 @@ export type UpcomingEntry = {
   passenger_sensor?: EquipmentStatus;
   on_board?: number | null;
   ac?: AcStatus;
+  // Schedule entries: fleet number of the vehicle waiting at the start of
+  // the route to make this trip. When it leaves is not known.
+  waiting_fleet?: string;
   // Vehicle position — present only on live entries when the caller
   // passed `with_positions=true` to /arrivals. Used by the map overlay
   // to render approaching vehicles; the side panel ignores them.

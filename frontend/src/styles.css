@@ -457,6 +457,27 @@ body,
   border-top-color: var(--color-line) !important;
 }
 
+/* Stops open together (MapView OpenStopTags): the stop's letter on its
+   colour, above-right of the stop, clear of the selected dot. */
+.opentb-open-stop-tag {
+  position: absolute;
+  width: 0;
+  height: 0;
+}
+.opentb-open-stop-tag span {
+  position: absolute;
+  left: 9px;
+  bottom: 9px;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  border-radius: 10px;
+  box-shadow: 0 0 0 2px #ECEEF2, 0 2px 6px rgb(0 0 0 / 0.4);
+  color: #fff;
+  font: 800 12px/20px system-ui, sans-serif;
+  text-align: center;
+}
+
 /* Mode badges (ModeBadges.tsx): each disc starts inside its stop dot at
    the dot's size and glides out along its share of the outline; when the
    map moves it snaps back in (.is-back) three times as fast. On the
@@ -480,7 +501,9 @@ body,
   justify-content: center;
   box-shadow: 0 0 0 2px #ECEEF2, 0 4px 12px rgb(0 0 0 / 0.45);
   cursor: pointer;
-  transform: translate(0, 0) scale(0.25);
+  /* Starts on its own coloured part of the stop (--sx/--sy: its arc of a
+     ring, its band of a metro sign); --s shrinks it when zoomed out. */
+  transform: translate(var(--sx, 0px), var(--sy, 0px)) scale(calc(0.25 * var(--s, 1)));
   opacity: 0;
   transition:
     transform 420ms cubic-bezier(0.2, 0.9, 0.3, 1.12),
@@ -488,18 +511,18 @@ body,
     box-shadow 300ms ease-out;
 }
 .opentb-mode-badge.is-out .opentb-mode-badge-disc {
-  transform: translate(var(--dx), var(--dy)) scale(1);
+  transform: translate(var(--dx), var(--dy)) scale(var(--s, 1));
   opacity: 1;
 }
 .opentb-mode-badge.is-out.is-active .opentb-mode-badge-disc {
-  transform: translate(var(--dx), var(--dy)) scale(1.2);
+  transform: translate(var(--dx), var(--dy)) scale(calc(1.2 * var(--s, 1)));
   box-shadow:
     0 0 0 2.5px #ECEEF2,
     0 0 0 8px color-mix(in srgb, var(--mode) 40%, transparent),
     0 6px 16px rgb(0 0 0 / 0.5);
 }
 .opentb-mode-badge.is-out.is-dim .opentb-mode-badge-disc {
-  transform: translate(var(--dx), var(--dy)) scale(0.84);
+  transform: translate(var(--dx), var(--dy)) scale(calc(0.84 * var(--s, 1)));
   opacity: 0.6;
 }
 .opentb-mode-badge.is-back .opentb-mode-badge-disc {
@@ -510,7 +533,7 @@ body,
 }
 @media (prefers-reduced-motion: reduce) {
   .opentb-mode-badge-disc {
-    transform: translate(var(--dx), var(--dy));
+    transform: translate(var(--dx), var(--dy)) scale(var(--s, 1));
     transition: opacity 150ms ease-out;
   }
 }

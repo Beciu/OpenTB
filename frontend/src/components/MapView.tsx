@@ -19,6 +19,7 @@ import { StopApproachPolylines, approachSlices } from './StopApproachPolylines';
 import { ApproachLineLabels } from './ApproachLineLabels';
 import { shadeLines } from '../lib/lineShades';
 import { FlyToUser, UserMarker } from './MyLocation';
+import { inkOn } from '../lib/ink';
 
 // Somewhere to fly the map to, e.g. a stop picked in search. A new
 // `key` flies again even to the same place. `clear` names what will sit
@@ -40,6 +41,11 @@ type Props = {
   // map at any zoom, so there is one to tap.
   pickingMore?: boolean;
   onSelect: (stop: Stop) => void;
+  // A saved group's star tapped: open all its stops (MapPage).
+  onPickGroup?: (stops: Stop[]) => void;
+  // The stops open together, each with its letter and colour
+  // (lib/openStops), tagged beside them on the map.
+  openTags?: Array<{ stop: Stop; letter: string; color: string }>;
   ticketOffices?: TicketOffice[];
   selectedOfficeId?: TicketOffice['id'] | null;
   onSelectOffice?: (office: TicketOffice) => void;
@@ -111,8 +117,8 @@ const PAN_REDRAW_MS = 120;
 type Place = { key: string; lat: number; lon: number; look: PlaceLook; onClick: () => void };
 
 function PlaceCluster({
-  stops, selectedId, groupIds, pickingMore = false, onSelect, ticketOffices, selectedOfficeId, onSelectOffice, drawn,
-}: Pick<Props, 'stops' | 'selectedId' | 'groupIds' | 'pickingMore' | 'onSelect' | 'ticketOffices' | 'selectedOfficeId' | 'onSelectOffice'> & {
+  stops, selectedId, groupIds, pickingMore = false, onSelect, onPickGroup, ticketOffices, selectedOfficeId, onSelectOffice, drawn,
+}: Pick<Props, 'stops' | 'selectedId' | 'groupIds' | 'pickingMore' | 'onSelect' | 'onPickGroup' | 'ticketOffices' | 'selectedOfficeId' | 'onSelectOffice'> & {
   drawn: MutableRefObject<DrawnPlaces>;
 }) {
   const map = useMap();
@@ -122,6 +128,10 @@ function PlaceCluster({
   // Saved stops wear the favourites star and stay out of the bubbles, so
   // they show at every zoom.
   const favouriteIds = useFavourites((s) => s.ids);
+  // Saved groups of stops: one numbered star between their stops while
+  // the map is zoomed out to the bubbles; closer in, their stops show as
+  // ordinary stops.
+  const favouriteGroups = useFavourites((s) => s.groups);
   // Places drawn one by one, on one canvas.
   const groupRef = useRef<L.LayerGroup | null>(null);
   const clustersRef = useRef<ClusterCanvasLayer | null>(null);
@@ -253,20 +263,35 @@ function PlaceCluster({
       if (!Number.isFinite(o.lat) || !Number.isFinite(o.lon)) continue;
       out.push({ key: `o:${o.id}`, lat: o.lat, lon: o.lon, look: officeLook(o), onClick: () => onSelectOffice?.(o) });
     }
+    if (onPickGroup) {
+      const byId = new Map(stops.map((s) => [s.stop_id, s]));
+      for (const g of favouriteGroups) {
+        const members = g.stopIds.flatMap((id) => byId.get(id) ?? []);
+        if (members.length < 2) continue;
+        const lat = members.reduce((a, s) => a + s.stop_lat, 0) / members.length;
+        const lon = members.reduce((a, s) => a + s.stop_lon, 0) / members.length;
+        out.push({ key: `g:${g.id}`, lat, lon, look: { kind: 'group', count: members.length }, onClick: () => onPickGroup(members) });
+      }
+    }
     return out;
-  }, [stops, onSelect, ticketOffices, onSelectOffice, favouriteIds]);
+  }, [stops, onSelect, ticketOffices, onSelectOffice, favouriteIds, favouriteGroups, onPickGroup]);
 
   // The bubbles are worked out from every place but the favourites,
   // which are painted over them (a selected one is drawn as selected
   // below instead).
-  const clustered = useMemo(() => places.filter((p) => p.look.kind !== 'favourite'), [places]);
+  const onTopLook = (p: Place) => p.look.kind === 'favourite' || p.look.kind === 'group';
+  const clustered = useMemo(() => places.filter((p) => !onTopLook(p)), [places]);
   useEffect(() => {
     posByKey.current = new Map(places.map((p) => [p.key, [p.lat, p.lon]]));
     clustersRef.current?.setPlaces(clustered.map(({ key, lat, lon }) => ({ key, lat, lon })));
   }, [places, clustered]);
   useEffect(() => {
-    const onTop = places.filter((p) => p.look.kind === 'favourite' && !selectedKeys.has(p.key));
-    clustersRef.current?.setOnTop(onTop.map(({ lat, lon }) => ({ lat, lon })), drawFavouriteStar, FAVOURITE_HIT_RADIUS);
+    const onTop = places.filter((p) => onTopLook(p) && !selectedKeys.has(p.key));
+    clustersRef.current?.setOnTop(
+      onTop.map((p) => ({ lat: p.lat, lon: p.lon, count: p.look.kind === 'group' ? p.look.count : undefined })),
+      drawFavouriteStar,
+      FAVOURITE_HIT_RADIUS,
+    );
   }, [places, selectedKeys]);
 
   // A stop starred or unstarred: its marker, built earlier, changes look,
@@ -289,9 +314,12 @@ function PlaceCluster({
     if (!group || !renderer) return;
     const wanted = new Map<string, Place>();
     for (const p of places) {
-      const show = near
-        ? selectedKeys.has(p.key) || !area || area.contains([p.lat, p.lon])
-        : singles.has(p.key) || p.look.kind === 'favourite';
+      // A group's star only while zoomed out; closer in its stops show.
+      const show = p.look.kind === 'group'
+        ? !near
+        : near
+          ? selectedKeys.has(p.key) || !area || area.contains([p.lat, p.lon])
+          : singles.has(p.key) || p.look.kind === 'favourite';
       if (show) wanted.set(p.key, p);
     }
     for (const key of inGroup.current) {
@@ -394,6 +422,32 @@ function PlaceCluster({
   return null;
 }
 
+// The letter of each stop open together, on a tag in its colour just
+// above-right of the stop (lib/openStops), matching its card and band in
+// the arrivals panel. Taps go through to the stop.
+const TAG_PANE = 'opentbOpenStopTags';
+function OpenStopTags({ tags }: { tags: NonNullable<Props['openTags']> }) {
+  const map = useMap();
+  useEffect(() => {
+    // Over the stops and bubbles (450), under the mode badges (590).
+    const pane = map.getPane(TAG_PANE) ?? map.createPane(TAG_PANE);
+    pane.style.zIndex = '560';
+    pane.style.pointerEvents = 'none';
+    const markers = tags.map(({ stop, letter, color }) => L.marker([stop.stop_lat, stop.stop_lon], {
+      pane: TAG_PANE,
+      interactive: false,
+      keyboard: false,
+      icon: L.divIcon({
+        className: 'opentb-open-stop-tag',
+        iconSize: [0, 0],
+        html: `<span style="background:${color};color:${inkOn(color)}">${letter}</span>`,
+      }),
+    }).addTo(map));
+    return () => { for (const m of markers) m.remove(); };
+  }, [map, tags]);
+  return null;
+}
+
 // Keeps the selected stop, every approaching vehicle drawn for it and
 // their approach paths in the part of the map nobody covers (below the
 // search bar; above the arrivals sheet on phones). It fits them as they
@@ -404,12 +458,22 @@ function PlaceCluster({
 // route ran off the screen. Folding the phone's arrivals sheet zooms in
 // on them in the room it frees. A drag, scroll, pinch, double-click or
 // the locate button hands the camera to the user until another stop (or
-// mode) is picked.
+// mode) is picked. With more stops open, it frames all of them, with every
+// one's vehicles and routes, zooming out as stops are added and back in
+// as they close.
 const FOLLOW_MAX_ZOOM = 17;
 
-function FollowApproach({ stop, vehicles, getShape, shapesVersion, followKey, sheetFolded = false, paused = false, locateKey = 0 }: {
+const EMPTY_POINTS: { lat: number; lon: number }[] = [];
+
+type OpenGroup = { stop: { lat: number; lon: number }; vehicles: ApproachingVehicle[] };
+
+function FollowApproach({ stop, vehicles, others = [], groupStops = [], getShape, shapesVersion, followKey, sheetFolded = false, paused = false, locateKey = 0 }: {
   stop: { lat: number; lon: number } | null | undefined;
   vehicles: ApproachingVehicle[];
+  // The other open stops' vehicles (each with its stop, for its paths)
+  // and every other open stop, with vehicles or not.
+  others?: OpenGroup[];
+  groupStops?: { lat: number; lon: number }[];
   getShape?: (routeId: string) => RouteShapeResponse | null;
   shapesVersion: number;
   // Bumped on every pick of a stop or mode, even the one already
@@ -423,16 +487,22 @@ function FollowApproach({ stop, vehicles, getShape, shapesVersion, followKey, sh
 }) {
   const map = useMap();
   const userMoved = useRef(false);
-  const latest = useRef({ stop, vehicles, getShape, sheetFolded, paused });
-  latest.current = { stop, vehicles, getShape, sheetFolded, paused };
+  const latest = useRef({ stop, vehicles, others, groupStops, getShape, sheetFolded, paused });
+  latest.current = { stop, vehicles, others, groupStops, getShape, sheetFolded, paused };
 
   // `refit`: fit even when everything is already in view (the sheet
   // folded, so there's room to zoom in).
   const follow = useCallback((refit = false) => {
-    const { stop: s, vehicles: vs, getShape: gs } = latest.current;
-    if (!s || userMoved.current || latest.current.paused || vs.length === 0) return;
-    const points: L.LatLngExpression[] = [[s.lat, s.lon], ...vs.map((v): L.LatLngExpression => [v.lat, v.lon])];
-    if (gs) for (const { path } of approachSlices(s, vs, gs)) points.push(...path);
+    const { stop: s, vehicles: vs, others: os, groupStops: more, getShape: gs } = latest.current;
+    if (!s || userMoved.current || latest.current.paused) return;
+    // One stop with nothing coming: the camera stays where the pick put it.
+    if (more.length === 0 && vs.length === 0) return;
+    const groups: OpenGroup[] = [{ stop: s, vehicles: vs }, ...os];
+    const points: L.LatLngExpression[] = [[s.lat, s.lon], ...more.map((p): L.LatLngExpression => [p.lat, p.lon])];
+    for (const g of groups) {
+      points.push(...g.vehicles.map((v): L.LatLngExpression => [v.lat, v.lon]));
+      if (gs && g.vehicles.length) for (const { path } of approachSlices(g.stop, g.vehicles, gs)) points.push(...path);
+    }
     const bounds = L.latLngBounds(points);
 
     const size = map.getSize();
@@ -451,7 +521,15 @@ function FollowApproach({ stop, vehicles, getShape, shapesVersion, followKey, sh
     );
     const allIn = points.every((p) => usable.contains(p));
     const fitZoom = Math.min(FOLLOW_MAX_ZOOM, map.getBoundsZoom(bounds, false, padTopLeft.add(padBottomRight)));
-    if (allIn && fitZoom < map.getZoom() + (refit ? 0.25 : 1)) return;
+    if (allIn && fitZoom < map.getZoom() + (refit ? 0.25 : 1)) {
+      if (!refit) return;
+      // The sheet folded or unfolded but there's no zoom to gain (a wide,
+      // flat group): still move them into the middle of the room it left,
+      // unless they are about there already.
+      const mid = map.latLngToContainerPoint(bounds.getCenter());
+      const room = padTopLeft.add(size.subtract(padBottomRight)).divideBy(2);
+      if (mid.distanceTo(room) < 24) return;
+    }
     map.flyToBounds(bounds, {
       paddingTopLeft: padTopLeft,
       paddingBottomRight: padBottomRight,
@@ -482,20 +560,27 @@ function FollowApproach({ stop, vehicles, getShape, shapesVersion, followKey, sh
     };
   }, [map, follow]);
 
-  // A new pick (or mode) is a new request to follow.
-  useEffect(() => { userMoved.current = false; follow(); }, [stop, followKey, follow]);
+  // A new pick (or mode), or a stop added or closed, is a new request to
+  // follow; so is the end of picking stops to add.
+  const groupKey = groupStops.map((p) => `${p.lat},${p.lon}`).join('|');
+  useEffect(() => { userMoved.current = false; follow(); }, [stop, followKey, groupKey, follow]);
+  const wasPaused = useRef(paused);
+  useEffect(() => {
+    if (wasPaused.current && !paused) { userMoved.current = false; follow(); }
+    wasPaused.current = paused;
+  }, [paused, follow]);
 
-  useEffect(() => { follow(); }, [stop, vehicles, getShape, shapesVersion, follow]);
+  useEffect(() => { follow(); }, [stop, vehicles, others, getShape, shapesVersion, follow]);
 
-  // The first fold for a stop (MapPage's fitFolded): zoom in on them in
-  // the room it frees, even when they were all in view already; the
-  // ordinary follow only zooms in for a whole level, which a fold rarely
-  // gains, so the map used to stay zoomed out.
+  // The sheet folded or unfolded: fit them to the room it leaves, even
+  // when they were all in view already (zoomed in, or at least moved into
+  // the middle); the ordinary follow only zooms in for a whole level,
+  // which a fold rarely gains, so the map used to stay as it was.
   const folded = useRef(sheetFolded);
   useEffect(() => {
     if (folded.current === sheetFolded) return;
     folded.current = sheetFolded;
-    follow(sheetFolded);
+    follow(true);
   }, [sheetFolded, follow]);
 
   const locate = useRef(locateKey);
@@ -570,6 +655,8 @@ export const MapView = memo(function MapView({
   groupIds,
   pickingMore = false,
   onSelect,
+  onPickGroup,
+  openTags,
   ticketOffices,
   selectedOfficeId,
   onSelectOffice,
@@ -614,6 +701,12 @@ export const MapView = memo(function MapView({
       }),
     };
   }, [approachingRaw, otherApproaches, nightBorrowsBus]);
+  // The other open stops, for the camera to frame them too.
+  const groupStops = useMemo(() => {
+    if (!groupIds?.length) return EMPTY_POINTS;
+    const want = new Set(groupIds);
+    return stops.filter((st) => want.has(st.stop_id)).map((st) => ({ lat: st.stop_lat, lon: st.stop_lon }));
+  }, [stops, groupIds]);
   return (
     <MapContainer
       center={BUCHAREST_CENTER}
@@ -642,11 +735,13 @@ export const MapView = memo(function MapView({
         groupIds={groupIds}
         pickingMore={pickingMore}
         onSelect={onSelect}
+        onPickGroup={onPickGroup}
         ticketOffices={ticketOffices}
         selectedOfficeId={selectedOfficeId}
         onSelectOffice={onSelectOffice}
         drawn={drawn}
       />
+      {openTags && openTags.length >= 2 && <OpenStopTags tags={openTags} />}
       <UserMarker pos={userLocation ?? null} />
       <TrackSize />
       <FlyToUser pos={userLocation ?? null} version={flyToUserVersion} />
@@ -673,6 +768,8 @@ export const MapView = memo(function MapView({
       <FollowApproach
         stop={selectedStopLatLon}
         vehicles={approachingVehicles ?? []}
+        others={others}
+        groupStops={groupStops}
         getShape={getShape}
         shapesVersion={shapesVersion ?? 0}
         followKey={followKey}

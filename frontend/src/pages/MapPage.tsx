@@ -21,6 +21,7 @@ import { WeatherStrip } from '../components/WeatherStrip';
 import { useMeasureTopBar, useWeatherFit } from '../lib/weatherFit';
 import { saveLastWatch } from '../lib/acGuess';
 import { moveSavedStops } from '../lib/stopMoves';
+import { openStopTag } from '../lib/openStops';
 import { CrosshairIcon, LocateError, useMyLocation } from '../components/MyLocation';
 import { useBackCloses } from '../lib/backCloses';
 import { UPDATE_RELOAD_KEY } from '../lib/appUpdate';
@@ -142,27 +143,22 @@ export function MapPage() {
   const [stops, setStops] = useState<Stop[]>([]);
   const [vehicleFilter, setVehicleFilter] = useState<VehicleFilter>('all');
   const [selected, setSelected] = useState<Stop | null>(null);
-  // The arrivals sheet folded away by the user (dragged down on phones,
-  // into its strip on desktop). Every newly picked stop opens it again.
+  // The panel folded away by the user (dragged down on phones, into its
+  // strip on desktop): arrivals, vehicle, ticket office or tickets alike
+  // (Sheet). Every newly opened panel opens unfolded again.
   const [sheetMin, setSheetMin] = useState(false);
-  // Set at the first fold for a stop: the map re-fits once to the room
-  // the folded sheet leaves, and keeps that fit; later folds and unfolds
-  // leave the map alone. A new stop starts over.
-  const [fitFolded, setFitFolded] = useState(false);
   const selectedStopId = selected?.stop_id ?? null;
-  useEffect(() => { setSheetMin(false); setFitFolded(false); }, [selectedStopId]);
   // Phones: the arrivals sheet dragged all the way up fills the screen
   // (no map). It stays so from stop to stop until dragged back down.
   // The sheet keeps to the bottom of the screen (justify-end), so while
   // a full one is dragged down its top follows the finger.
   const [sheetFull, setSheetFull] = useState(false);
+  // Each fold or unfold re-fits the map to the room the sheet leaves
+  // (MapView), and hands the camera back to following if it was moved.
   const foldSheet = useCallback((m: boolean) => {
     setSheetMin(m);
-    if (m && !fitFolded) {
-      setFitFolded(true);
-      setFollowKey((k) => k + 1);
-    }
-  }, [fitFolded]);
+    setFollowKey((k) => k + 1);
+  }, []);
   // A mode picked from the selected stop's badges on the map: the panel
   // and the map then show only that mode's vehicles. Null = all.
   const [selectedMode, setSelectedMode] = useState<StopMode | null>(null);
@@ -176,6 +172,11 @@ export function MapPage() {
   // map or from a ticket office's panel; over an office it steps back to it.
   const [ticketsOpen, setTicketsOpen] = useState(false);
   const [ticketsView, setTicketsView] = useState<TicketsView>('menu');
+  const shownPanel = ticketsOpen ? 'tickets'
+    : selectedOffice ? `office:${selectedOffice.id}`
+    : selectedVehicle ? `vehicle:${approachingVehicleKey(selectedVehicle)}`
+    : selectedStopId;
+  useEffect(() => { setSheetMin(false); }, [shownPanel]);
   // The stops open together (ArrivalsPanel), `selected` among them: the
   // one whose vehicles the map shows. Picking a stop that isn't open
   // starts over with that stop alone.
@@ -563,6 +564,12 @@ export function MapPage() {
     () => openList.filter((s) => s.stop_id !== selected?.stop_id).map((s) => s.stop_id),
     [openList, selected],
   );
+  // Several stops open: each one's letter and colour (lib/openStops), in
+  // the order they were opened, on the map and in the panel alike.
+  const openTags = useMemo(
+    () => (openList.length >= 2 ? openList.map((stop, i) => ({ stop, ...openStopTag(i) })) : undefined),
+    [openList],
+  );
 
   // /?stop=<id> opens that stop, once the stops have loaded: where a
   // favourite-stop notification takes you (lib/push, public/opentb-worker.js).
@@ -707,9 +714,8 @@ export function MapPage() {
   // top bar steps aside so the map gets the room, and the locate and
   // ticket buttons stay where they are, under the arrivals sheet.
   const stopFocus = selected != null && mapApproach;
-  // The arrivals sheet folded to its header leaves the buttons room.
-  const arrivalsShown = selected != null && !ticketsOpen && !selectedOffice && !selectedVehicle;
-  const raiseButtons = panelOpen && !stopFocus && !(arrivalsShown && sheetMin);
+  // A sheet folded to its header leaves the buttons room.
+  const raiseButtons = panelOpen && !stopFocus && !sheetMin;
   const selectedVehicleKey = useMemo(
     () => (selectedVehicle ? approachingVehicleKey(selectedVehicle) : null),
     [selectedVehicle],
@@ -724,6 +730,8 @@ export function MapPage() {
           groupIds={groupIds}
           pickingMore={adding}
           onSelect={handleStopSelect}
+          onPickGroup={handleGroupPick}
+          openTags={openTags}
           ticketOffices={visibleOffices}
           selectedOfficeId={selectedOffice?.id ?? null}
           onSelectOffice={handleOfficeSelect}
@@ -733,7 +741,7 @@ export function MapPage() {
           locateTapVersion={tapVersion}
           focusTarget={focusTarget}
           followKey={followKey}
-          sheetFolded={fitFolded}
+          sheetFolded={sheetMin}
           selectedMode={selectedMode}
           onPickMode={handleModePick}
           dataSources={CATALOG_DATA_SOURCES}
@@ -868,13 +876,17 @@ export function MapPage() {
             pointer-events-none md:pointer-events-auto
             absolute inset-x-0 bottom-0 z-20 md:z-auto
             max-md:flex max-md:flex-col max-md:justify-end
-            ${sheetFull && !sheetMin && !selectedVehicle && !selectedOffice && !ticketsOpen ? 'max-md:top-0' : ''}
+            ${sheetFull && !sheetMin ? 'max-md:top-0' : ''}
             md:relative md:inset-auto md:bottom-auto md:left-auto md:right-auto md:top-auto
             md:shrink-0 md:h-full
           `}
         >
           {ticketsOpen ? (
             <TicketsPanel
+              minimized={sheetMin}
+              onMinimizedChange={foldSheet}
+              expanded={sheetFull}
+              onExpandedChange={setSheetFull}
               initialView={ticketsView}
               onClose={() => { setTicketsOpen(false); setSelectedOffice(null); }}
               onBack={selectedOffice ? () => setTicketsOpen(false) : undefined}
@@ -882,12 +894,20 @@ export function MapPage() {
             />
           ) : selectedOffice ? (
             <TicketOfficePanel
+              minimized={sheetMin}
+              onMinimizedChange={foldSheet}
+              expanded={sheetFull}
+              onExpandedChange={setSheetFull}
               office={selectedOffice}
               onClose={() => setSelectedOffice(null)}
               onBuyTicket={() => setTicketsOpen(true)}
             />
           ) : selectedVehicle ? (
             <VehicleInfoPanel
+              minimized={sheetMin}
+              onMinimizedChange={foldSheet}
+              expanded={sheetFull}
+              onExpandedChange={setSheetFull}
               vehicle={selectedVehicle}
               onClose={() => setSelectedVehicle(null)}
               dataUpdatedAt={dataUpdatedAt}

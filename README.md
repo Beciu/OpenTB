@@ -120,8 +120,7 @@ logo*. Building it yourself:
   here" opens the rest of a stop's station in one tap, nearest first, and
   "Add stop" any other stop tapped on the map. Up to 4 stops are listed one
   under the other, each with its own arrivals; the map shows the vehicles
-  of the one marked "On the map", and tapping another stop's name switches
-  it. The star saves the open stops as one favourite, which opens them all
+  coming to each of them and zooms in or out to fit them all. The star saves the open stops as one favourite, which opens them all
   again.
 
   <img src="docs/screenshots/several-stops.webp" alt="Several stops open at once" width="100%">
@@ -289,8 +288,10 @@ a duplicate). Sprites are named after the model
 the API returns, lowercased with spaces turned into hyphens — model
 `V3A-93 PPC` → `v3a-93-ppc.png`. A one-off livery for a single vehicle
 appends its fleet number (`bucur-lf-401.gif`). Vehicles with no known
-model fall back to their class sprite (`tram.png`, `trolleybus.png`,
-`bus.png`, `metro.svg`). Any image format works; dropping in a correctly
+model fall back to their class sprite (`tram.gif`, `trolleybus.gif`,
+`bus.gif`, STB's own drawings). Metro trains are drawn from `public/metro/` instead
+(`m1.png`…`m6.png`, and `metro.png` for a line without its own colours),
+since the metro has no live positions. Any image format works; dropping in a correctly
 named file needs no code change, only a frontend rebuild.
 
 The seeds are **CSV-authoritative**: every column the seed reads is

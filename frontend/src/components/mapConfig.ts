@@ -47,15 +47,16 @@ export type SurfaceMode = keyof typeof MODE_COLOR;
 export const REGIONAL_BUS_COLOR = '#662483';
 export const SURFACE_MODES: SurfaceMode[] = ['tram', 'trolleybus', 'bus'];
 
-// Metro lines, as the GTFS feed colours them, except M2: the feed's
-// slate (#495676) reads as grey on the map, so it gets Metrorex's blue.
-// A station sign on the map is drawn in its lines' colours.
+// Metro lines in the colours of Metrorex's own network map (2024 edition,
+// metrorex.ro), as its lines are drawn there; M2 is the map's line blue,
+// not its legend's slate. Used wherever a metro line shows: station signs
+// and badges on the map, pills in arrivals, the Lines tab and line pages.
 export const METRO_LINE_COLOR = {
-  M1: '#F8C301',
-  M2: '#0F5FAF',
-  M3: '#DA251C',
-  M4: '#3C746B',
-  M5: '#F7951E',
+  M1: '#FAC800',
+  M2: '#0457A6',
+  M3: '#DE212F',
+  M4: '#4B887B',
+  M5: '#F49C00',
 } as const;
 export type MetroLine = keyof typeof METRO_LINE_COLOR;
 
@@ -74,6 +75,13 @@ export function metroLineOf(name: string): MetroLine | null {
 export type StopMode = SurfaceMode | MetroLine;
 // The sign's own navy, for a metro stop with no known line.
 export const METRO_SIGN_NAVY = '#2e3092';
+
+// A metro line's colour by its name ("M2", "M5 → Râul Doamnei"); null
+// when it isn't one of the known lines.
+export function metroColorOf(name: string | null | undefined): string | null {
+  const m = name ? metroLineOf(name) : null;
+  return m ? METRO_LINE_COLOR[m] : null;
+}
 
 export function metroLineColors(lines: string[] | undefined): string[] {
   const colors = (lines ?? []).filter(isMetroLine).map((l) => METRO_LINE_COLOR[l]);
@@ -115,7 +123,11 @@ export const MAP_TILE = {
   attribution:
     '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
   url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-  maxZoom: 19,
+  // The maps stop at zoom 19, but a pinch carries on past it before it
+  // bounces back, and a tile layer drops every tile above its maxZoom:
+  // the map went grey. Past 19 the zoom-19 tiles are enlarged instead.
+  maxZoom: 22,
+  maxNativeZoom: 19,
   // Pre-load a wider radius so a flyTo doesn't reveal seams over the
   // dimmed-tile bg while destination tiles fetch. updateWhenZooming kept
   // off so the tile container doesn't tear during animation.

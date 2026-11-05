@@ -126,3 +126,5 @@ export const deviceContext: MiddlewareHandler = (c, next) =>
 
 /** The device whose API call this code runs for; null for the server's own jobs. */
 export const requestDevice = (): string | null => current.getStore() ?? null;
+/** Whether this code runs for an API call (with or without a device id), not a server job. */
+export const inRequest = (): boolean => current.getStore() !== undefined;

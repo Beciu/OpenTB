@@ -67,6 +67,7 @@ function sections(t: Translate): Section[] {
       ],
       tips: [
         { icon: 'info', text: t('Estimated times follow STB’s own running times. Like STB’s, they do not know about traffic.') },
+        { icon: 'info', text: t('Late in the evening the arrivals reach past midnight: you see the first trips of the morning, from the right day’s timetable.') },
       ],
     },
     {
@@ -123,6 +124,9 @@ function sections(t: Translate): Section[] {
         t('Open “Buy your ticket on board”.'),
         t('Pick the machine you see in the vehicle, yellow or orange, and follow the pictures.'),
       ],
+      tips: [
+        { icon: 'info', text: t('Bought a ticket by SMS? The ticket button counts down how long it is still valid. In the Android app, OpenTB can send the SMS for you.') },
+      ],
     },
     {
       id: 'favourites',
@@ -132,6 +136,9 @@ function sections(t: Translate): Section[] {
         t('Open a stop and tap its star to save it.'),
         t('The star at the top of the map lists your stops. Tap one to open it.'),
       ],
+      tips: [
+        { icon: 'info', text: t('Your favourite stops show on the map as gold stars, even zoomed out.') },
+      ],
     },
     {
       id: 'several',
@@ -140,7 +147,7 @@ function sections(t: Translate): Section[] {
       steps: [
         t('Open a stop, then tap “Other stops here”: the rest of its station opens too, nearest first.'),
         t('Or tap “Add stop”, then any other stop on the map.'),
-        t('Up to 4 stops show one under the other, each with its own arrivals. The map shows the vehicles of the one marked “On the map”; tap another stop’s name to switch.'),
+        t('Up to 4 stops show one under the other, each with its own arrivals. The map shows the vehicles coming to each of them, and zooms in or out to fit them all.'),
         t('Tap the star to save them together. The star at the top of the map opens them all again.'),
       ],
       tips: [
@@ -154,6 +161,7 @@ function sections(t: Translate): Section[] {
       shot: 'room',
       steps: [
         t('On a phone, swipe the arrivals down to fold them to their header. Swipe up, or tap the handle, to bring them back.'),
+        t('On a phone, drag the arrivals all the way up to fill the screen.'),
         t('On a computer, drag the panel to the right, or use the arrow beside its star. Click the strip to bring it back.'),
         t('While vehicles are shown, the top bar steps aside on phones so the map has more room.'),
       ],

@@ -1114,6 +1114,15 @@ components:
           description: |
             Present on schedule entries; omitted on live entries since
             info.stb doesn't expose a stable trip identifier.
+        waiting_fleet:
+          type: string
+          description: |
+            Schedule entries near the start of the route: a vehicle is
+            standing at the terminus for this trip (one vehicle per entry).
+            The fleet number given is the longest-waiting one, but drivers
+            don't leave in that order: on 2026-11-05 it named the bus that
+            came next only ~60% of the time, while "a vehicle is waiting"
+            held for 89 of 90 entries. When it leaves is not known.
         lat:
           type: number
           format: double

@@ -121,6 +121,13 @@ export function LineDetailPage() {
   const { userLoc, userVersion, locating, canLocate, onLocateTap, locateError } = useMyLocation({ centreOnOpen: false });
   const [selectedStop, setSelectedStop] = useState<Stop | null>(null);
   const [selectedVehicle, setSelectedVehicle] = useState<RouteVehicle | null>(null);
+  // The open panel folded to its header, or (phones) pulled up to fill
+  // the screen, as on the map page (Sheet). A newly opened panel opens
+  // unfolded; full screen stays until dragged back down.
+  const [sheetMin, setSheetMin] = useState(false);
+  const [sheetFull, setSheetFull] = useState(false);
+  const shownPanel = selectedStop ? `stop:${selectedStop.stop_id}` : selectedVehicle ? `vehicle:${selectedVehicle.fleet}` : null;
+  useEffect(() => { setSheetMin(false); }, [shownPanel]);
   const [arrivals, setArrivals] = useState<StopArrivalsResponse | null>(null);
   const [arrivalsLoading, setArrivalsLoading] = useState(false);
   const [arrivalsError, setArrivalsError] = useState<string | null>(null);
@@ -437,6 +444,9 @@ export function LineDetailPage() {
     setSelectedVehicle(v); setSelectedStop(null);
   }, []);
   const closePanel = () => { setSelectedStop(null); setSelectedVehicle(null); };
+  // A tap on empty map folds the open panel out of the way, so the line
+  // shows; its close button (or the phone's back button) closes it.
+  const foldPanel = () => setSheetMin(true);
   // The phone's back button closes the panel before it leaves the line.
   useBackCloses(selectedStop != null || selectedVehicle != null, closePanel);
 
@@ -689,7 +699,7 @@ export function LineDetailPage() {
             {visibleShape.length > 0 && (
               <FitBounds shape={visibleShape} />
             )}
-            <MapClick onClick={closePanel} />
+            <MapClick onClick={foldPanel} />
             <RouteStops
               stops={routeStops}
               selectedId={selectedStop?.stop_id ?? null}
@@ -731,7 +741,8 @@ export function LineDetailPage() {
             // sheet, as on the map page; on md+ the panel sits beside.
             className={`
               absolute right-4 z-[1000]
-              ${selectedStop || selectedVehicle
+              ${(selectedStop || selectedVehicle) && sheetFull && !sheetMin ? 'max-md:hidden' : ''}
+              ${(selectedStop || selectedVehicle) && !sheetMin
                 ? 'bottom-[calc(60dvh+0.75rem)] md:bottom-[calc(max(env(safe-area-inset-bottom),1rem)+3.25rem+var(--attr-lift,0px))]'
                 : 'bottom-[calc(max(env(safe-area-inset-bottom),1rem)+3.25rem+var(--attr-lift,0px))]'}
               w-12 h-12 rounded-full
@@ -763,15 +774,21 @@ export function LineDetailPage() {
 
       {(selectedStop || selectedVehicle) && (
         <div
-          className="
+          className={`
             pointer-events-none md:pointer-events-auto
-            absolute inset-x-0 bottom-0
+            absolute inset-x-0 bottom-0 z-[1100] md:z-auto
+            max-md:flex max-md:flex-col max-md:justify-end
+            ${sheetFull && !sheetMin ? 'max-md:top-0' : ''}
             md:relative md:inset-auto md:bottom-auto md:left-auto md:right-auto md:top-auto
             md:shrink-0 md:h-full
-          "
+          `}
         >
           {selectedStop && (
             <ArrivalsPanel
+              minimized={sheetMin}
+              onMinimizedChange={setSheetMin}
+              expanded={sheetFull}
+              onExpandedChange={setSheetFull}
               loading={arrivalsLoading}
               error={arrivalsError}
               data={arrivals}
@@ -782,6 +799,10 @@ export function LineDetailPage() {
           )}
           {selectedVehicle && (
             <VehicleInfoPanel
+              minimized={sheetMin}
+              onMinimizedChange={setSheetMin}
+              expanded={sheetFull}
+              onExpandedChange={setSheetFull}
               vehicle={selectedVehicle}
               onClose={closePanel}
               dataUpdatedAt={vehiclesUpdatedAt}
@@ -1006,6 +1027,9 @@ function GroupLines({
 // The trace grows by distance, not by vertex, so it keeps an even pace
 // through curves (dense vertices) and straights (sparse ones), and it
 // takes TRACE_MS end to end on any line.
+const TOUR_TRACE = '#33AA44';
+const RETOUR_TRACE = '#5DD3FA';
+
 function AnimatedPolyline({
   shape, direction, renderer,
 }: {
@@ -1015,7 +1039,7 @@ function AnimatedPolyline({
 
   useEffect(() => {
     if (shape.length < 2) return;
-    const color = direction === 'tour' ? '#33AA44' : '#5DD3FA';
+    const color = direction === 'tour' ? TOUR_TRACE : RETOUR_TRACE;
     const poly = L.polyline([], {
       color,
       weight: 4,
@@ -1055,8 +1079,9 @@ function AnimatedPolyline({
 // Two separate polylines (not one concatenated path) so there's no
 // spurious straight segment connecting tour-end → retour-start across
 // the map.
-// Colour is a "fusion" teal that blends the tour green with the
-// retour cyan, distinct from either.
+// The tour half is drawn in the tour green, the retour half in the
+// retour light blue, so "both" reads as the two directions one after the
+// other.
 function CombinedAnimatedPolyline({
   tour, retour, renderer,
 }: {
@@ -1067,14 +1092,14 @@ function CombinedAnimatedPolyline({
   useEffect(() => {
     if (tour.length < 2 && retour.length < 2) return;
     const opts: L.PolylineOptions = {
-      color: '#48BE9F',
       weight: 4,
       opacity: 1,
       renderer,
       className: 'opentb-route-line',
     };
-    const tourPoly = L.polyline([], opts).addTo(map);
-    const retourPoly = L.polyline([], opts).addTo(map);
+    // Each half in its own direction's colour, as when shown alone.
+    const tourPoly = L.polyline([], { ...opts, color: TOUR_TRACE }).addTo(map);
+    const retourPoly = L.polyline([], { ...opts, color: RETOUR_TRACE }).addTo(map);
 
     const tourCum = arcLengths(tour);
     const retourCum = arcLengths(retour);
@@ -1224,6 +1249,8 @@ function timetableAccent(route: Route): string {
 }
 
 function lineStopColor(cls: string | undefined, routeColor: string | undefined): string {
+  // A metro line's stops wear its Metrorex colour (api.ts swaps it in).
+  if (cls === 'metro' && /^#?[0-9a-f]{6}$/i.test(routeColor ?? '')) return `#${routeColor!.replace('#', '')}`;
   return lineModeColor(cls, routeColor) ?? PLACE_COLOR.surface;
 }
 

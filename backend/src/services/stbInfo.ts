@@ -48,6 +48,7 @@ import { log } from '../log.js';
 import { buildHeaders, invalidateUserInfo, slotKey } from './stbAuth.js';
 import * as upstreamHealth from './upstreamHealth.js';
 import { noteCall, noteThrottle } from './throttleLog.js';
+import { notePositions } from './positionLog.js';
 
 const VEHICLES_TTL_MS = config.cacheTtls.infoStbVehiclesMs;
 const STOP_ARRIVALS_TTL_MS = config.cacheTtls.infoStbStopArrivalsMs;
@@ -625,6 +626,7 @@ export async function fetchVehicles(lineId: number, directionId: 0 | 1): Promise
       vehiclesLastGood.set(key, { at: Date.now(), list: out });
       // The fleet register (weekly fleet workbook) notes who runs where.
       noteInfoStbVehicles(lineId, out);
+      notePositions(lineId, directionId, out);
       return out;
     } catch (err) {
       const last = vehiclesLastGood.get(key);

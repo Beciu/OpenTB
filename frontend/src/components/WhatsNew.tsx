@@ -25,6 +25,20 @@ type Release = { version: string; date: string; before?: boolean; changes: Chang
 
 // English is the key; the Romanian is in lib/i18n.
 const RELEASES: Release[] = [
+{ version: '0.4.5', date: '2026-11-05', changes: [
+  { icon: 'bus', text: 'Near the start of a line, the next scheduled time tells you when a bus, tram or trolleybus is already waiting at the terminus. It turns live as soon as it leaves.' },
+  { icon: 'phone', text: 'Every panel with a pull tab works the same way: drag it up for full screen, down to fold it, tap the tab to open it again. On the Lines tab, tapping the map folds the panel instead of closing it.' },
+  { icon: 'pin', text: 'With several stops open, the map zooms to show all of them and their vehicles, and back in when you close some.' },
+  { icon: 'stop', text: 'Several stops open: their cards sit together at the top, each with its own colour and letter, also worn by the band over its arrivals and by its tag on the map.' },
+  { icon: 'stop', text: 'A saved group of stops shows on the map as one star with its number of stops. Closer in, its stops show as usual.' },
+  { icon: 'clock', text: 'A Timetable button on every stop: today’s times of all its lines, or of one line at a time.' },
+  { icon: 'pin', text: 'Metro lines wear the colours of Metrorex’s own map, everywhere in the app.' },
+  { icon: 'bus', text: 'Buses, trams and trolleybuses whose model isn’t known are drawn with STB’s own pictures instead of OpenTB’s red and beige ones.' },
+  { icon: 'pin', text: 'On a line page, All draws the first direction in green and the second in light blue.' },
+  { icon: 'pin', text: 'The map no longer turns grey at its closest zoom. A stop’s vehicle-type buttons are smaller when the map is zoomed out, and each comes out of its own coloured part of the stop (left to right at metro stations).' },
+  { icon: 'clock', text: 'The guide has new pictures and tips (favourites, times past midnight, the SMS ticket timer, full-screen arrivals), and the Romanian texts are simpler.' },
+  { icon: 'bus', text: 'Servers keep the live positions of the lines people opened for 24 hours, then delete them, so reports like “the bus came early” can be checked.' },
+] },
 { version: '0.4.4', date: '2026-11-03', changes: [
   { icon: 'clock', text: "Weekly fleet and AC files: plain letters only (no diacritics), other companies' buses (STV, STCM, Regio Serv) listed with their operator, and a copy of every week in a public GitHub repository, OpenTB-db." },
   { icon: 'phone', text: 'The Android app downloads now live in their own repository, OpenTB-APK.' },

@@ -19,6 +19,7 @@ import type {
 import { MAX_WEATHER_HOURS, useSettings } from './store';
 import { DEVICE_HEADER, deviceId } from './lib/deviceId';
 import { adminHeaders } from './lib/adminKey';
+import { metroColorOf } from './components/mapConfig';
 
 class HttpError extends Error {
   status: number;
@@ -112,17 +113,28 @@ export function fetchStopArrivals(
   return getJSON<StopArrivalsResponse>(
     `/api/v1/stops/${encodeURIComponent(stopId)}/arrivals${qs}`,
     { signal: options.signal },
-  );
+  ).then((r) => ({
+    ...r,
+    lines: r.lines.map((L) => (L.class === 'metro' ? { ...L, color: metroHex(L.name, L.color) } : L)),
+  }));
 }
 
 /* ---------- Routes ---------- */
 
+// Metro lines wear Metrorex's map colours (mapConfig), not the feed's,
+// on every screen: swapped in here, where the lines arrive.
+function metroHex(name: string, feed: string): string {
+  return metroColorOf(name)?.slice(1) ?? feed;
+}
+const metroRoute = (r: Route): Route =>
+  (r.class === 'metro' ? { ...r, route_color: metroHex(r.route_short_name, r.route_color) } : r);
+
 export function fetchRoutes(signal?: AbortSignal): Promise<Route[]> {
-  return getJSON<Route[]>('/api/v1/routes', { signal });
+  return getJSON<Route[]>('/api/v1/routes', { signal }).then((all) => all.map(metroRoute));
 }
 
 export function fetchRoute(routeId: string, signal?: AbortSignal): Promise<Route> {
-  return getJSON<Route>(`/api/v1/routes/${encodeURIComponent(routeId)}`, { signal });
+  return getJSON<Route>(`/api/v1/routes/${encodeURIComponent(routeId)}`, { signal }).then(metroRoute);
 }
 
 export function fetchRouteShape(routeId: string, signal?: AbortSignal): Promise<RouteShapeResponse> {

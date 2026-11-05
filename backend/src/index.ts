@@ -24,6 +24,7 @@ import { startAcSync } from './services/acSync.js';
 import { initDeviceLog } from './services/acDeviceLog.js';
 import { DEVICE_HEADER, deviceContext, initDevices } from './services/devices.js';
 import { initThrottleLog } from './services/throttleLog.js';
+import { initPositionLog } from './services/positionLog.js';
 import { initFeedback } from './services/feedback.js';
 import { startAcExport } from './services/acExport.js';
 import { startFleetRegistry } from './services/fleetRegistry.js';
@@ -255,6 +256,7 @@ async function bootstrap() {
   await initDevices();
   await initAdmins();
   await initThrottleLog();
+  await initPositionLog();
   await initFeedback();
 
   // STB auth refresh + GTFS load run before we open /api/*. The frontend

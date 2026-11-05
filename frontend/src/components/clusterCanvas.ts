@@ -23,8 +23,9 @@ export type ClusterPlace = { key: string; lat: number; lon: number };
 type Bubble = { id: number; lat: number; lon: number; count: number };
 type Drawn = Bubble & { x: number; y: number };
 type Flight = { count: number; from: L.Point; to: L.Point };
-type OnTop = { lat: number; lon: number };
-type Point = { x: number; y: number };
+type OnTop = { lat: number; lon: number; count?: number };
+type Point = { x: number; y: number; count?: number };
+type DrawOnTop = (ctx: CanvasRenderingContext2D, x: number, y: number, count?: number) => void;
 
 // Same grouping distance as the old layer (maxClusterRadius 50 px).
 const RADIUS_PX = 50;
@@ -70,7 +71,7 @@ export class ClusterCanvasLayer extends L.Layer {
   private ink = '#1c2027';
   private onTop: OnTop[] = [];
   private onTopShown: Point[] = [];
-  private drawOnTop: ((ctx: CanvasRenderingContext2D, x: number, y: number) => void) | null = null;
+  private drawOnTop: DrawOnTop | null = null;
   private onTopHit = 0;
 
   constructor(opts: { maxZoom: number; animate: boolean; onSingles: (keys: string[]) => void; pane?: string }) {
@@ -101,7 +102,7 @@ export class ClusterCanvasLayer extends L.Layer {
 
   setAnimate(on: boolean): void { this.animate = on; }
 
-  setOnTop(points: OnTop[], draw: (ctx: CanvasRenderingContext2D, x: number, y: number) => void, hitRadius: number): void {
+  setOnTop(points: OnTop[], draw: DrawOnTop, hitRadius: number): void {
     this.onTop = points;
     this.drawOnTop = draw;
     this.onTopHit = hitRadius;
@@ -203,7 +204,10 @@ export class ClusterCanvasLayer extends L.Layer {
       return { ...b, x: p.x, y: p.y };
     });
     // Only over bubbles: closer in, the map's own markers draw them.
-    this.onTopShown = zoom > this.maxZoom ? [] : this.onTop.map((o) => map.latLngToContainerPoint([o.lat, o.lon]));
+    this.onTopShown = zoom > this.maxZoom ? [] : this.onTop.map((o) => {
+      const p = map.latLngToContainerPoint([o.lat, o.lon]);
+      return { x: p.x, y: p.y, count: o.count };
+    });
     this.paint(this.shown.map((b) => ({ count: b.count, x: b.x, y: b.y })), this.onTopShown);
   }
 
@@ -244,7 +248,7 @@ export class ClusterCanvasLayer extends L.Layer {
     if (!this.sprite || (items.length === 0 && tops.length === 0)) return;
     ctx.setTransform(this.dpr, 0, 0, this.dpr, -this.origin.x * this.dpr, -this.origin.y * this.dpr);
     this.paintBubbles(ctx, this.sprite.canvas, items);
-    if (this.drawOnTop) for (const p of tops) this.drawOnTop(ctx, p.x, p.y);
+    if (this.drawOnTop) for (const p of tops) this.drawOnTop(ctx, p.x, p.y, p.count);
   }
 
   private paintBubbles(ctx: CanvasRenderingContext2D, sprite: HTMLCanvasElement, items: Array<{ count: number; x: number; y: number }>): void {
@@ -311,7 +315,7 @@ export class ClusterCanvasLayer extends L.Layer {
 
     // The places on top ride along with the map.
     const tops = target > this.maxZoom ? [] : this.onTop.map((o) => ({
-      from: map.latLngToContainerPoint([o.lat, o.lon]), to: to(o.lat, o.lon),
+      from: map.latLngToContainerPoint([o.lat, o.lon]), to: to(o.lat, o.lon), count: o.count,
     }));
     const start = performance.now();
     const step = (now: number) => {
@@ -321,7 +325,7 @@ export class ClusterCanvasLayer extends L.Layer {
         count: f.count,
         x: f.from.x + (f.to.x - f.from.x) * t,
         y: f.from.y + (f.to.y - f.from.y) * t,
-      })), tops.map((f) => ({ x: f.from.x + (f.to.x - f.from.x) * t, y: f.from.y + (f.to.y - f.from.y) * t })));
+      })), tops.map((f) => ({ x: f.from.x + (f.to.x - f.from.x) * t, y: f.from.y + (f.to.y - f.from.y) * t, count: f.count })));
       if (k < 1) this.frame = requestAnimationFrame(step);
     };
     this.frame = requestAnimationFrame(step);

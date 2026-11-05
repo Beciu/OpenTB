@@ -72,6 +72,15 @@ type BadgeSet = { stop: Stop; modes: StopMode[]; markers: L.Marker[] };
 
 const isMetro = (s: Stop) => !!s.classes?.includes('metro');
 
+// Badges are full size (BADGE) from FULL_SIZE_ZOOM in, three steps short
+// of the map's closest zoom, and never grow past it; further out they
+// shrink with the map, so they don't cover the streets around the stop.
+const FULL_SIZE_ZOOM = 16;
+export function badgeScale(zoom: number): number {
+  const z = Math.round(zoom);
+  return z >= FULL_SIZE_ZOOM ? 1 : z === FULL_SIZE_ZOOM - 1 ? 0.75 : 0.6;
+}
+
 export function ModeBadges({ stops, selectedId, selectedMode, onPickMode, drawn }: Props) {
   const map = useMap();
   // Handlers set up once read the latest props from here.
@@ -99,11 +108,32 @@ export function ModeBadges({ stops, selectedId, selectedMode, onPickMode, drawn 
       return sel ? SELECTED_RADIUS : STOP_RADIUS;
     };
 
+    // Where each badge sits, and the point of the stop it glides out of:
+    // a ring stop's badges leave from their own arc of the ring; a metro
+    // sign's from their own upright band, left to right (M1 yellow, M2
+    // blue, M3 red at Piața Unirii), fanned over the sign's top.
     const spots = (stop: Stop, n: number) => {
       const dot = dotOf(stop);
+      const k = badgeScale(map.getZoom());
       // Four badges need a little more room to sit side by side.
-      const reach = dot + GAP + BADGE / 2 + (n > 3 ? 6 : 0);
-      return segments(n).map((p) => ({ dx: Math.cos(p.centre) * reach, dy: Math.sin(p.centre) * reach }));
+      const reach = dot + GAP + (BADGE * k) / 2 + (n > 3 ? 6 * k : 0);
+      if (isMetro(stop)) {
+        return Array.from({ length: n }, (_, i) => {
+          const a = Math.PI + ((i + 0.5) * Math.PI) / n;
+          return { dx: Math.cos(a) * reach, dy: Math.sin(a) * reach, sx: -dot + ((i + 0.5) * 2 * dot) / n, sy: 0 };
+        });
+      }
+      return segments(n).map((p) => ({
+        dx: Math.cos(p.centre) * reach, dy: Math.sin(p.centre) * reach,
+        sx: Math.cos(p.centre) * dot, sy: Math.sin(p.centre) * dot,
+      }));
+    };
+    const place = (disc: HTMLElement, at: { dx: number; dy: number; sx: number; sy: number }) => {
+      disc.style.setProperty('--dx', `${at.dx.toFixed(1)}px`);
+      disc.style.setProperty('--dy', `${at.dy.toFixed(1)}px`);
+      disc.style.setProperty('--sx', `${at.sx.toFixed(1)}px`);
+      disc.style.setProperty('--sy', `${at.sy.toFixed(1)}px`);
+      disc.style.setProperty('--s', String(badgeScale(map.getZoom())));
     };
 
     const discOf = (m: L.Marker) => m.getElement()?.firstElementChild as HTMLElement | null | undefined;
@@ -117,12 +147,13 @@ export function ModeBadges({ stops, selectedId, selectedMode, onPickMode, drawn 
           className: 'opentb-mode-badge',
           iconSize: [0, 0],
           html: `<div class="opentb-mode-badge-disc" data-stop="${stop.stop_id}" data-mode="${mode}" style="background:${color};--mode:${color};`
-            + `--dx:${at[i].dx.toFixed(1)}px;--dy:${at[i].dy.toFixed(1)}px;transition-delay:${i * STAGGER_MS}ms">`
+            + `transition-delay:${i * STAGGER_MS}ms">`
             + `${modeIconSvg(isMetroLine(mode) ? 'metro' : mode, color, Math.round(BADGE * 0.64))}</div>`,
         });
         const marker = L.marker([stop.stop_lat, stop.stop_lon], {
           icon, pane: PANE, keyboard: false, bubblingMouseEvents: false,
         });
+        marker.on('add', () => { const d = discOf(marker); if (d) place(d, at[i]); });
         marker.on('click', (e) => tapThenAct(map, e, () => live.current.onPickMode(stop, mode)));
         return marker.addTo(map);
       });
@@ -172,8 +203,9 @@ export function ModeBadges({ stops, selectedId, selectedMode, onPickMode, drawn 
         }
       }
       const drawnAlone = (s: Stop) => near || !!drawnNow?.lone.has(`s:${s.stop_id}`);
+      const badge = BADGE * badgeScale(map.getZoom());
       const clear = (s: Stop, p: { x: number; y: number }) => obstacles.every((o) =>
-        o.key === `s:${s.stop_id}` || Math.hypot(p.x - o.x, p.y - o.y) >= BADGE / 2 + o.r + OBSTACLE_CLEARANCE);
+        o.key === `s:${s.stop_id}` || Math.hypot(p.x - o.x, p.y - o.y) >= badge / 2 + o.r + OBSTACLE_CLEARANCE);
       const view = map.getBounds().pad(0.05);
       const size = map.getSize();
       const mid = { x: size.x / 2, y: size.y / 2 };
@@ -193,7 +225,7 @@ export function ModeBadges({ stops, selectedId, selectedMode, onPickMode, drawn 
       for (const { s } of inView) {
         const mine = addSpots(s, badgeModes(s).length, CLEARANCE);
         const fits = mine.every((p) => clear(s, p)
-          && placed.every((q) => Math.hypot(p.x - q.x, p.y - q.y) >= BADGE + Math.max(p.room, q.room)));
+          && placed.every((q) => Math.hypot(p.x - q.x, p.y - q.y) >= badge + Math.max(p.room, q.room)));
         if (!fits) continue;
         placed.push(...mine);
         idle.push(build(s));
@@ -226,8 +258,7 @@ export function ModeBadges({ stops, selectedId, selectedMode, onPickMode, drawn 
       const at = spots(pinned.stop, pinned.modes.length);
       pinned.markers.forEach((m, i) => {
         const disc = discOf(m);
-        disc?.style.setProperty('--dx', `${at[i].dx.toFixed(1)}px`);
-        disc?.style.setProperty('--dy', `${at[i].dy.toFixed(1)}px`);
+        if (disc) place(disc, at[i]);
         const el = m.getElement();
         el?.classList.toggle('is-active', mode === pinned!.modes[i]);
         el?.classList.toggle('is-dim', mode != null && mode !== pinned!.modes[i]);
@@ -254,9 +285,12 @@ export function ModeBadges({ stops, selectedId, selectedMode, onPickMode, drawn 
     // lag behind it: take them away at once. Pinned ones are markers and
     // follow the zoom.
     const onZoomStart = () => { if (timer) clearTimeout(timer); hideIdle(false); };
+    // The pinned badges take the new zoom's size and reach.
+    const onZoomEnd = () => sync();
     const onMoveStart = () => { if (timer) clearTimeout(timer); hideIdle(true); };
 
     map.on('zoomstart', onZoomStart);
+    map.on('zoomend', onZoomEnd);
     map.on('movestart', onMoveStart);
     map.on('moveend', wait);
     box.addEventListener('pointerdown', onPointerDown);
@@ -275,6 +309,7 @@ export function ModeBadges({ stops, selectedId, selectedMode, onPickMode, drawn 
       syncRef.current = () => {};
       refreshRef.current = () => {};
       map.off('zoomstart', onZoomStart);
+      map.off('zoomend', onZoomEnd);
       map.off('movestart', onMoveStart);
       map.off('moveend', wait);
       box.removeEventListener('pointerdown', onPointerDown);

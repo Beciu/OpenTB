@@ -7,6 +7,7 @@ import { useEffect, useState } from 'react';
 import type { OpeningHours, TicketOffice } from '../types';
 import { useT, type Translate } from '../lib/i18n';
 import { TicketIcon } from './TicketsPanel';
+import { Sheet, type SheetFold } from './Sheet';
 
 type Props = {
   office: TicketOffice;
@@ -98,7 +99,7 @@ function currentStatus(hours: TicketOffice['hours'], t: Translate): Status {
   return { text: t('Closed'), tone: 'danger' };
 }
 
-export function TicketOfficePanel({ office, onClose, onBuyTicket }: Props) {
+export function TicketOfficePanel({ office, onClose, onBuyTicket, ...fold }: Props & SheetFold) {
   const t = useT();
   // Re-evaluate "open now" as the clock moves while the panel is open.
   const [, setTick] = useState(0);
@@ -115,28 +116,13 @@ export function TicketOfficePanel({ office, onClose, onBuyTicket }: Props) {
     'var(--color-text-3)';
 
   return (
-    <aside
-      className="
-        opentb-scroll
-        pointer-events-auto z-10
-        bg-[color:var(--color-canvas-2)]
-        border-t border-[color:var(--color-line)] md:border-t-0 md:border-l
-        text-[color:var(--color-text-1)]
-        w-full md:w-[420px] md:h-full
-        max-h-[60dvh] md:max-h-none
-        overflow-y-auto overscroll-contain
-        rounded-t-2xl md:rounded-none
-        shadow-[0_-12px_32px_-8px_rgba(0,0,0,0.6)] md:shadow-none
-        pb-[env(safe-area-inset-bottom)] md:pb-0
-      "
-    >
-      <header className="
-        sticky top-0 z-10
-        bg-[color:var(--color-canvas-2)]
-        border-b border-[color:var(--color-line-soft)]
-        px-4 py-3 desktop:py-2
-        flex items-start justify-between gap-3
-      ">
+    <Sheet
+      {...fold}
+      title={office.name}
+      showLabel={t('Show panel')}
+      hideLabel={t('Minimise panel')}
+      headerClassName="px-4 py-3 desktop:py-2 items-start gap-3"
+      header={(
         <div className="min-w-0">
           <p className="text-[12px] desktop:text-[11px] text-[color:var(--color-text-3)]">
             {office.kind === 'machine' ? t('Ticket machine') : t('Ticket office')}
@@ -150,11 +136,13 @@ export function TicketOfficePanel({ office, onClose, onBuyTicket }: Props) {
             </p>
           )}
         </div>
+      )}
+      actions={(
         <button
           onClick={onClose}
           aria-label={t('Close')}
           className="
-            shrink-0 -mr-1
+            shrink-0
             w-11 h-11 desktop:w-9 desktop:h-9 rounded-full
             text-[color:var(--color-text-2)] hover:text-[color:var(--color-text-1)]
             hover:bg-[color:var(--color-surface)]
@@ -163,7 +151,8 @@ export function TicketOfficePanel({ office, onClose, onBuyTicket }: Props) {
         >
           <CloseIcon />
         </button>
-      </header>
+      )}
+    >
 
       <div className="px-4 py-3 space-y-3">
         <div className="card p-3 flex items-center gap-2.5">
@@ -223,7 +212,7 @@ export function TicketOfficePanel({ office, onClose, onBuyTicket }: Props) {
           </div>
         )}
       </div>
-    </aside>
+    </Sheet>
   );
 }
 

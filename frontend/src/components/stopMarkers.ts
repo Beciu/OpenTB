@@ -79,7 +79,10 @@ export type PlaceLook =
   | { kind: 'metro'; colors: string[] }
   | { kind: 'office' }
   | { kind: 'machine' }
-  | { kind: 'favourite' };
+  | { kind: 'favourite' }
+  // A saved group of stops (favourites): one star with its stop count,
+  // between its stops, while zoomed out (MapView).
+  | { kind: 'group'; count: number };
 
 export function stopLook(s: Stop): PlaceLook {
   if (s.classes?.includes('metro')) return { kind: 'metro', colors: metroLineColors(s.metro_lines) };
@@ -92,6 +95,7 @@ export const FAVOURITE_LOOK: PlaceLook = { kind: 'favourite' };
 
 export function sameLook(a: PlaceLook, b: PlaceLook): boolean {
   if (a.kind !== b.kind) return false;
+  if (a.kind === 'group' && b.kind === 'group') return a.count === b.count;
   const ca = 'colors' in a ? a.colors : [];
   const cb = 'colors' in b ? b.colors : [];
   return ca.length === cb.length && ca.every((c, i) => c === cb[i]);
@@ -108,7 +112,7 @@ export function placeOptions(look: PlaceLook, selected: boolean): PlaceOptions {
     // `weight` only widens Leaflet's redraw box to cover the sign's shadow.
     return { look, selected, radius: selected ? METRO_SELECTED_RADIUS : METRO_RADIUS, weight: 4, color: PAPER, fillOpacity: 1 };
   }
-  if (look.kind === 'favourite') {
+  if (look.kind === 'favourite' || look.kind === 'group') {
     // `weight` only widens Leaflet's redraw box to cover the star's points
     // and shadow.
     return { look, selected, radius: selected ? ICON_SELECTED_RADIUS : ICON_RADIUS, weight: selected ? 10 : 6, color: PAPER, fillOpacity: 1 };
@@ -305,12 +309,36 @@ function drawStar(ctx: CanvasRenderingContext2D, x: number, y: number, rad: numb
   ctx.fill(starPath);
 }
 
-// The favourite star on another canvas (the bubbles' layer paints the
-// favourites over them), at its unselected size.
-export const FAVOURITE_HIT_RADIUS = ICON_RADIUS + 2;
-export function drawFavouriteStar(ctx: CanvasRenderingContext2D, x: number, y: number): void {
+// A saved group: the star, with its stop count on a small dark disc at
+// its upper right.
+function drawGroupStar(ctx: CanvasRenderingContext2D, x: number, y: number, rad: number, count: number, selected: boolean): void {
   ctx.save();
-  drawStar(ctx, x, y, ICON_RADIUS, false);
+  drawStar(ctx, x, y, rad, selected);
+  ctx.restore();
+  const r = Math.max(6, rad * 0.62);
+  const cx = x + rad * 0.95;
+  const cy = y - rad * 0.8;
+  ctx.beginPath();
+  ctx.arc(cx, cy, r, 0, 2 * Math.PI);
+  ctx.fillStyle = '#1C2027';
+  ctx.fill();
+  ctx.lineWidth = 1.5;
+  ctx.strokeStyle = PAPER;
+  ctx.stroke();
+  ctx.fillStyle = '#FFFFFF';
+  ctx.font = `700 ${Math.round(r * 1.35)}px sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(String(count), cx, cy + 0.5);
+}
+
+// The favourite star on another canvas (the bubbles' layer paints the
+// favourites over them), at its unselected size; a group's with its count.
+export const FAVOURITE_HIT_RADIUS = ICON_RADIUS + 2;
+export function drawFavouriteStar(ctx: CanvasRenderingContext2D, x: number, y: number, count?: number): void {
+  ctx.save();
+  if (count) drawGroupStar(ctx, x, y, ICON_RADIUS, count, false);
+  else drawStar(ctx, x, y, ICON_RADIUS, false);
   ctx.restore();
 }
 
@@ -326,6 +354,7 @@ function drawPlace(this: CanvasInternals): void {
   if (o.look.kind === 'ring') drawSplit(ctx, x, y, rad, o, o.look.colors);
   else if (o.look.kind === 'metro') drawMetro(ctx, x, y, rad, o.look.colors, o.selected);
   else if (o.look.kind === 'favourite') drawStar(ctx, x, y, rad, o.selected);
+  else if (o.look.kind === 'group') drawGroupStar(ctx, x, y, rad, o.look.count, o.selected);
   else drawIcon(ctx, x, y, rad, o.look.kind, o.selected);
   ctx.restore();
 }

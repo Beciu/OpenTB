@@ -6,7 +6,7 @@
 // turned into hyphens, so no lookup table is kept here:
 //   model "V3A-93 PPC"            → v3a-93-ppc.png
 //   model + fleet "Bucur LF" #401 → bucur-lf-401.gif (one-off livery)
-//   class "tram"                  → tram.png (no model known)
+//   class "tram"                  → tram.gif (no model known)
 // Any image format works; the extension is ignored when matching.
 //
 // Sprites are drawn at different pixel scales, and trams/trolleybuses
