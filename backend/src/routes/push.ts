@@ -4,6 +4,7 @@ import { db } from '../db/client.js';
 import { pushSubscriptions } from '../db/schema.js';
 import { config } from '../config.js';
 import { APP_ENDPOINT, cleanPrefs, pushEnabled, sendTest, takeInbox } from '../services/pushNotify.js';
+import { DEVICE_HEADER, cleanDeviceId } from '../services/devices.js';
 
 // Favourite-stop notifications (services/pushNotify).
 //   GET    /push/key           the server's public key, to subscribe with
@@ -57,11 +58,13 @@ pushRouter.put('/push/subscription', async (c) => {
     return c.json({ error: 'INVALID_SUBSCRIPTION' }, 400);
   }
   const lang = body?.lang === 'en' ? 'en' : 'ro';
+  // Which device it is on: an admin can message one device (deviceMessages).
+  const deviceId = cleanDeviceId(c.req.header(DEVICE_HEADER));
   await db.insert(pushSubscriptions)
-    .values({ endpoint, p256dh, auth, prefs, lang })
+    .values({ endpoint, p256dh, auth, prefs, lang, deviceId })
     .onConflictDoUpdate({
       target: pushSubscriptions.endpoint,
-      set: { p256dh, auth, prefs, lang, updatedAt: sql`now()` },
+      set: { p256dh, auth, prefs, lang, updatedAt: sql`now()`, ...(deviceId ? { deviceId } : {}) },
     });
   return c.json({ ok: true });
 });

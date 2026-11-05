@@ -695,6 +695,35 @@ const RO: Record<string, string> = {
   '{used} of 10 MB': '{used} din 10 MB',
   'Files can be 10 MB in all.': 'Fișierele pot avea cel mult 10 MB în total.',
   'Remove {name}': 'Elimină {name}',
+  // --- Messages to one device (components/DeviceMessages)
+  'Message a device': 'Mesaj către un dispozitiv',
+  'A message from {name}': 'Un mesaj de la {name}',
+  'A message for you': 'Un mesaj pentru tine',
+  'Couldn’t load the picture': 'Imaginea nu s-a putut încărca',
+  '{n} more': 'Încă {n}',
+  'Next': 'Următorul',
+  'To': 'Către',
+  'Pick a device': 'Alege un dispozitiv',
+  'no notifications': 'fără notificări',
+  'Your message (optional with a picture)': 'Mesajul tău (opțional, dacă trimiți o imagine)',
+  'Message': 'Mesaj',
+  'Pictures can be 10 MB at most.': 'Imaginea poate avea cel mult 10 MB.',
+  'Change picture': 'Schimbă imaginea',
+  'Add a GIF or picture': 'Adaugă un GIF sau o imagine',
+  'Also send a notification': 'Trimite și o notificare',
+  'This device has notifications off: the message shows the next time OpenTB opens there.': 'Dispozitivul are notificările oprite. Mesajul apare când OpenTB se deschide data viitoare pe el.',
+  'It shows full screen the next time OpenTB opens on that device.': 'Mesajul apare pe tot ecranul când OpenTB se deschide data viitoare pe acel dispozitiv.',
+  'Sent to {name}, with a notification. It shows when OpenTB opens there.': 'Trimis către {name}, cu notificare. Apare când OpenTB se deschide pe el.',
+  'Sent to {name}. It shows when OpenTB opens there.': 'Trimis către {name}. Apare când OpenTB se deschide pe el.',
+  'Sent': 'Trimise',
+  'from {name}': 'de la {name}',
+  'Seen {time}': 'Văzut {time}',
+  'Not seen yet': 'Nevăzut încă',
+  'Hide picture': 'Ascunde imaginea',
+  'Show picture': 'Arată imaginea',
+  'Take back': 'Retrage',
+  'Only for admins.': 'Doar pentru administratori.',
+  'Send one device a message with a GIF or picture, by its name (Settings, for admins). It shows full screen the next time OpenTB opens there, with a notification if it has them on.': 'Trimite unui dispozitiv, după nume, un mesaj cu un GIF sau o imagine (Setări, pentru administratori). Mesajul apare pe tot ecranul când OpenTB se deschide data viitoare pe el, cu notificare dacă are notificările pornite.',
   'Couldn’t open': 'Nu s-a deschis',
   'Add stop': 'Adaugă stație',
   'Other stops here ({n})': 'Alte stații de aici ({n})',
@@ -707,6 +736,11 @@ const RO: Record<string, string> = {
   'A stop’s Timetable no longer closes by itself, and it looks like a line’s: the next departure first, then the day hour by hour. With several stops open, pick the stop at the top.': 'Programul unei stații nu se mai închide singur și arată ca programul unei linii: întâi următoarea plecare, apoi ziua, oră cu oră. Dacă ai mai multe stații deschise, alege stația sus.',
   'Several stops open: “Show on map” on a card shows only that stop, its lines and vehicles. Press it again to see all the stops.': 'Când ai mai multe stații deschise, „Arată pe hartă” de pe un card arată doar acea stație, cu liniile și vehiculele ei. Apasă din nou ca să vezi toate stațiile.',
   'Tap a vehicle’s picture in the arrivals to see it up close on the map.': 'Atinge imaginea unui vehicul din sosiri ca să-l vezi de aproape pe hartă.',
+  'A stop’s Timetable scrolls on phones again, and picking a line in it no longer closes the stop.': 'Orarul unei stații se poate derula din nou pe telefon. Dacă alegi o linie în el, stația nu se mai închide.',
+  'Tap anywhere on a vehicle’s card in the arrivals to see it up close in the middle of the map, on the Lines tab too.': 'Atinge oriunde pe cardul unui vehicul din sosiri ca să-l vezi de aproape, în mijlocul hărții. Merge și în fila Linii.',
+  'At metro stations on several lines, the colours of the M sign sit in the same order as the line buttons around it.': 'La stațiile de metrou cu mai multe linii, culorile semnului M sunt în aceeași ordine ca butoanele liniilor din jurul lui.',
+  'With several stops open, the vehicle type buttons around them stay hidden.': 'Când ai mai multe stații deschise, butoanele cu tipul de vehicul din jurul lor nu mai apar.',
+  'The orange machine’s picture now shows where to hold the card: under the screen, just above the round reader.': 'Imaginea taxatorului portocaliu arată acum unde ții cardul: sub ecran, chiar deasupra cititorului rotund.',
   'Saved groups of stops no longer show as a star on the map; open them from the favourites button.': 'Grupurile de stații salvate nu mai apar ca stea pe hartă. Le deschizi din butonul de favorite.',
   'Close {name}': 'Închide {name}',
   'Tap a stop to add it': 'Atinge o stație ca s-o adaugi',
@@ -840,7 +874,7 @@ const RO: Record<string, string> = {
   'Open “Buy your ticket on board”.':
     'Deschide „Cumpără bilet din vehicul”.',
   'Pick the machine you see in the vehicle, yellow or orange, and follow the pictures.':
-    'Alege aparatul pe care îl vezi în vehicul, galben sau portocaliu, și urmează imaginile.',
+    'Alege taxatorul pe care îl vezi în vehicul, galben sau portocaliu, și urmează imaginile.',
   'Open a stop and tap its star to save it.':
     'Deschide o stație și atinge steaua ca s-o salvezi.',
   'The star at the top of the map lists your stops. Tap one to open it.':
@@ -965,11 +999,11 @@ const RO: Record<string, string> = {
 
   // --- Paying on board (OnBoardGuide)
   'Buy your ticket on board': 'Cumpără bilet din vehicul',
-  'How to use the yellow and orange machines, step by step': 'Cum folosești aparatele galbene și portocalii, pas cu pas',
+  'How to use the yellow and orange machines, step by step': 'Cum folosești taxatoarele galbene și portocalii, pas cu pas',
   'Pay on board': 'Plata în vehicul',
   'Buses, trams and trolleybuses have one of these machines next to the doors. Only the yellow one takes bank cards.':
-    'Autobuzele, tramvaiele și troleibuzele au lângă uși unul dintre aceste aparate. Doar cel galben primește carduri bancare.',
-  'Yellow machine': 'Aparatul galben',
+    'Autobuzele, tramvaiele și troleibuzele au lângă uși unul dintre aceste taxatoare. Doar cel galben primește carduri bancare.',
+  'Yellow machine': 'Taxatorul galben',
   'Bank card, phone, watch or STB card': 'Card bancar, telefon, ceas sau card STB',
   'Hold your card or phone flat on the card symbol.': 'Ține cardul sau telefonul lipit de simbolul cardului.',
   'Wait for the green screen: “Călătorie plăcută!”. You have paid for one journey ({price}).':
@@ -980,20 +1014,20 @@ const RO: Record<string, string> = {
     'Plătești și pentru altcineva? Apasă +, apoi ține din nou cardul lipit. Câte o dată pentru fiecare persoană.',
   'Red screen? The payment did not go through. Try again with another card or your phone.':
     'Ecran roșu? Plata nu a trecut. Încearcă din nou cu alt card sau cu telefonul.',
-  'Orange machine': 'Aparatul portocaliu',
+  'Orange machine': 'Taxatorul portocaliu',
   'STB card only, no bank cards': 'Doar card STB, fără carduri bancare',
-  'Hold your STB card flat over the round reader: half on it, half above it. Held like this, it is read at the first try.':
-    'Ține cardul STB drept peste cititorul rotund: jumătate pe el, jumătate deasupra lui. Ținut așa, e citit din prima.',
+  'Hold your STB card flat under the screen, just above the round reader, not on it. Held like this, it is read at the first try.':
+    'Ține cardul STB drept sub ecran, chiar deasupra cititorului rotund, nu pe el. Ținut așa, e citit din prima.',
   'Wait for the beep, the green light and “Călătorie plăcută!”.': 'Așteaptă semnalul sonor, lumina verde și mesajul „Călătorie plăcută!”.',
-  'Travelling with others? Press 2, then hold your card on it again. Once for each person.':
-    'Călătorești cu alții? Apasă 2, apoi ține din nou cardul lipit. Câte o dată pentru fiecare persoană.',
-  'To see what is left on your card, press 1, then hold your card on it.':
-    'Ca să vezi ce ți-a rămas pe card, apasă 1, apoi ține cardul lipit.',
+  'Travelling with others? Press 2, then hold your card just above the reader again. Once for each person.':
+    'Călătorești cu alții? Apasă 2, apoi ține din nou cardul chiar deasupra cititorului. Câte o dată pentru fiecare persoană.',
+  'To see what is left on your card, press 1, then hold your card just above the reader.':
+    'Ca să vezi ce ți-a rămas pe card, apasă 1, apoi ține cardul chiar deasupra cititorului.',
   'No STB card? Pay with your bank card or phone on the yellow machine.':
-    'N-ai card STB? Plătește cu cardul bancar sau cu telefonul la aparatul galben.',
-  'Which machine do you see on board?': 'Ce aparat vezi în vehicul?',
+    'N-ai card STB? Plătește cu cardul bancar sau cu telefonul la taxatorul galben.',
+  'Which machine do you see on board?': 'Ce taxator vezi în vehicul?',
   'Red screen with a long beep, saying “Repetați validarea la același validator”? The card was not read fully. Hold it again on the same machine, not another one, until it shows “Card deja validat”: then you have paid. Other red messages (card expired, transaction refused) mean a problem with the card: pay on the yellow machine instead.':
-    'Ecran roșu, cu un bip lung și mesajul „Repetați validarea la același validator”? Cardul nu a fost citit complet. Ține-l din nou pe același aparat, nu pe altul, până apare „Card deja validat”. Atunci ai plătit. Alte mesaje roșii (card expirat, tranzacție refuzată) arată o problemă cu cardul. În acest caz, plătește la aparatul galben.',
+    'Ecran roșu, cu un bip lung și mesajul „Repetați validarea la același validator”? Cardul nu a fost citit complet. Ține-l din nou pe același taxator, nu pe altul, până apare „Card deja validat”. Atunci ai plătit. Alte mesaje roșii (card expirat, tranzacție refuzată) arată o problemă cu cardul. În acest caz, plătește la taxatorul galben.',
   'If you need it': 'Dacă ai nevoie',
   'Drawings by OpenTB, based on STB’s instructions.': 'Desene OpenTB, după instrucțiunile STB.',
   'STB’s own instructions': 'Instrucțiunile STB',

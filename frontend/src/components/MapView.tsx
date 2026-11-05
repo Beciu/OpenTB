@@ -8,6 +8,7 @@ import { ClusterCanvasLayer } from './clusterCanvas';
 import { useSettings } from '../store';
 import { useFavourites } from '../lib/favourites';
 import { ModeBadges } from './ModeBadges';
+import { FocusVehicle } from './FocusVehicle';
 import { FastZoom } from './FastZoom';
 import { cancelTapOf, delayTap, tapThenAct } from '../lib/mapTap';
 import { OneFingerZoom } from './OneFingerZoom';
@@ -598,38 +599,6 @@ function TrackSize() {
     ro.observe(map.getContainer());
     return () => ro.disconnect();
   }, [map]);
-  return null;
-}
-
-const FOCUS_VEHICLE_ZOOM = 18;
-function FocusVehicle({ target, sheetFolded }: { target: { key: number; lat: number; lon: number }; sheetFolded: boolean }) {
-  const map = useMap();
-  const flown = useRef<number | null>(null);
-  const userMoved = useRef(false);
-  // A pan for the vehicle's next position would cut the first flight
-  // short, far from the vehicle: they wait for it to land.
-  const flying = useRef(false);
-  useEffect(() => {
-    const take = () => { userMoved.current = true; };
-    map.on('dragstart', take);
-    return () => { map.off('dragstart', take); };
-  }, [map]);
-  const { key, lat, lon } = target;
-  useEffect(() => {
-    const first = flown.current !== key;
-    if (first) { flown.current = key; userMoved.current = false; }
-    if (userMoved.current || (!first && flying.current)) return;
-    // On phones the panel covers the bottom of the map: the vehicle goes
-    // to the middle of what is left above it.
-    const sheetPx = map.getSize().x < 768 ? (sheetFolded ? 84 : Math.round(window.innerHeight * 0.6)) : 0;
-    const zoom = first ? FOCUS_VEHICLE_ZOOM : map.getZoom();
-    const centre = map.unproject(map.project([lat, lon], zoom).add([0, sheetPx / 2]), zoom);
-    if (first) {
-      flying.current = true;
-      map.once('moveend', () => { flying.current = false; });
-      map.flyTo(centre, zoom, { duration: 0.8 });
-    } else map.panTo(centre, { animate: true, duration: 0.6 });
-  }, [map, key, lat, lon, sheetFolded]);
   return null;
 }
 

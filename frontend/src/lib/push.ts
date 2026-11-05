@@ -10,6 +10,7 @@ import { STOP_NOTIFY_DEFAULT, useSettings } from '../store';
 import { useFavourites } from './favourites';
 import { resolveLang } from './i18n';
 import { isAndroidApp, tellApp } from './androidApp';
+import { DEVICE_HEADER, deviceId } from './deviceId';
 
 export type PushState = 'unsupported' | 'denied' | 'ok' | 'failed';
 
@@ -123,7 +124,8 @@ async function save(sub: PushSubscription): Promise<boolean> {
 async function saveJSON(subscription: unknown): Promise<boolean> {
   const res = await fetch('/api/v1/push/subscription', {
     method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
+    // Which device it is on: an admin can message one device.
+    headers: { 'Content-Type': 'application/json', [DEVICE_HEADER]: deviceId },
     body: JSON.stringify({ subscription, prefs: prefsPayload(), lang: resolveLang(useSettings.getState().language) }),
   });
   return res.ok;

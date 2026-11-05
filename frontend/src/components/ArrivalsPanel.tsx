@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { inkOn } from '../lib/ink';
 import { Link } from 'react-router-dom';
 import DOMPurify from 'dompurify';
@@ -124,6 +125,8 @@ type Props = {
   onActivate?: (stop: Stop) => void;
   // A live vehicle's picture tapped: the map goes to it (MapPage).
   onPickVehicle?: (line: { id: string | number; name: string }, fleet: string) => void;
+  // Whether that vehicle is on the map to be shown; all are when absent.
+  canPickVehicle?: (line: { id: string | number; name: string }, fleet: string) => boolean;
   onRemove?: (stopId: string) => void;
   // Picking another stop on the map to open as well.
   onAddStop?: () => void;
@@ -241,7 +244,7 @@ function useLineNotices(): Map<string, LineNotice> {
 export function ArrivalsPanel({
   stopId, stopClasses, regionalBus, metroLines, loading, error, data, timetableOnly = false, onClose, dataUpdatedAt, refreshMs, mode, modeColor,
   onClearMode, minimized = false, onMinimizedChange, expanded = false, onExpandedChange,
-  sections, activeId, soloId = null, onActivate, onPickVehicle, onRemove, onAddStop, siblings = 0, onAddSiblings, full = false, maxStops = 4,
+  sections, activeId, soloId = null, onActivate, onPickVehicle, canPickVehicle, onRemove, onAddStop, siblings = 0, onAddSiblings, full = false, maxStops = 4,
 }: Props) {
   const t = useT();
   const noticeByLine = useLineNotices();
@@ -256,10 +259,15 @@ export function ArrivalsPanel({
     ? group.map((g, i) => ({ stop: g.stop, lines: (g.stop.stop_id === activeId ? data : g.state.data)?.lines ?? [], tag: openStopTag(i) }))
     : data ? [{ stop: data.stop, lines: data.lines }] : [];
   const hasTimetable = timetableStops.some((s) => s.lines.length > 0);
+  const pickCtx = useMemo(() => (onPickVehicle ? { go: onPickVehicle, can: canPickVehicle } : null), [onPickVehicle, canPickVehicle]);
   return (
-    <PickVehicle.Provider value={onPickVehicle ?? null}>
-    {timetableOpen && hasTimetable && (
-      <StopTimetable stops={timetableStops} initialStopId={activeId ?? data?.stop.stop_id ?? ''} onClose={() => setTimetableOpen(false)} />
+    <PickVehicle.Provider value={pickCtx}>
+    {/* On document.body: on phones the panel's wrapper lets touches through
+        to the map (pointer-events: none), and the sheet took that on, so
+        it wouldn't scroll and a tap on a chip closed the stop. */}
+    {timetableOpen && hasTimetable && createPortal(
+      <StopTimetable stops={timetableStops} initialStopId={activeId ?? data?.stop.stop_id ?? ''} onClose={() => setTimetableOpen(false)} />,
+      document.body,
     )}
     <Sheet
       minimized={minimized}
@@ -390,7 +398,7 @@ export function ArrivalsPanel({
 }
 
 // A live vehicle's picture tapped in the list: the map shows it (MapPage).
-const PickVehicle = createContext<Props['onPickVehicle'] | null>(null);
+const PickVehicle = createContext<{ go: NonNullable<Props['onPickVehicle']>; can?: Props['canPickVehicle'] } | null>(null);
 
 // The stop's letter on its colour (lib/openStops).
 function StopLetter({ tag, size = 22 }: { tag: { letter: string; color: string }; size?: number }) {
@@ -763,8 +771,22 @@ function VehicleCard({ entry, line, t }: { entry: UpcomingEntry; line: ArrivalLi
       <WheelchairIcon size={12} />
     </span>
   ) : null;
+  // The whole card puts its vehicle in the middle of the map.
+  // Only a vehicle the map draws (canPick): another line's on the Lines tab isn't.
+  const onPick = pick && entry.fleet && (!pick.can || pick.can(line, entry.fleet))
+    ? () => pick.go(line, entry.fleet!) : null;
+  const pickLabel = entry.fleet ? t('Show #{fleet} on the map', { fleet: entry.fleet }) : undefined;
   return (
-    <li className="@container card px-3 py-2 grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 items-start">
+    <li
+      className={`@container card px-3 py-2 grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 items-start ${onPick ? 'cursor-pointer hover:bg-[color:var(--color-surface-2)] transition-colors' : ''}`}
+      {...(onPick && {
+        role: 'button',
+        tabIndex: 0,
+        title: pickLabel,
+        onClick: onPick,
+        onKeyDown: (e: React.KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onPick(); } },
+      })}
+    >
       <div className="min-w-0 flex flex-col gap-1">
         <div className="h-[30px] flex items-center gap-2 whitespace-nowrap">
           <span className="text-[18px] desktop:text-[17px] font-bold tabular-nums leading-none text-[color:var(--color-text-1)]">
@@ -802,22 +824,9 @@ function VehicleCard({ entry, line, t }: { entry: UpcomingEntry; line: ArrivalLi
       </div>
       <div className="flex flex-col items-end gap-1 text-right">
         <div className="h-[30px] flex items-center">
-          {pick && entry.fleet ? (
-            <button
-              type="button"
-              onClick={() => pick(line, entry.fleet!)}
-              aria-label={t('Show #{fleet} on the map', { fleet: entry.fleet })}
-              title={t('Show #{fleet} on the map', { fleet: entry.fleet })}
-              className="flex items-center justify-end rounded-[8px] hover:bg-[color:var(--color-surface-2)] transition-colors"
-              style={{ width: VEHICLE_BOX_W }}
-            >
-              <VehicleGlyph model={entry.model} fleet={entry.fleet} cls={line.class} bodyPx={GLYPH_BODY_PX} />
-            </button>
-          ) : (
-            <span className="flex items-center justify-end" style={{ width: VEHICLE_BOX_W }}>
-              <VehicleGlyph model={entry.model} fleet={entry.fleet} cls={line.class} bodyPx={GLYPH_BODY_PX} />
-            </span>
-          )}
+          <span className="flex items-center justify-end" style={{ width: VEHICLE_BOX_W }}>
+            <VehicleGlyph model={entry.model} fleet={entry.fleet} cls={line.class} bodyPx={GLYPH_BODY_PX} />
+          </span>
         </div>
         <div className="flex items-baseline justify-end gap-1.5" style={{ maxWidth: VEHICLE_BOX_W + 30 }}>
           <span className={`${shown(!model, 'inline')} min-w-0 text-[11px] leading-snug text-[color:var(--color-text-3)] break-words`}>

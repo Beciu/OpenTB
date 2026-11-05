@@ -400,6 +400,8 @@ export const pushSubscriptions = pgTable('push_subscriptions', {
   auth: text('auth').notNull(),
   prefs: jsonb('prefs').notNull(),
   lang: text('lang').notNull().default('ro'),
+  // The device it is on (migration 0011); null until it is saved again.
+  deviceId: text('device_id'),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });

@@ -85,7 +85,8 @@ export async function initDevices(): Promise<void> {
     await fs.promises.mkdir(config.localDataDir, { recursive: true });
     if (!fs.existsSync(file)) await fs.promises.writeFile(file, HEADER);
     const text = await fs.promises.readFile(file, 'utf8');
-    for (const l of text.split('\n').slice(1)) {
+    // A file edited on Windows ends its lines in \r\n.
+    for (const l of text.split(/\r?\n/).slice(1)) {
       const [id, , ...rest] = l.split(',');
       const name = rest.join(',');
       if (cleanDeviceId(id) && name) names.set(id, name);
@@ -116,6 +117,13 @@ export function nameDevice(id: string, name: string): void {
 }
 
 export const deviceName = (id: string): string | null => names.get(id) ?? null;
+
+/** Every named device, ids handed over to another left out, by name. */
+export function namedDevices(): Array<{ id: string; name: string }> {
+  return [...names].filter(([id]) => !aliases.has(id))
+    .map(([id, name]) => ({ id, name }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
 
 /* ---- Which device the running call is for ---- */
 

@@ -57,10 +57,10 @@ function Waves({ cx, cy, color = '#E8E8E8', k = 1 }: { cx: number; cy: number; c
 
 // A card held against the reader, centred on (x, y), tilted like a hand
 // holds it unless told otherwise.
-function HeldCard({ x, y, color, tilt = -18 }: { x: number; y: number; color: string; tilt?: number }) {
+function HeldCard({ x, y, color, tilt = -18, scale = 1 }: { x: number; y: number; color: string; tilt?: number; scale?: number }) {
   return (
-    <g transform={`translate(${x} ${y}) rotate(${tilt})`}>
-      <rect x="-26" y="-16" width="52" height="33" rx="4" fill={color} stroke="#fff" strokeWidth="1.4" />
+    <g transform={`translate(${x} ${y}) rotate(${tilt}) scale(${scale})`}>
+      <rect x="-26" y="-16" width="52" height="33" rx="4" fill={color} stroke="#fff" strokeWidth={1.4 / scale} />
       <rect x="-19" y="-7" width="9" height="7" rx="1.5" fill="#E9D38A" />
     </g>
   );
@@ -110,9 +110,9 @@ export function YellowMachine({ screen = 'idle', mark, card, className }: {
 }
 
 // The orange validator: small blue screen, lights, keys 1 and 2, the
-// round reader. The card is drawn level, its lower half on the reader
-// and its upper half above it: held like that, the reader takes it at
-// the first try.
+// round reader. The card is drawn level, under the screen and just above
+// the black reader, not on it: held on the reader it often takes a few
+// tries ("Repetați validarea"), held there it is read at the first.
 export function OrangeMachine({ screen = 'idle', mark, card, className }: {
   screen?: Exclude<Screen, 'fail'>; mark?: OrangePart; card?: boolean; className?: string;
 }) {
@@ -133,11 +133,11 @@ export function OrangeMachine({ screen = 'idle', mark, card, className }: {
       <text x="98" y="122" textAnchor="middle" fontSize="11" fontWeight="700" fontFamily={MONO} fill="#FFF">2</text>
       <circle cx="60" cy="118" r="24" fill="#1C1F25" stroke="#3A3F48" strokeWidth="2" />
       <Waves cx={58} cy={118} />
-      {mark === 'card' && <Mark shape={<circle cx="60" cy="118" r="31" />} />}
+      {mark === 'card' && <Mark shape={<rect x="29" y="54" width="62" height="37" rx="7" />} />}
       {mark === 'b1' && <Mark shape={<circle cx="22" cy="118" r="14" />} />}
       {mark === 'b2' && <Mark shape={<circle cx="98" cy="118" r="14" />} />}
       {mark === 'screen' && <Mark shape={<rect x="19" y="15" width="82" height="42" rx="6" />} />}
-      {card && <HeldCard x={60} y={94} color="#2E9C3E" tilt={0} />}
+      {card && <HeldCard x={60} y={72.5} color="#2E9C3E" tilt={0} />}
     </svg>
   );
 }
@@ -346,18 +346,18 @@ export function OnBoardGuide({ t }: { t: Translate }) {
       />
       <ol className="space-y-2">
         <Step n={1} art={<OrangeMachine mark="card" card className={O_ART} />}>
-          {t('Hold your STB card flat over the round reader: half on it, half above it. Held like this, it is read at the first try.')}
+          {t('Hold your STB card flat under the screen, just above the round reader, not on it. Held like this, it is read at the first try.')}
         </Step>
         <Step n={2} art={<OrangeMachine screen="ok" mark="screen" className={O_ART} />}>
           {t('Wait for the beep, the green light and “Călătorie plăcută!”.')}
         </Step>
       </ol>
       <Tips label={t('If you need it')}>
-        <Tip icon="people" art={<OrangeMachine mark="b2" className={O_ART} />}>
-          {t('Travelling with others? Press 2, then hold your card on it again. Once for each person.')}
+        <Tip icon="people" art={<OrangeMachine mark="b2" card className={O_ART} />}>
+          {t('Travelling with others? Press 2, then hold your card just above the reader again. Once for each person.')}
         </Tip>
-        <Tip icon="info" art={<OrangeMachine mark="b1" className={O_ART} />}>
-          {t('To see what is left on your card, press 1, then hold your card on it.')}
+        <Tip icon="info" art={<OrangeMachine mark="b1" card className={O_ART} />}>
+          {t('To see what is left on your card, press 1, then hold your card just above the reader.')}
         </Tip>
         <Tip icon="alert" art={<OrangeMachine screen="retry" card className={O_ART} />}>
           {t('Red screen with a long beep, saying “Repetați validarea la același validator”? The card was not read fully. Hold it again on the same machine, not another one, until it shows “Card deja validat”: then you have paid. Other red messages (card expired, transaction refused) mean a problem with the card: pay on the yellow machine instead.')}

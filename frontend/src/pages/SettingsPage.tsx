@@ -15,6 +15,7 @@ import { ThrottleLog } from '../components/ThrottleLog';
 import { FeedbackForm, FeedbackList } from '../components/Feedback';
 import { useAdminMe } from '../lib/admin';
 import { AdminPeople } from '../components/AdminPeople';
+import { DeviceMessageAdmin } from '../components/DeviceMessages';
 import { Changelog } from '../components/WhatsNew';
 
 type HorizonOpt = '1800' | '3600' | '7200' | '14400' | '28800';
@@ -37,6 +38,7 @@ const PAGES = {
   admins: { title: 'Admins', icon: 'shield', tint: 'var(--color-warn)' },
   infostb: { title: 'info.stb limits', icon: 'gauge', tint: 'var(--color-warn)' },
   feedback: { title: 'Bug reports and feedback', icon: 'inbox', tint: 'var(--color-primary)' },
+  messages: { title: 'Message a device', icon: 'send', tint: 'var(--color-info)' },
 } as const;
 type PageId = keyof typeof PAGES;
 const isPage = (p: string | undefined): p is PageId => !!p && p in PAGES;
@@ -45,7 +47,7 @@ const isPage = (p: string | undefined): p is PageId => !!p && p in PAGES;
 // and which device this is, then talking to us and about OpenTB.
 const ROOT_GROUPS: PageId[][] = [['arrivals', 'notifications', 'map'], ['appearance', 'device'], ['report', 'changelog', 'about']];
 // Shown after them, to admins only (lib/admin), under a note saying how.
-const ADMIN_PAGES: PageId[] = ['admins', 'infostb', 'feedback'];
+const ADMIN_PAGES: PageId[] = ['admins', 'infostb', 'feedback', 'messages'];
 
 // What the search finds: each row's title (as the page shows it, through
 // t()) and extra words people may type, in both languages.
@@ -79,6 +81,7 @@ const SEARCH: Array<{ page: PageId; title: string; kw?: string }> = [
   { page: 'about', title: 'Independent project', kw: 'stb tpbi official oficial' },
   { page: 'infostb', title: 'info.stb limits', kw: 'throttle 412 token limit limite blocat admin' },
   { page: 'feedback', title: 'Bug reports and feedback', kw: 'bug feedback report problema sugestie admin' },
+  { page: 'messages', title: 'Message a device', kw: 'send gif picture notification friend mesaj trimite poza notificare prieten admin' },
   { page: 'map', title: 'Show data source overlay', kw: 'debug developer badge info.stb gtfs depanare' },
 ];
 
@@ -293,6 +296,7 @@ const ICON_PATHS: Record<string, string> = {
   phone: 'M8 2h8a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2ZM11 18h2',
   message: 'M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2Z',
   search: 'M21 21l-4.3-4.3M17 11a6 6 0 1 1-12 0 6 6 0 0 1 12 0Z',
+  send: 'M22 2 11 13M22 2l-7 20-4-9-9-4 20-7Z',
 };
 
 function PageIcon({ name, tint, bare = false }: { name: string; tint: string; bare?: boolean }) {
@@ -632,6 +636,7 @@ function SettingsSection({ page }: { page: PageId }) {
       {page === 'admins' && <AdminPeople />}
       {page === 'infostb' && <ThrottleLog />}
       {page === 'feedback' && <FeedbackList />}
+      {page === 'messages' && <DeviceMessageAdmin />}
     </>
   );
 }

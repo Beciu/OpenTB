@@ -25,6 +25,14 @@ type Release = { version: string; date: string; before?: boolean; changes: Chang
 
 // English is the key; the Romanian is in lib/i18n.
 const RELEASES: Release[] = [
+{ version: '0.4.8', date: '2026-11-06', changes: [
+  { icon: 'clock', text: 'A stop’s Timetable scrolls on phones again, and picking a line in it no longer closes the stop.' },
+  { icon: 'bus', text: 'Tap anywhere on a vehicle’s card in the arrivals to see it up close in the middle of the map, on the Lines tab too.' },
+  { icon: 'stop', text: 'At metro stations on several lines, the colours of the M sign sit in the same order as the line buttons around it.' },
+  { icon: 'pin', text: 'With several stops open, the vehicle type buttons around them stay hidden.' },
+  { icon: 'phone', text: 'The orange machine’s picture now shows where to hold the card: under the screen, just above the round reader.' },
+  { icon: 'bell', text: 'Send one device a message with a GIF or picture, by its name (Settings, for admins). It shows full screen the next time OpenTB opens there, with a notification if it has them on.' },
+] },
 { version: '0.4.7', date: '2026-11-05', changes: [
   { icon: 'clock', text: 'A stop’s Timetable no longer closes by itself, and it looks like a line’s: the next departure first, then the day hour by hour. With several stops open, pick the stop at the top.' },
   { icon: 'pin', text: 'Several stops open: “Show on map” on a card shows only that stop, its lines and vehicles. Press it again to see all the stops.' },

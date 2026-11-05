@@ -26,6 +26,7 @@ import { DEVICE_HEADER, deviceContext, initDevices } from './services/devices.js
 import { initThrottleLog } from './services/throttleLog.js';
 import { initPositionLog } from './services/positionLog.js';
 import { initFeedback } from './services/feedback.js';
+import { initDeviceMessages } from './services/deviceMessages.js';
 import { startAcExport } from './services/acExport.js';
 import { startFleetRegistry } from './services/fleetRegistry.js';
 import { startFleetExport } from './services/fleetExport.js';
@@ -119,7 +120,7 @@ app.use('/api/*', deviceContext);
 // `{vehicleNumber: "1234", status: "broken"}`, so 4 KiB is generous;
 // feedback can carry 10 MB of files (services/feedback), plus the form
 // around them.
-for (const [path, kib] of [['/api/v1/ac-reports*', 4], ['/api/v1/devices', 4], ['/api/v1/feedback', 10 * 1024 + 64]] as const) {
+for (const [path, kib] of [['/api/v1/ac-reports*', 4], ['/api/v1/devices', 4], ['/api/v1/feedback', 10 * 1024 + 64], ['/api/v1/admin/device-messages', 10 * 1024 + 64]] as const) {
   app.use(
     path,
     bodyLimit({
@@ -258,6 +259,7 @@ async function bootstrap() {
   await initThrottleLog();
   await initPositionLog();
   await initFeedback();
+  await initDeviceMessages();
 
   // STB auth refresh + GTFS load run before we open /api/*. The frontend
   // expects routes to be present and the alerts classifier needs auth.

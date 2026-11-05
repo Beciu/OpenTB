@@ -2,6 +2,7 @@ import { NavLink, Outlet } from 'react-router-dom';
 import { useT } from '../lib/i18n';
 import { DeviceNameGate } from './DeviceNameDialog';
 import { WhatsNew } from './WhatsNew';
+import { DeviceMessageShow } from './DeviceMessages';
 import { PageLoad } from './PageLoad';
 
 type TabDef = {
@@ -31,6 +32,8 @@ export function Layout() {
       <DeviceNameGate />
       {/* Once after an update: what changed. */}
       <WhatsNew />
+      {/* A message an admin sent this device (a GIF too), on opening. */}
+      <DeviceMessageShow />
       <nav
         aria-label={t('Primary navigation')}
         className="

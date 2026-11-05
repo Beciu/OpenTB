@@ -45,6 +45,7 @@ import { DebugIsland, type DebugFact } from '../components/DebugIsland';
 import { DataSourceAttribution, type TransitSource } from '../components/DataSourceAttribution';
 import { CrosshairIcon, FlyToUser, LocateError, UserMarker, useMyLocation } from '../components/MyLocation';
 import { LineTimetable, type TimetableDirection } from '../components/LineTimetable';
+import { FocusVehicle } from '../components/FocusVehicle';
 
 // Map vehicles and the stop panel refresh together, every 10 s.
 const REFRESH_MS = 10_000;
@@ -220,6 +221,7 @@ export function LineDetailPage() {
   useEffect(() => {
     setSelectedStop(null);
     setSelectedVehicle(null);
+    setVehicleFocus(null);
   }, [direction]);
 
   // One 10 s cycle drives both the map's vehicles and the selected stop's
@@ -438,12 +440,34 @@ export function LineDetailPage() {
   // markers would rebuild on every state change and lose their selection
   // style (which is applied by a separate effect keyed only on selectedId).
   const onSelectStop = useCallback((s: Stop) => {
-    setSelectedStop(s); setSelectedVehicle(null);
+    setSelectedStop(s); setSelectedVehicle(null); setVehicleFocus(null);
   }, []);
   const onSelectVehicle = useCallback((v: RouteVehicle) => {
-    setSelectedVehicle(v); setSelectedStop(null);
+    setSelectedVehicle(v); setSelectedStop(null); setVehicleFocus(null);
   }, []);
-  const closePanel = () => { setSelectedStop(null); setSelectedVehicle(null); };
+  // A vehicle card tapped in the open stop's arrivals: its panel opens and
+  // the map flies to it (FocusVehicle), as on the map page. Closing its
+  // panel goes back to the stop. Only this line's vehicles are on the map.
+  const [vehicleFocus, setVehicleFocus] = useState<{ key: number; back: Stop } | null>(null);
+  const listedVehicle = (line: { id: string | number; name: string }, fleet: string) =>
+    String(line.id) === route?.route_id || line.name === route?.route_short_name
+      ? directionVehicles.find((x) => x.fleet === fleet) : undefined;
+  const pickListedVehicle = (line: { id: string | number; name: string }, fleet: string) => {
+    const v = listedVehicle(line, fleet);
+    if (!v || !selectedStop) return;
+    setVehicleFocus({ key: Date.now(), back: selectedStop });
+    setSelectedStop(null);
+    setSelectedVehicle(v);
+  };
+  const focusVehicle = useMemo(
+    () => (selectedVehicle && vehicleFocus ? { key: vehicleFocus.key, lat: selectedVehicle.lat, lon: selectedVehicle.lon } : null),
+    [selectedVehicle, vehicleFocus],
+  );
+  const closePanel = () => {
+    setSelectedVehicle(null);
+    setSelectedStop(selectedVehicle && vehicleFocus ? vehicleFocus.back : null);
+    setVehicleFocus(null);
+  };
   // A tap on empty map folds the open panel out of the way, so the line
   // shows; its close button (or the phone's back button) closes it.
   const foldPanel = () => setSheetMin(true);
@@ -717,6 +741,7 @@ export function LineDetailPage() {
             )}
             <UserMarker pos={userLoc} />
             <FlyToUser pos={userLoc} version={userVersion} />
+            {focusVehicle && <FocusVehicle target={focusVehicle} sheetFolded={sheetMin} />}
           </MapContainer>
           <LocateError error={locateError} />
 
@@ -792,6 +817,8 @@ export function LineDetailPage() {
               loading={arrivalsLoading}
               error={arrivalsError}
               data={arrivals}
+              onPickVehicle={liveCapable ? pickListedVehicle : undefined}
+              canPickVehicle={(line, fleet) => !!listedVehicle(line, fleet)}
               onClose={closePanel}
               dataUpdatedAt={arrivalsUpdatedAt}
               refreshMs={REFRESH_MS}

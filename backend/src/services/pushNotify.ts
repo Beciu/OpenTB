@@ -15,7 +15,8 @@
 // 'problems' = problems only, 'off'; route changes on or off on top.
 
 import webpush from 'web-push';
-import { and, eq, inArray, isNull, lt, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, isNull, lt, sql } from 'drizzle-orm';
+import { canonicalDevice } from './devices.js';
 import { db } from '../db/client.js';
 import { alerts, pushInbox, pushSubscriptions, routeStops, routes } from '../db/schema.js';
 import { config } from '../config.js';
@@ -249,6 +250,30 @@ export async function takeInbox(endpoint: string): Promise<Array<Record<string, 
   const rows = await db.delete(pushInbox).where(eq(pushInbox.endpoint, endpoint))
     .returning({ id: pushInbox.id, payload: pushInbox.payload });
   return rows.sort((a, b) => a.id - b.id).map((r) => r.payload as Record<string, unknown>);
+}
+
+// The notification sign-ups on one device (an id it had before counts).
+export async function deviceSubscriptions(deviceId: string) {
+  const me = canonicalDevice(deviceId);
+  const subs = await db.select().from(pushSubscriptions).where(isNotNull(pushSubscriptions.deviceId));
+  return subs.filter((s) => canonicalDevice(s.deviceId!) === me);
+}
+
+// An admin's message to one device (services/deviceMessages): a
+// notification on its sign-ups only, in its language. How many it went to.
+export async function notifyDevice(deviceId: string, messageId: string, preview: string): Promise<number> {
+  if (!pushEnabled()) return 0;
+  const subs = await deviceSubscriptions(deviceId);
+  for (const sub of subs) {
+    const en = sub.lang === 'en';
+    await send(sub.endpoint, sub.p256dh, sub.auth, JSON.stringify({
+      title: en ? 'A message for you' : 'Ai un mesaj',
+      body: preview ? clip(preview, 160) : en ? 'Open OpenTB to see it.' : 'Deschide OpenTB ca să-l vezi.',
+      url: '/',
+      tag: `message-${messageId}`,
+    }), 'high');
+  }
+  return subs.length;
 }
 
 // For tests and the API: announce one test notification to a browser.

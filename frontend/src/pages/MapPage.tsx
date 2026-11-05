@@ -410,8 +410,15 @@ export function MapPage() {
   }, []);
   const allApproachingRef = useRef<ApproachingVehicle[]>([]);
   allApproachingRef.current = allApproaching;
+  const findListed = (list: ApproachingVehicle[], line: { id: string | number; name: string }, fleet: string) =>
+    list.find((x) => x.fleet === fleet && (x.route_id === String(line.id) || x.route_name === line.name));
+  // Only the vehicles drawn on the map can be shown there.
+  const canPickListed = useCallback(
+    (line: { id: string | number; name: string }, fleet: string) => !!findListed(allApproaching, line, fleet),
+    [allApproaching],
+  );
   const pickListedVehicle = useCallback((line: { id: string | number; name: string }, fleet: string) => {
-    const v = allApproachingRef.current.find((x) => x.fleet === fleet && (x.route_id === String(line.id) || x.route_name === line.name));
+    const v = findListed(allApproachingRef.current, line, fleet);
     if (!v) return;
     setSelectedVehicle(v);
     setVehicleFocus(Date.now());
@@ -441,6 +448,10 @@ export function MapPage() {
   }, [allApproaching, selectedVehicle]);
 
   useEffect(() => { if (!selected) { setSelectedMode(null); setAdding(false); } }, [selected]);
+  // Several stops open: no mode badges on the map (MapView gets no
+  // onPickMode), so no mode picked either.
+  const severalOpen = openList.length >= 2;
+  useEffect(() => { if (severalOpen) setSelectedMode(null); }, [severalOpen]);
 
   // More stops opened next to the open ones, up to MAX_OPEN_STOPS.
   const addStops = useCallback((more: Stop[]) => {
@@ -786,7 +797,7 @@ export function MapPage() {
           followKey={followKey}
           sheetFolded={sheetMin}
           selectedMode={selectedMode}
-          onPickMode={handleModePick}
+          onPickMode={severalOpen ? undefined : handleModePick}
           dataSources={CATALOG_DATA_SOURCES}
           weatherCredit={weatherHours > 0}
           approachingVehicles={approachingVehicles}
@@ -987,6 +998,7 @@ export function MapPage() {
               soloId={soloOn ? selected?.stop_id ?? null : null}
               onActivate={toggleSolo}
               onPickVehicle={pickListedVehicle}
+              canPickVehicle={canPickListed}
               onRemove={removeStop}
               onAddStop={room > 0 ? startAdding : undefined}
               siblings={siblingsToAdd.length}

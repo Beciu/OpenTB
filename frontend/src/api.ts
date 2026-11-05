@@ -372,6 +372,41 @@ export async function fetchFeedbackFile(feedbackId: string, fileId: string): Pro
   return res.blob();
 }
 
+// Messages from an admin to one device (backend services/deviceMessages):
+// shown full screen when the app opens (components/DeviceMessages).
+export type DeviceMessageMedia = { type: string; size: number };
+export type InboxMessage = { id: string; at: string; text: string; media: DeviceMessageMedia | null; by: string | null };
+export type SentMessage = InboxMessage & { to: string; to_name: string | null; push: boolean; seen_at: string | null };
+export type AdminDevice = { id: string; name: string; push: boolean };
+
+export const fetchMyMessages = (signal?: AbortSignal) =>
+  getJSON<{ messages: InboxMessage[] }>('/api/v1/device-messages', { signal }).then((r) => r.messages);
+export const markMessageSeen = (id: string) => sendJSON<void>('POST', `/api/v1/device-messages/${encodeURIComponent(id)}/seen`);
+export const fetchAdminDevices = () => getJSON<{ devices: AdminDevice[] }>('/api/v1/admin/devices').then((r) => r.devices);
+export const fetchSentMessages = () => getJSON<{ messages: SentMessage[] }>('/api/v1/admin/device-messages').then((r) => r.messages);
+export const deleteSentMessage = (id: string) => sendJSON<void>('DELETE', `/api/v1/admin/device-messages/${encodeURIComponent(id)}`);
+
+/** Sends one device a message; how many notifications went out with it. */
+export async function sendDeviceMessage(to: string, text: string, media: File | null, push: boolean): Promise<{ notified: number }> {
+  const form = new FormData();
+  form.append('to', to);
+  form.append('text', text);
+  if (media) form.append('media', media, media.name);
+  if (push) form.append('push', '1');
+  return getJSON<{ notified: number }>('/api/v1/admin/device-messages', { method: 'POST', body: form, timeoutMs: UPLOAD_TIMEOUT_MS });
+}
+
+/** A message's picture: this device's own, or (admin) any sent one. */
+export async function fetchMessageMedia(id: string, admin = false): Promise<Blob> {
+  const url = admin ? `/api/v1/admin/device-messages/${id}/media` : `/api/v1/device-messages/${id}/media`;
+  const res = await fetch(url, {
+    headers: { [DEVICE_HEADER]: deviceId, ...(admin ? adminHeaders() : {}) },
+    signal: AbortSignal.timeout(UPLOAD_TIMEOUT_MS),
+  });
+  if (!res.ok) throw new HttpError(res.status, null, `message picture → HTTP ${res.status}`);
+  return res.blob();
+}
+
 // Every time info.stb throttled this server, for its owner: only
 // answered on the server's own network (403 elsewhere).
 export type ThrottleDevice = { id: string; name: string | null; calls: number };

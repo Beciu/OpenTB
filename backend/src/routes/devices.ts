@@ -6,14 +6,24 @@
 //   GET  /admin/info-stb-throttles     every info.stb throttle kept (services/throttleLog)
 //   GET  /admin/feedback               every bug report and feedback sent
 //   GET  /admin/feedback/:id/files/:file one file sent with one
+//   GET  /admin/devices                 the named devices, to message one
+//   GET|POST /admin/device-messages     the messages sent / send one (services/deviceMessages)
+//   DELETE /admin/device-messages/:id   take one back
+//   GET  /device-messages               what waits for this device; …/:id/media its picture;
+//   POST /device-messages/:id/seen      closed on the device
 // The /admin pages answer admins only (403 ADMIN_ONLY elsewhere): admin
 // people's clients and, with ADMIN_LAN=on, the server's own network
 // (services/admin). /admin/me (routes/admins) answers everyone.
 
 import fs from 'node:fs';
-import { Hono } from 'hono';
-import { DEVICE_HEADER, aliasDevice, cleanDeviceId, cleanDeviceName, deviceName, nameDevice } from '../services/devices.js';
-import { isAdmin } from '../services/admin.js';
+import { Hono, type Context } from 'hono';
+import { DEVICE_HEADER, aliasDevice, cleanDeviceId, cleanDeviceName, deviceName, namedDevices, nameDevice } from '../services/devices.js';
+import { adminAccess, isAdmin } from '../services/admin.js';
+import {
+  MAX_MEDIA_BYTES, MAX_TEXT as MAX_MESSAGE_TEXT, MEDIA_TYPES,
+  addDeviceMessage, allDeviceMessages, deleteDeviceMessage, markSeen, messageFor, readMedia, unseenFor,
+} from '../services/deviceMessages.js';
+import { deviceSubscriptions, notifyDevice } from '../services/pushNotify.js';
 import {
   MAX_FILES, MAX_FILES_BYTES, MAX_PER_DAY, MAX_TEXT,
   addFeedback, allFeedback, feedbackFile, newFeedbackId, saveFeedbackFiles, sentToday, type FeedbackFile,
@@ -108,6 +118,77 @@ devicesRouter.get('/admin/feedback/:id/files/:file', async (c) => {
   c.header('Cache-Control', 'private, no-store');
   return c.body(new Uint8Array(data));
 });
+
+/* ---- Messages to one device (services/deviceMessages) ---- */
+
+// The named devices to pick from, and whether each gets notifications.
+devicesRouter.get('/admin/devices', async (c) => {
+  const devices = namedDevices();
+  const withPush = await Promise.all(devices.map(async (d) => ({ ...d, push: (await deviceSubscriptions(d.id)).length > 0 })));
+  return c.json({ devices: withPush });
+});
+
+devicesRouter.get('/admin/device-messages', (c) =>
+  c.json({ messages: allDeviceMessages().map((m) => ({ ...m, to_name: deviceName(m.to) })) }));
+
+// Multipart: to, text, media (a picture or GIF, optional), push ("1").
+devicesRouter.post('/admin/device-messages', async (c) => {
+  const form = await c.req.parseBody().catch(() => null);
+  const to = cleanDeviceId(form?.to);
+  if (!to || !deviceName(to)) return c.json({ error: 'UNKNOWN_DEVICE' }, 400);
+  const text = typeof form?.text === 'string' ? form.text.trim() : '';
+  const media = form?.media instanceof File && form.media.size > 0 ? form.media : null;
+  if (text.length > MAX_MESSAGE_TEXT || (!text && !media)) return c.json({ error: 'MALFORMED_REQUEST', max: MAX_MESSAGE_TEXT }, 400);
+  if (media && (!MEDIA_TYPES.test(media.type) || media.size > MAX_MEDIA_BYTES)) {
+    return c.json({ error: 'BAD_MEDIA', max_bytes: MAX_MEDIA_BYTES }, 400);
+  }
+  const push = form?.push === '1';
+  const by = (await adminAccess(c))?.caller?.person.name ?? null;
+  const m = await addDeviceMessage(to, text, media, by, push);
+  const notified = push ? await notifyDevice(to, m.id, text) : 0;
+  return c.json({ message: m, notified }, 201);
+});
+
+devicesRouter.delete('/admin/device-messages/:id', async (c) => {
+  const m = messageFor(c.req.param('id'), null);
+  if (!m) return c.json({ error: 'NOT_FOUND' }, 404);
+  await deleteDeviceMessage(m);
+  return c.body(null, 204);
+});
+
+devicesRouter.get('/admin/device-messages/:id/media', (c) => sendMedia(c, null));
+
+// The device's own: what waits for it, its pictures, and closing one.
+devicesRouter.get('/device-messages', (c) => {
+  const id = cleanDeviceId(c.req.header(DEVICE_HEADER));
+  if (!id) return c.json({ error: 'DEVICE_REQUIRED' }, 400);
+  c.header('Cache-Control', 'no-store');
+  return c.json({ messages: unseenFor(id).map(({ id: mid, at, text, media, by }) => ({ id: mid, at, text, media, by })) });
+});
+
+devicesRouter.get('/device-messages/:id/media', (c) => {
+  const id = cleanDeviceId(c.req.header(DEVICE_HEADER));
+  return id ? sendMedia(c, id) : c.json({ error: 'DEVICE_REQUIRED' }, 400);
+});
+
+devicesRouter.post('/device-messages/:id/seen', (c) => {
+  const id = cleanDeviceId(c.req.header(DEVICE_HEADER));
+  const m = id ? messageFor(c.req.param('id'), id) : null;
+  if (!m) return c.json({ error: 'NOT_FOUND' }, 404);
+  markSeen(m);
+  return c.body(null, 204);
+});
+
+async function sendMedia(c: Context, deviceId: string | null) {
+  const m = messageFor(c.req.param('id') ?? '', deviceId);
+  const data = m ? await readMedia(m) : null;
+  if (!m?.media || !data) return c.json({ error: 'NOT_FOUND' }, 404);
+  c.header('Content-Type', m.media.type);
+  c.header('X-Content-Type-Options', 'nosniff');
+  c.header('Content-Security-Policy', "default-src 'none'; sandbox");
+  c.header('Cache-Control', 'private, no-store');
+  return c.body(new Uint8Array(data));
+}
 
 const dayOf = (iso: string) => new Date(iso).toLocaleDateString('en-CA', { timeZone: 'Europe/Bucharest' });
 
