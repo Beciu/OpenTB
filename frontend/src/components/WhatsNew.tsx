@@ -25,6 +25,9 @@ type Release = { version: string; date: string; before?: boolean; changes: Chang
 
 // English is the key; the Romanian is in lib/i18n.
 const RELEASES: Release[] = [
+{ version: '0.4.6', date: '2026-11-05', changes: [
+  { icon: 'phone', text: 'The first time OpenTB opens, the device name box is empty, with nothing suggested or filled in: type a name, then save.' },
+] },
 { version: '0.4.5', date: '2026-11-05', changes: [
   { icon: 'bus', text: 'Near the start of a line, the next scheduled time tells you when a bus, tram or trolleybus is already waiting at the terminus. It turns live as soon as it leaves.' },
   { icon: 'phone', text: 'Every panel with a pull tab works the same way: drag it up for full screen, down to fold it, tap the tab to open it again. On the Lines tab, tapping the map folds the panel instead of closing it.' },

@@ -8,10 +8,10 @@ import { useT } from '../lib/i18n';
 // Every device using OpenTB has a name ("Andrei's phone"). The server
 // keeps it in a file of its own (backend services/devices), never in
 // the shared data: it labels the device's AC reports, its feedback and
-// its calls in the server owner's info.stb log. When the app opens, the
-// name it has (the phone's own name in the Android app) or a suggested
-// one is shown under a "mandatory for testing" banner, to keep or change
-// and save; until then the app waits.
+// its calls in the server owner's info.stb log. The first time the app
+// opens it asks for one under a "mandatory for testing" banner, in an
+// empty box with nothing suggested or autofilled, so it has to be typed;
+// until then the app waits.
 
 // What the server accepts: letters, digits, spaces and . _ ' -, up to 40.
 const NAME_RE = /^[\p{L}\p{N} ._'-]{1,40}$/u;
@@ -66,10 +66,13 @@ export function DeviceNameGate() {
 /** The dialog that sets this device's name; `onClose` makes it skippable. */
 export function DeviceNameDialog({ required = false, onClose }: { required?: boolean; onClose?: () => void }) {
   const t = useT();
-  const [value, setValue] = useState(() => useSettings.getState().deviceName.trim() || suggestedDeviceName());
+  // The first time (required) the box starts empty, nothing suggested or
+  // filled in, so a name has to be typed rather than OK pressed (the
+  // user's rule); changing it later starts from the current name.
+  const [value, setValue] = useState(() => (required ? '' : useSettings.getState().deviceName.trim() || suggestedDeviceName()));
   const input = useRef<HTMLInputElement>(null);
   useBackCloses(!required, () => onClose?.(), true);
-  useEffect(() => { if (!required) input.current?.focus(); }, [required]);
+  useEffect(() => { input.current?.focus(); }, []);
   const ok = validDeviceName(value);
   const save = () => {
     if (!ok) return;
@@ -97,11 +100,11 @@ export function DeviceNameDialog({ required = false, onClose }: { required?: boo
           {t('MANDATORY FOR TESTING PURPOSES')}
         </p>
         <h2 id="opentb-device-name-title" className="text-[18px] font-bold text-[color:var(--color-text-1)]">
-          {required ? t('Is this name correct?') : t('This device’s name')}
+          {required ? t('Name this device') : t('This device’s name')}
         </h2>
         <p className="text-[13px] leading-relaxed text-[color:var(--color-text-2)]">
           {t('Every device using OpenTB has a name, so the server can tell devices apart (in AC reports, for example). It stays on this server and is never shared.')}
-          {required && ` ${t('Change it if you like, then save.')}`}
+          {required && ` ${t('Type a name for this device, then save.')}`}
         </p>
         <input
           ref={input}
@@ -110,7 +113,16 @@ export function DeviceNameDialog({ required = false, onClose }: { required?: boo
           placeholder={t('e.g. Andrei’s phone')}
           aria-label={t('Device name')}
           maxLength={40}
+          // No browser autofill, saved entries, password-manager fill or
+          // keyboard suggestions: the name is typed by hand.
+          name="opentb-device-label"
           autoComplete="off"
+          autoCorrect="off"
+          autoCapitalize="sentences"
+          spellCheck={false}
+          data-lpignore="true"
+          data-1p-ignore="true"
+          data-form-type="other"
           enterKeyHint="done"
           className="
             w-full bg-[color:var(--color-canvas-2)]
@@ -131,7 +143,7 @@ export function DeviceNameDialog({ required = false, onClose }: { required?: boo
             </button>
           )}
           <button type="submit" disabled={!ok} className="btn-primary px-4 py-2 text-[13px]">
-            {required ? t('Yes, save') : t('Save')}
+            {t('Save')}
           </button>
         </div>
       </form>
