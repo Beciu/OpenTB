@@ -462,6 +462,39 @@ nerdctl compose up -d --build
 
 ### Kubernetes
 
+**With Helm (the ports come from `.env`).** The chart in `deploy/helm/opentb`
+reads your `.env`, stores it as the Secret `opentb-env`, and publishes the
+web app on `FRONTEND_PORT` and the API on `BACKEND_PORT`, as Docker does
+(Services of type LoadBalancer: k3s, Docker Desktop and cloud clusters
+publish them on the node):
+
+```bash
+cp .env.example .env    # then edit it
+helm upgrade --install opentb deploy/helm/opentb -n opentb --create-namespace --set-file envFile=.env
+```
+
+The same command updates it: a changed `.env` restarts the backend, and new
+images come with `kubectl -n opentb rollout restart deployment/opentb-backend deployment/opentb-frontend`.
+Other ports or Service types: `--set frontend.port=9000`,
+`--set frontend.serviceType=NodePort,frontend.nodePort=30080`, or
+`backend.serviceType=ClusterIP` to keep the API inside the cluster (all
+in `deploy/helm/opentb/values.yaml`). A `127.0.0.1:` in front of a port is
+dropped: a LoadBalancer listens on every address of the node.
+
+To check the chart without a cluster:
+`helm template opentb deploy/helm/opentb --set-file envFile=.env.example | docker run --rm -i ghcr.io/yannh/kubeconform:v0.6.7 -strict -summary -`.
+
+Already running the plain manifest below? Hand its objects to Helm first,
+so nothing is deleted and the volumes stay:
+
+```bash
+for o in svc/db svc/backend svc/frontend sts/opentb-db deploy/opentb-backend deploy/opentb-frontend pvc/opentb-local-data secret/opentb-env; do
+  kubectl -n opentb label --overwrite $o app.kubernetes.io/managed-by=Helm
+  kubectl -n opentb annotate --overwrite $o meta.helm.sh/release-name=opentb meta.helm.sh/release-namespace=opentb
+done
+```
+
+**Without Helm.**
 `deploy/kubernetes/opentb.yaml` has the same three services: Postgres (a
 StatefulSet with a 5 GiB volume), the backend (one replica, with a 1 GiB
 volume for `local-data`) and the web app, published on port 30080 of every
