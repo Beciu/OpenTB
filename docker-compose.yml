@@ -43,7 +43,7 @@ services:
     build:
       context: ./backend
       dockerfile: Dockerfile
-    image: opentb-backend:latest
+    image: ghcr.io/beciu/opentb-backend:latest
     container_name: opentb-backend
     restart: unless-stopped
     env_file:
@@ -72,7 +72,7 @@ services:
     build:
       context: ./frontend
       dockerfile: Dockerfile
-    image: opentb-frontend:latest
+    image: ghcr.io/beciu/opentb-frontend:latest
     container_name: opentb-frontend
     restart: unless-stopped
     environment:

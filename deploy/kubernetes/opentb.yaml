@@ -5,9 +5,9 @@
 #   kubectl -n opentb create secret generic opentb-env --from-env-file=.env
 #   kubectl -n opentb apply -f deploy/kubernetes/opentb.yaml
 #
-# The images (opentb-backend, opentb-frontend) are built from this repository
-# and are not published anywhere: build them where the cluster can find them
-# (README) or push them to your registry and change `image:` below.
+# The images come from GitHub's registry (ghcr.io/beciu/opentb-backend,
+# -frontend), public, no login. To run your own build, build it under the
+# same name where the cluster can find it (README).
 #
 # The services keep the names they have in docker-compose.yml (db, backend,
 # frontend), so the backend reaches Postgres at `db` and the frontend's web
@@ -104,8 +104,8 @@ spec:
         fsGroup: 1000
       containers:
         - name: backend
-          image: opentb-backend:latest
-          imagePullPolicy: IfNotPresent
+          image: ghcr.io/beciu/opentb-backend:latest
+          imagePullPolicy: Always   # latest from ghcr.io on every start; IfNotPresent for your own build
           # Every variable from .env (see .env.example), then the ones
           # docker-compose.yml sets itself.
           envFrom:
@@ -141,7 +141,10 @@ metadata:
   name: frontend
 spec:
   # NodePort: OpenTB answers on port 30080 of every node. Use ClusterIP
-  # instead behind an Ingress (README).
+  # instead behind an Ingress (README). FRONTEND_PORT and BACKEND_PORT in
+  # .env are for Docker only: on Kubernetes the outside port is this
+  # nodePort (30000-32767), and the backend is reached only through the
+  # frontend's /api.
   type: NodePort
   selector: { app: opentb-frontend }
   ports:
@@ -162,8 +165,8 @@ spec:
     spec:
       containers:
         - name: frontend
-          image: opentb-frontend:latest
-          imagePullPolicy: IfNotPresent
+          image: ghcr.io/beciu/opentb-frontend:latest
+          imagePullPolicy: Always   # latest from ghcr.io on every start; IfNotPresent for your own build
           env:
             - { name: API_UPSTREAM, value: "http://backend:3000" }
             - { name: TZ, value: Europe/Bucharest }

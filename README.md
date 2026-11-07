@@ -467,18 +467,16 @@ StatefulSet with a 5 GiB volume), the backend (one replica, with a 1 GiB
 volume for `local-data`) and the web app, published on port 30080 of every
 node. The settings come from your `.env`, stored as a Secret.
 
-1. **Images.** OpenTB's images are built from this repository, not
-   downloaded. Build them where the cluster's container runtime sees them.
-   On k3s, build straight into its containerd:
+1. **Images.** The cluster downloads them from GitHub's registry
+   (`ghcr.io/beciu/opentb-backend`, `-frontend`), public, no login needed.
+   To run your own build instead, build it under the same name where the
+   cluster's container runtime sees it. On k3s, build straight into its
+   containerd:
 
    ```bash
-   sudo nerdctl --address /run/k3s/containerd/containerd.sock --namespace k8s.io build -t opentb-backend:latest ./backend
-   sudo nerdctl --address /run/k3s/containerd/containerd.sock --namespace k8s.io build -t opentb-frontend:latest ./frontend
+   sudo nerdctl --address /run/k3s/containerd/containerd.sock --namespace k8s.io build -t ghcr.io/beciu/opentb-backend:latest ./backend
+   sudo nerdctl --address /run/k3s/containerd/containerd.sock --namespace k8s.io build -t ghcr.io/beciu/opentb-frontend:latest ./frontend
    ```
-
-   On other clusters, build with Docker or nerdctl, push both images to a
-   registry the cluster can pull from, and change the two `image:` lines in
-   the manifest.
 
 2. **Settings.** Make `.env` from `.env.example` as above, then store it:
 
@@ -500,12 +498,15 @@ node. The settings come from your `.env`, stored as a Secret.
 
    OpenTB is then at `http://<any node's address>:30080`. To try it without
    opening a port: `kubectl -n opentb port-forward svc/frontend 8080:8080`.
+   `FRONTEND_PORT` and `BACKEND_PORT` in `.env` do nothing here: to use
+   another port, change `nodePort` in the manifest (30000–32767).
 
 - **Behind an Ingress** (for a name and HTTPS): change the `frontend`
   Service to `type: ClusterIP` (and drop `nodePort`), point the Ingress at
   `frontend` port 8080, and set `TRUSTED_PROXY_HOPS=2` in `.env`.
-- **Updating:** `git pull`, rebuild the two images, then
-  `kubectl -n opentb rollout restart deployment/opentb-backend deployment/opentb-frontend`.
+- **Updating:** `kubectl -n opentb rollout restart deployment/opentb-backend deployment/opentb-frontend`
+  downloads the latest images. With your own build, rebuild the two images
+  first and set `imagePullPolicy: IfNotPresent` in the manifest.
 - Keep the backend at **one replica**: it holds the info.stb throttle and
   other state in memory, and its `local-data` volume can be mounted by one
   pod at a time.
@@ -551,8 +552,8 @@ All knobs live in `.env`. The most commonly tuned variables:
 
 | Variable | Default | Notes |
 | --- | --- | --- |
-| `FRONTEND_PORT` | `8080` | Host port the PWA is published on. |
-| `BACKEND_PORT` | `3000` | Host port the API is published on. |
+| `FRONTEND_PORT` | `8080` | Host port the PWA is published on (Docker only; Kubernetes uses `nodePort`). |
+| `BACKEND_PORT` | `3000` | Host port the API is published on (Docker only). |
 | `POSTGRES_PASSWORD` | `change-me` | Set this to a strong value before exposing the stack. |
 | `GTFS_REFRESH_CRON` | `0 3 * * *` | Cron expression for the GTFS feed refresh (uses `TZ`). |
 | `CORS_ORIGIN` | `*` | Restrict to a specific origin in production. |
