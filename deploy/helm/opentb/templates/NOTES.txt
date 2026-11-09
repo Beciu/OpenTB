@@ -1,7 +1,0 @@
-{{- $fp := include "opentb.port" (dict "root" . "value" .Values.frontend.port "var" "FRONTEND_PORT" "default" 8080) -}}
-{{- $bp := include "opentb.port" (dict "root" . "value" .Values.backend.port "var" "BACKEND_PORT" "default" 3000) -}}
-OpenTB: web app on port {{ $fp }} ({{ .Values.frontend.serviceType }}), API on port {{ $bp }} ({{ .Values.backend.serviceType }}).
-{{- if eq .Values.frontend.serviceType "LoadBalancer" }}
-Open http://<node address>:{{ $fp }} once `kubectl -n {{ .Release.Namespace }} get svc frontend` shows an EXTERNAL-IP.
-{{- end }}
-The backend is ready about 40 s after the first start: kubectl -n {{ .Release.Namespace }} get pods -w

@@ -462,84 +462,43 @@ nerdctl compose up -d --build
 
 ### Kubernetes
 
-**With Helm (the ports come from `.env`).** The chart in `deploy/helm/opentb`
-reads your `.env`, stores it as the Secret `opentb-env`, and publishes the
-web app on `FRONTEND_PORT` and the API on `BACKEND_PORT`, as Docker does
-(Services of type LoadBalancer: k3s, Docker Desktop and cloud clusters
-publish them on the node):
+Everything is in files: `kustomization.yaml` (in the repository's folder)
+and `deploy/kubernetes/`. They create the namespace `opentb`, store your
+`.env` as a Secret, and publish the web app on `FRONTEND_PORT` and the API
+on `BACKEND_PORT`, as Docker does. From the repository's folder:
 
 ```bash
 cp .env.example .env    # then edit it
-helm upgrade --install opentb deploy/helm/opentb -n opentb --create-namespace --set-file envFile=.env
+kubectl apply -k .
 ```
 
-The same command updates it: a changed `.env` restarts the backend, and new
-images come with `kubectl -n opentb rollout restart deployment/opentb-backend deployment/opentb-frontend`.
-Other ports or Service types: `--set frontend.port=9000`,
-`--set frontend.serviceType=NodePort,frontend.nodePort=30080`, or
-`backend.serviceType=ClusterIP` to keep the API inside the cluster (all
-in `deploy/helm/opentb/values.yaml`). A `127.0.0.1:` in front of a port is
-dropped: a LoadBalancer listens on every address of the node.
+The backend is ready about 40 s after the first start
+(`kubectl -n opentb get pods -w`). OpenTB is then at
+`http://<node address>:<FRONTEND_PORT>`: k3s, Docker Desktop and cloud
+clusters publish it there (Services of type LoadBalancer). Port 30080 of
+every node works too, also on clusters without a load balancer.
 
-To check the chart without a cluster:
-`helm template opentb deploy/helm/opentb --set-file envFile=.env.example | docker run --rm -i ghcr.io/yannh/kubeconform:v0.6.7 -strict -summary -`.
+- **After changing `.env` or `git pull`:** `kubectl apply -k .` again. A
+  changed `.env` restarts the backend and the database by itself.
+- **Ports:** plain numbers in `.env` (`FRONTEND_PORT=8080`). The
+  `127.0.0.1:1112` form of the server install does not work here.
+- **Newer images:** `kubectl -n opentb rollout restart deployment/opentb-backend deployment/opentb-frontend`.
+- **Images.** The cluster downloads them from GitHub's registry
+  (`ghcr.io/beciu/opentb-backend`, `-frontend`). To run your own build,
+  build it under the same name where the cluster's container runtime sees
+  it and set `imagePullPolicy: IfNotPresent` in `deploy/kubernetes/opentb.yaml`.
+  On k3s, build straight into its containerd:
 
-Already running the plain manifest below? Hand its objects to Helm first,
-so nothing is deleted and the volumes stay:
+  ```bash
+  sudo nerdctl --address /run/k3s/containerd/containerd.sock --namespace k8s.io build -t ghcr.io/beciu/opentb-backend:latest ./backend
+  sudo nerdctl --address /run/k3s/containerd/containerd.sock --namespace k8s.io build -t ghcr.io/beciu/opentb-frontend:latest ./frontend
+  ```
 
-```bash
-for o in svc/db svc/backend svc/frontend sts/opentb-db deploy/opentb-backend deploy/opentb-frontend pvc/opentb-local-data secret/opentb-env; do
-  kubectl -n opentb label --overwrite $o app.kubernetes.io/managed-by=Helm
-  kubectl -n opentb annotate --overwrite $o meta.helm.sh/release-name=opentb meta.helm.sh/release-namespace=opentb
-done
-```
-
-**Without Helm.**
-`deploy/kubernetes/opentb.yaml` has the same three services: Postgres (a
-StatefulSet with a 5 GiB volume), the backend (one replica, with a 1 GiB
-volume for `local-data`) and the web app, published on port 30080 of every
-node. The settings come from your `.env`, stored as a Secret.
-
-1. **Images.** The cluster downloads them from GitHub's registry
-   (`ghcr.io/beciu/opentb-backend`, `-frontend`), public, no login needed.
-   To run your own build instead, build it under the same name where the
-   cluster's container runtime sees it. On k3s, build straight into its
-   containerd:
-
-   ```bash
-   sudo nerdctl --address /run/k3s/containerd/containerd.sock --namespace k8s.io build -t ghcr.io/beciu/opentb-backend:latest ./backend
-   sudo nerdctl --address /run/k3s/containerd/containerd.sock --namespace k8s.io build -t ghcr.io/beciu/opentb-frontend:latest ./frontend
-   ```
-
-2. **Settings.** Make `.env` from `.env.example` as above, then store it:
-
-   ```bash
-   kubectl create namespace opentb
-   kubectl -n opentb create secret generic opentb-env --from-env-file=.env
-   ```
-
-   After changing `.env`, replace the Secret and restart the backend:
-   `kubectl -n opentb create secret generic opentb-env --from-env-file=.env --dry-run=client -o yaml | kubectl apply -f -`,
-   then `kubectl -n opentb rollout restart deployment/opentb-backend`.
-
-3. **Start it.**
-
-   ```bash
-   kubectl -n opentb apply -f deploy/kubernetes/opentb.yaml
-   kubectl -n opentb get pods -w   # the backend is ready after ~40 s the first time
-   ```
-
-   OpenTB is then at `http://<any node's address>:30080`. To try it without
-   opening a port: `kubectl -n opentb port-forward svc/frontend 8080:8080`.
-   `FRONTEND_PORT` and `BACKEND_PORT` in `.env` do nothing here: to use
-   another port, change `nodePort` in the manifest (30000–32767).
-
+- **Check the files without a cluster:**
+  `kubectl kustomize . | docker run --rm -i ghcr.io/yannh/kubeconform:v0.6.7 -strict -summary -`.
 - **Behind an Ingress** (for a name and HTTPS): change the `frontend`
   Service to `type: ClusterIP` (and drop `nodePort`), point the Ingress at
-  `frontend` port 8080, and set `TRUSTED_PROXY_HOPS=2` in `.env`.
-- **Updating:** `kubectl -n opentb rollout restart deployment/opentb-backend deployment/opentb-frontend`
-  downloads the latest images. With your own build, rebuild the two images
-  first and set `imagePullPolicy: IfNotPresent` in the manifest.
+  `frontend` port `FRONTEND_PORT`, and set `TRUSTED_PROXY_HOPS=2` in `.env`.
 - Keep the backend at **one replica**: it holds the info.stb throttle and
   other state in memory, and its `local-data` volume can be mounted by one
   pod at a time.
@@ -585,8 +544,8 @@ All knobs live in `.env`. The most commonly tuned variables:
 
 | Variable | Default | Notes |
 | --- | --- | --- |
-| `FRONTEND_PORT` | `8080` | Host port the PWA is published on (Docker only; Kubernetes uses `nodePort`). |
-| `BACKEND_PORT` | `3000` | Host port the API is published on (Docker only). |
+| `FRONTEND_PORT` | `8080` | Host port the PWA is published on (Docker and Kubernetes). |
+| `BACKEND_PORT` | `3000` | Host port the API is published on (Docker and Kubernetes). |
 | `POSTGRES_PASSWORD` | `change-me` | Set this to a strong value before exposing the stack. |
 | `GTFS_REFRESH_CRON` | `0 3 * * *` | Cron expression for the GTFS feed refresh (uses `TZ`). |
 | `CORS_ORIGIN` | `*` | Restrict to a specific origin in production. |

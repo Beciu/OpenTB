@@ -1,9 +1,9 @@
 # OpenTB on Kubernetes — the same three services as docker-compose.yml.
 #
-# Setup, step by step: README.md › "Kubernetes". In short:
-#   kubectl create namespace opentb
-#   kubectl -n opentb create secret generic opentb-env --from-env-file=.env
-#   kubectl -n opentb apply -f deploy/kubernetes/opentb.yaml
+# Don't apply this file by itself: from the repository's folder run
+#   kubectl apply -k .
+# kustomization.yaml there adds the namespace and your .env (settings, and
+# FRONTEND_PORT / BACKEND_PORT as the ports below). README.md › "Kubernetes".
 #
 # The images come from GitHub's registry (ghcr.io/beciu/opentb-backend,
 # -frontend), public, no login. To run your own build, build it under the
@@ -81,9 +81,12 @@ kind: Service
 metadata:
   name: backend
 spec:
+  # Published on BACKEND_PORT from .env, as with Docker.
+  type: LoadBalancer
   selector: { app: opentb-backend }
   ports:
     - port: 3000
+      targetPort: 3000
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -102,6 +105,11 @@ spec:
         # The image runs as the `node` user (uid 1000); this lets it write
         # to the local-data volume.
         fsGroup: 1000
+      # Start once Postgres answers, as depends_on does with Docker.
+      initContainers:
+        - name: wait-for-db
+          image: postgres:18-alpine
+          command: ["sh", "-c", "until pg_isready -h db -p 5432; do sleep 2; done"]
       containers:
         - name: backend
           image: ghcr.io/beciu/opentb-backend:latest
@@ -140,15 +148,14 @@ kind: Service
 metadata:
   name: frontend
 spec:
-  # NodePort: OpenTB answers on port 30080 of every node. Use ClusterIP
-  # instead behind an Ingress (README). FRONTEND_PORT and BACKEND_PORT in
-  # .env are for Docker only: on Kubernetes the outside port is this
-  # nodePort (30000-32767), and the backend is reached only through the
-  # frontend's /api.
-  type: NodePort
+  # Published on FRONTEND_PORT from .env, as with Docker (k3s, Docker
+  # Desktop and cloud clusters do this for a LoadBalancer). Port 30080 of
+  # every node works too, also on clusters without a load balancer.
+  type: LoadBalancer
   selector: { app: opentb-frontend }
   ports:
     - port: 8080
+      targetPort: 8080
       nodePort: 30080
 ---
 apiVersion: apps/v1

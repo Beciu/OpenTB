@@ -1,6 +1,0 @@
-apiVersion: v2
-name: opentb
-description: OpenTB, real-time public transport for Bucharest (Postgres, backend, web app)
-type: application
-version: 0.1.0
-appVersion: "0.4.8"
