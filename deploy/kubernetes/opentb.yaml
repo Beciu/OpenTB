@@ -39,10 +39,14 @@ spec:
       containers:
         - name: postgres
           image: postgres:18-alpine
+          # The defaults docker-compose.yml uses (opentb / change-me / opentb),
+          # replaced by the values in .env when it has them.
+          envFrom:
+            - secretRef: { name: opentb-db-defaults }
           env:
-            - { name: POSTGRES_USER, valueFrom: { secretKeyRef: { name: opentb-env, key: POSTGRES_USER } } }
-            - { name: POSTGRES_PASSWORD, valueFrom: { secretKeyRef: { name: opentb-env, key: POSTGRES_PASSWORD } } }
-            - { name: POSTGRES_DB, valueFrom: { secretKeyRef: { name: opentb-env, key: POSTGRES_DB } } }
+            - { name: POSTGRES_USER, valueFrom: { secretKeyRef: { name: opentb-env, key: POSTGRES_USER, optional: true } } }
+            - { name: POSTGRES_PASSWORD, valueFrom: { secretKeyRef: { name: opentb-env, key: POSTGRES_PASSWORD, optional: true } } }
+            - { name: POSTGRES_DB, valueFrom: { secretKeyRef: { name: opentb-env, key: POSTGRES_DB, optional: true } } }
             - { name: TZ, value: Europe/Bucharest }
             - { name: PGTZ, value: Europe/Bucharest }
           ports:
@@ -114,17 +118,16 @@ spec:
         - name: backend
           image: ghcr.io/beciu/opentb-backend:latest
           imagePullPolicy: Always   # latest from ghcr.io on every start; IfNotPresent for your own build
-          # Every variable from .env (see .env.example), then the ones
+          # The database defaults, then every variable from .env (see
+          # .env.example; the later one wins), then the ones
           # docker-compose.yml sets itself.
           envFrom:
+            - secretRef: { name: opentb-db-defaults }
             - secretRef: { name: opentb-env }
           env:
             - { name: PORT, value: "3000" }
             - { name: TZ, value: Europe/Bucharest }
             - { name: INFO_STB_WORKERS, value: "1" }
-            - { name: POSTGRES_USER, valueFrom: { secretKeyRef: { name: opentb-env, key: POSTGRES_USER } } }
-            - { name: POSTGRES_PASSWORD, valueFrom: { secretKeyRef: { name: opentb-env, key: POSTGRES_PASSWORD } } }
-            - { name: POSTGRES_DB, valueFrom: { secretKeyRef: { name: opentb-env, key: POSTGRES_DB } } }
             - { name: DATABASE_URL, value: "postgresql://$(POSTGRES_USER):$(POSTGRES_PASSWORD)@db:5432/$(POSTGRES_DB)" }
           ports:
             - containerPort: 3000

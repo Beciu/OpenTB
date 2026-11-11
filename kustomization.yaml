@@ -13,6 +13,13 @@ secretGenerator:
   # hash of the contents, so a changed .env restarts what uses it.
   - name: opentb-env
     envs: [.env]
+  # The database settings docker-compose.yml falls back to, for an .env
+  # without POSTGRES_USER / POSTGRES_PASSWORD / POSTGRES_DB.
+  - name: opentb-db-defaults
+    literals:
+      - POSTGRES_USER=opentb
+      - POSTGRES_PASSWORD=change-me
+      - POSTGRES_DB=opentb
 
 configMapGenerator:
   # .env read once more, only for the ports below; never sent to the cluster.

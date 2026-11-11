@@ -268,7 +268,7 @@ body,
 :root[data-theme='amoled'] .leaflet-container {
   background: #2e3137;
 }
-:root[data-theme='amoled'] .leaflet-tile-container .leaflet-tile {
+:root[data-theme='amoled'] .leaflet-tile-pane {
   filter: brightness(0.38) contrast(1.1) saturate(0.68);
 }
 :root[data-theme='amoled'] .leaflet-control-attribution {
@@ -279,7 +279,7 @@ body,
   background: #E8EBF0;
 }
 /* OSM tiles are drawn for light UIs already — just take the edge off. */
-:root[data-theme='light'] .leaflet-tile-container .leaflet-tile {
+:root[data-theme='light'] .leaflet-tile-pane {
   filter: saturate(0.85) brightness(1.02);
 }
 :root[data-theme='light'] .leaflet-control-attribution {
@@ -294,7 +294,14 @@ body,
    * the brightness/contrast/saturate filter below. */
   background: #3a3e44;
 }
-.leaflet-tile-container .leaflet-tile {
+/* Some phones (seen on a Motorola) draw a light hairline at tile edges: the
+ * filter ran per tile, so each tile's edge was blended unfiltered. Filtering
+ * the whole tile layer once, and overlapping tiles by half a pixel, hides it. */
+.leaflet-tile-container img.leaflet-tile {
+  width: 256.5px !important;
+  height: 256.5px !important;
+}
+.leaflet-tile-pane {
   /* Keep the natural OSM colour palette but dim it heavily so the chrome
    * dominates and the live markers pop. Slightly higher contrast keeps
    * roads readable; reduced saturation prevents the map from competing
