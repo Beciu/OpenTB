@@ -22,7 +22,9 @@ import { startTicketOfficeSync } from './services/ticketOffices.js';
 import { startAcVotes } from './services/acVotes.js';
 import { startAcSync } from './services/acSync.js';
 import { initDeviceLog } from './services/acDeviceLog.js';
-import { DEVICE_HEADER, deviceContext, initDevices } from './services/devices.js';
+import { DEVICE_HEADER, cleanDeviceId, deviceContext, initDevices } from './services/devices.js';
+import { initDeviceSeen, noteSeen } from './services/deviceSeen.js';
+import { startDeviceCleanup } from './services/deviceCleanup.js';
 import { initThrottleLog } from './services/throttleLog.js';
 import { initPositionLog } from './services/positionLog.js';
 import { initFeedback } from './services/feedback.js';
@@ -106,9 +108,16 @@ app.use('/api/*', async (c, next) => {
 app.use('/api/*', rateLimit);
 
 // Someone is using the app (services/userActivity): the source watch waits.
+// A person's call carries the app's device id; calls without one are
+// programs (the LED arrivals board, scripts, the data repo copying the
+// weekly files), which poll all day and would keep the watch from ever
+// running. The device is also marked as seen (services/deviceSeen).
 app.use('/api/*', async (c, next) => {
-  // Not a person: the status check and the data repo copying the weekly files.
-  if (c.req.path !== '/api/v1/_status' && !c.req.path.startsWith('/api/v1/exports')) noteUserRequest();
+  const device = cleanDeviceId(c.req.header(DEVICE_HEADER));
+  if (device && c.req.path !== '/api/v1/_status') {
+    noteUserRequest();
+    noteSeen(device);
+  }
   await next();
 });
 
@@ -260,6 +269,9 @@ async function bootstrap() {
   await initPositionLog();
   await initFeedback();
   await initDeviceMessages();
+  // When each device was last seen, and the clean-up of the ones gone for good.
+  await initDeviceSeen();
+  startDeviceCleanup();
 
   // STB auth refresh + GTFS load run before we open /api/*. The frontend
   // expects routes to be present and the alerts classifier needs auth.

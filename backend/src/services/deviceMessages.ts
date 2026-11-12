@@ -114,6 +114,13 @@ export async function deleteDeviceMessage(m: DeviceMessage): Promise<void> {
   if (m.media) await fs.promises.rm(mediaPath(m.id), { force: true }).catch(() => undefined);
 }
 
+/** Takes back what still waits for these devices (removed: nobody will ever open it). Before their handovers go. */
+export async function dropMessagesTo(ids: ReadonlySet<string>): Promise<number> {
+  const mine = live().filter((m) => !m.seen_at && ids.has(canonicalDevice(m.to)));
+  for (const m of mine) await deleteDeviceMessage(m);
+  return mine.length;
+}
+
 export async function readMedia(m: DeviceMessage): Promise<Buffer | null> {
   if (!m.media) return null;
   return fs.promises.readFile(mediaPath(m.id)).catch(() => null);

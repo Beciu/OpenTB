@@ -473,8 +473,8 @@ body,
 }
 .opentb-open-stop-tag span {
   position: absolute;
-  left: 9px;
-  bottom: 9px;
+  left: 18px;
+  bottom: 18px;
   min-width: 20px;
   height: 20px;
   padding: 0 5px;

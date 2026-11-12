@@ -1312,7 +1312,7 @@ function RouteStops({
       });
       m.bindTooltip(s.stop_name || '', {
         direction: 'top',
-        offset: [0, -8],
+        offset: [0, -14],
         opacity: 0.95,
         className: 'opentb-stop-tooltip',
       });
@@ -1348,14 +1348,14 @@ function MapClick({ onClick }: { onClick: () => void }) {
   return null;
 }
 
-// Default = 12 px light circle ringed in the route's colour, selected =
-// 18 px filled with that colour. Sized so the click target is the marker icon itself; the
+// Default = 24 px light circle ringed in the route's colour, selected =
+// 36 px filled with that colour. Sized so the click target is the marker icon itself; the
 // border doubles as a thin outline. iconAnchor centers the dot exactly
 // on the stop's lat/lng. The styling could live in styles.css but
 // keeping it inline avoids a class swap on each setIcon call.
 function stopIcon(selected: boolean, color: string): L.DivIcon {
-  const size = selected ? 18 : 12;
-  const border = selected ? 3 : 2;
+  const size = selected ? 36 : 24;
+  const border = selected ? 6 : 4;
   const fill = selected ? color : '#ECEEF2';
   const ring = selected ? '#ECEEF2' : color;
   const html = `<div style="

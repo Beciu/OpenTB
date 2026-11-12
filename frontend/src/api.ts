@@ -377,12 +377,18 @@ export async function fetchFeedbackFile(feedbackId: string, fileId: string): Pro
 export type DeviceMessageMedia = { type: string; size: number };
 export type InboxMessage = { id: string; at: string; text: string; media: DeviceMessageMedia | null; by: string | null };
 export type SentMessage = InboxMessage & { to: string; to_name: string | null; push: boolean; seen_at: string | null };
-export type AdminDevice = { id: string; name: string; push: boolean };
+export type AdminDevice = {
+  id: string; name: string; push: boolean; kind: 'apk' | 'pwa' | null;
+  last_seen: string | null; away_days: number | null; keep: boolean;
+};
+export type DeviceCleanup = { blocked: { at: string; count: number } | null; limit: number; one_day_limit: number; removed_30d: number };
+export const fetchAdminDeviceList = () => getJSON<{ devices: AdminDevice[]; cleanup: DeviceCleanup }>('/api/v1/admin/devices');
+export const keepDevice = (id: string, keep: boolean) => sendJSON<void>('POST', `/api/v1/admin/devices/${encodeURIComponent(id)}/keep`, { keep });
+export const confirmDeviceCleanup = () => sendJSON<{ removed: number }>('POST', '/api/v1/admin/devices/cleanup');
 
 export const fetchMyMessages = (signal?: AbortSignal) =>
   getJSON<{ messages: InboxMessage[] }>('/api/v1/device-messages', { signal }).then((r) => r.messages);
 export const markMessageSeen = (id: string) => sendJSON<void>('POST', `/api/v1/device-messages/${encodeURIComponent(id)}/seen`);
-export const fetchAdminDevices = () => getJSON<{ devices: AdminDevice[] }>('/api/v1/admin/devices').then((r) => r.devices);
 export const fetchSentMessages = () => getJSON<{ messages: SentMessage[] }>('/api/v1/admin/device-messages').then((r) => r.messages);
 export const deleteSentMessage = (id: string) => sendJSON<void>('DELETE', `/api/v1/admin/device-messages/${encodeURIComponent(id)}`);
 
@@ -423,8 +429,9 @@ export type ThrottleLog = {
   by_device: Array<{ id: string; name: string | null; throttles: number; calls: number }>;
   events: ThrottleEvent[];
 };
-export function fetchThrottleLog(limit: number, signal?: AbortSignal): Promise<ThrottleLog> {
-  return getJSON<ThrottleLog>(`/api/v1/admin/info-stb-throttles?limit=${limit}`, { signal });
+export function fetchThrottleLog(limit: number, hide: string[] = [], signal?: AbortSignal): Promise<ThrottleLog> {
+  const h = hide.length ? `&hide=${hide.map(encodeURIComponent).join(',')}` : '';
+  return getJSON<ThrottleLog>(`/api/v1/admin/info-stb-throttles?limit=${limit}${h}`, { signal });
 }
 
 // The server's version, for Settings → About.

@@ -17,12 +17,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { config } from '../config.js';
 import { log } from '../log.js';
-import { requestDevice } from './devices.js';
+import { inRequest, requestDevice } from './devices.js';
 
 const DIR = 'info-stb-throttles';
 const KEEP_DAYS = 14;
 const MINUTE = 60_000;
 export const SERVER = 'server';
+export const NO_DEVICE = 'no-device';
 
 export type ThrottleEvent = {
   at: string;                         // ISO time
@@ -69,7 +70,9 @@ export async function initThrottleLog(): Promise<void> {
 /** One call going out to info.stb on worker slot `slot`. */
 export function noteCall(slot: number): void {
   const now = Date.now();
-  calls.push({ at: now, device: requestDevice() ?? SERVER });
+  // An API call without a device id is a program (the LED arrivals board, a
+  // script), not the server's own jobs: kept apart so it can be told apart.
+  calls.push({ at: now, device: requestDevice() ?? (inRequest() ? NO_DEVICE : SERVER) });
   perSlot.set(slot, (perSlot.get(slot) ?? 0) + 1);
   // Only the last minute is ever looked at.
   let drop = 0;

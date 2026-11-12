@@ -25,14 +25,14 @@ import { SYMBOLS } from '../lib/materialSymbols';
 // - favourite stops: the gold star of the favourites button, whatever
 //   serves them, and at every zoom (MapView keeps them out of the bubbles).
 
-export const STOP_RADIUS = 6;
-export const SELECTED_RADIUS = 10;
+export const STOP_RADIUS = 12;
+export const SELECTED_RADIUS = 20;
 // Half the sign's width, give or take: its hit area and redraw box.
 export const METRO_RADIUS = 12;
 export const METRO_SELECTED_RADIUS = 17;
 const ICON_RADIUS = 10;
 const ICON_SELECTED_RADIUS = 13;
-const RING = 2.5;
+const RING = 5;
 const PAPER = '#ECEEF2';
 // The cuts inside a split dot.
 const CUT = '#3A4250';
@@ -127,7 +127,7 @@ export function placeOptions(look: PlaceLook, selected: boolean): PlaceOptions {
   }
   const main = look.colors[0];
   const base: L.CircleMarkerOptions = selected
-    ? { color: PAPER, fillColor: main, weight: 3, fillOpacity: 1 }
+    ? { color: PAPER, fillColor: main, weight: 6, fillOpacity: 1 }
     : { color: main, fillColor: PAPER, weight: RING, fillOpacity: 1 };
   return { ...base, radius: selected ? SELECTED_RADIUS : STOP_RADIUS, look, selected };
 }
@@ -171,7 +171,7 @@ function drawSplit(ctx: CanvasRenderingContext2D, x: number, y: number, rad: num
     ctx.moveTo(x, y);
     ctx.lineTo(x + Math.cos(a) * rad, y + Math.sin(a) * rad);
   }
-  ctx.lineWidth = 1.2;
+  ctx.lineWidth = 2.4;
   ctx.strokeStyle = CUT;
   ctx.stroke();
   ctx.lineWidth = o.weight ?? RING;

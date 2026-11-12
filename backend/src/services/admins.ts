@@ -156,6 +156,10 @@ export function callerOf(c: Context): Caller {
 /** Nobody runs this server yet: the first person may claim it. */
 export const unclaimed = () => store.people.length === 0;
 
+/** The devices admin people use (services/deviceCleanup never removes them). */
+export const adminDeviceIds = (): string[] =>
+  store.people.flatMap((p) => p.clients.map((c) => c.device_id)).filter((id): id is string => !!id);
+
 /* ---- Clients ---- */
 
 function newClient(c: Context): { client: Client; key: string } {

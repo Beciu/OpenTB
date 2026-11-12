@@ -125,6 +125,35 @@ export function namedDevices(): Array<{ id: string; name: string }> {
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 
+/**
+ * Removes devices for good (services/deviceCleanup): their names, and the
+ * handovers from or to them. devices.csv and device-aliases.csv are
+ * rewritten in the same queue as new names (none can slip in between and be
+ * lost), each through a temporary file, after a copy of the old one (.bak).
+ */
+export async function forgetDevices(ids: ReadonlySet<string>): Promise<void> {
+  if (!ids.size) return;
+  for (const id of ids) names.delete(id);
+  for (const [from, to] of [...aliases]) {
+    if (ids.has(to) || ids.has(from)) { aliases.delete(from); names.delete(from); }
+  }
+  if (!writable) return;
+  const rewrite = async (target: string, keep: (cols: string[]) => boolean) => {
+    if (!fs.existsSync(target)) return;
+    const lines = (await fs.promises.readFile(target, 'utf8')).split(/\r?\n/);
+    await fs.promises.copyFile(target, `${target}.bak`);
+    const kept = lines.filter((l, i) => (target === file && i === 0) || (l && keep(l.split(','))));
+    const tmp = `${target}.tmp`;
+    await fs.promises.writeFile(tmp, kept.join('\n') + '\n');
+    await fs.promises.rename(tmp, target);
+  };
+  queue = queue
+    .then(() => rewrite(file, ([id]) => names.has(id)))
+    .then(() => rewrite(aliasFile, ([from, to]) => aliases.get(from) === to))
+    .catch((err) => log.warn('device clean-up write failed', { err: String(err) }));
+  await queue;
+}
+
 /* ---- Which device the running call is for ---- */
 
 const current = new AsyncLocalStorage<string | null>();

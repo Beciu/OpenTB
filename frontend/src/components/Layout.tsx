@@ -4,6 +4,8 @@ import { DeviceNameGate } from './DeviceNameDialog';
 import { WhatsNew } from './WhatsNew';
 import { DeviceMessageShow } from './DeviceMessages';
 import { PageLoad } from './PageLoad';
+import { SimpleHome } from './SimpleHome';
+import { useSettings } from '../store';
 
 type TabDef = {
   to: string;
@@ -21,6 +23,16 @@ const tabs: TabDef[] = [
 
 export function Layout() {
   const t = useT();
+  const simpleMode = useSettings((s) => s.simpleMode);
+  if (simpleMode) {
+    return (
+      <div className="h-full w-full">
+        <SimpleHome />
+        <DeviceNameGate />
+        <DeviceMessageShow />
+      </div>
+    );
+  }
   return (
     <div className="flex flex-col h-full w-full bg-[color:var(--color-canvas)]">
       <main className="flex-1 min-h-0 relative">

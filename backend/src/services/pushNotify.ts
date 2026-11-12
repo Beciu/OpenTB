@@ -17,6 +17,7 @@
 import webpush from 'web-push';
 import { and, eq, inArray, isNotNull, isNull, lt, sql } from 'drizzle-orm';
 import { canonicalDevice } from './devices.js';
+import { noteSeen } from './deviceSeen.js';
 import { db } from '../db/client.js';
 import { alerts, pushInbox, pushSubscriptions, routeStops, routes } from '../db/schema.js';
 import { config } from '../config.js';
@@ -243,13 +244,24 @@ export async function pruneStaleSubscriptions(maxAgeDays = 180): Promise<void> {
 // removed as they are handed over. null when the app isn't subscribed (it
 // then stops asking). Collecting also counts as the app being in use.
 export async function takeInbox(endpoint: string): Promise<Array<Record<string, unknown>> | null> {
-  const [sub] = await db.select({ endpoint: pushSubscriptions.endpoint }).from(pushSubscriptions)
+  const [sub] = await db.select({ endpoint: pushSubscriptions.endpoint, deviceId: pushSubscriptions.deviceId }).from(pushSubscriptions)
     .where(eq(pushSubscriptions.endpoint, endpoint));
   if (!sub) return null;
+  // The Android app checks its inbox in the background without a device
+  // header: the sign-up says which device it is, and that one is in use.
+  noteSeen(sub.deviceId);
   await db.update(pushSubscriptions).set({ updatedAt: new Date() }).where(eq(pushSubscriptions.endpoint, endpoint));
   const rows = await db.delete(pushInbox).where(eq(pushInbox.endpoint, endpoint))
     .returning({ id: pushInbox.id, payload: pushInbox.payload });
   return rows.sort((a, b) => a.id - b.id).map((r) => r.payload as Record<string, unknown>);
+}
+
+// Every device with a notification sign-up. A sign-up ends only when the
+// push service says it is gone (404/410 above), so these are still reached.
+export async function subscribedDevices(): Promise<Set<string>> {
+  const subs = await db.select({ deviceId: pushSubscriptions.deviceId }).from(pushSubscriptions)
+    .where(isNotNull(pushSubscriptions.deviceId));
+  return new Set(subs.map((s) => canonicalDevice(s.deviceId!)));
 }
 
 // The notification sign-ups on one device (an id it had before counts).

@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  deleteSentMessage, fetchAdminDevices, fetchMessageMedia, fetchMyMessages, fetchSentMessages, markMessageSeen,
-  sendDeviceMessage, type AdminDevice, type InboxMessage, type SentMessage,
+  confirmDeviceCleanup, deleteSentMessage, fetchAdminDeviceList, fetchMessageMedia, fetchMyMessages, fetchSentMessages,
+  keepDevice, markMessageSeen, sendDeviceMessage, type AdminDevice, type DeviceCleanup, type InboxMessage, type SentMessage,
 } from '../api';
+import { KIND_LABEL } from '../lib/admin';
 import { useBackCloses } from '../lib/backCloses';
 import { useLang, useT } from '../lib/i18n';
 import { useSettings } from '../store';
@@ -107,6 +108,7 @@ export function DeviceMessageAdmin() {
   const t = useT();
   const lang = useLang();
   const [devices, setDevices] = useState<AdminDevice[] | null>(null);
+  const [cleanup, setCleanup] = useState<DeviceCleanup | null>(null);
   const [sent, setSent] = useState<SentMessage[]>([]);
   const [failed, setFailed] = useState(false);
   const [to, setTo] = useState('');
@@ -119,23 +121,29 @@ export function DeviceMessageAdmin() {
   const preview = useObjectUrl(media);
 
   const load = useCallback(() => {
-    fetchAdminDevices().then(setDevices).catch(() => setFailed(true));
+    fetchAdminDeviceList().then((r) => { setDevices(r.devices); setCleanup(r.cleanup); }).catch(() => setFailed(true));
     fetchSentMessages().then(setSent).catch(() => undefined);
   }, []);
   useEffect(load, [load]);
 
-  const target = devices?.find((d) => d.id === to) ?? null;
+  // One entry per name: a person's browser and app, or two browsers, are
+  // separate ids under one name (a browser can't know it's the same phone).
+  const groups = new Map<string, AdminDevice[]>();
+  for (const d of devices ?? []) groups.set(d.name, [...(groups.get(d.name) ?? []), d]);
+  const members = groups.get(to) ?? [];
+  const target = members.length ? { name: to, push: members.some((d) => d.push) } : null;
   const tooBig = !!media && media.size > MAX_MEDIA_BYTES;
   const canSend = !!target && (text.trim() || media) && !tooBig && !busy;
   const send = async () => {
     if (!canSend || !target) return;
     setBusy(true); setResult(null);
     try {
-      const r = await sendDeviceMessage(target.id, text.trim(), media, push && target.push);
+      let notified = 0;
+      for (const d of members) notified += (await sendDeviceMessage(d.id, text.trim(), media, push && d.push)).notified;
       setText(''); setMedia(null);
       setResult({
         ok: true,
-        text: r.notified > 0
+        text: notified > 0
           ? t('Sent to {name}, with a notification. It shows when OpenTB opens there.', { name: target.name })
           : t('Sent to {name}. It shows when OpenTB opens there.', { name: target.name }),
       });
@@ -145,6 +153,14 @@ export function DeviceMessageAdmin() {
     }
     setBusy(false);
   };
+  const toggleKeep = (d: AdminDevice) => {
+    setDevices((all) => all?.map((x) => (x.id === d.id ? { ...x, keep: !d.keep } : x)) ?? all);
+    keepDevice(d.id, !d.keep).catch(load);
+  };
+  const confirmCleanup = () => { confirmDeviceCleanup().then(load).catch(load); };
+  const day = new Intl.DateTimeFormat(lang === 'ro' ? 'ro-RO' : 'en-GB', { day: 'numeric', month: 'short', timeZone: 'Europe/Bucharest' });
+  const seenText = (d: AdminDevice) => !d.last_seen ? t('not seen yet')
+    : d.away_days === 0 ? t('seen today') : t('last seen {date}', { date: day.format(new Date(`${d.last_seen}T12:00:00Z`)) });
 
   const when = new Intl.DateTimeFormat(lang === 'ro' ? 'ro-RO' : 'en-GB', {
     day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Bucharest',
@@ -160,11 +176,32 @@ export function DeviceMessageAdmin() {
           <span className="block mb-1 text-[12px] font-semibold text-[color:var(--color-text-2)]">{t('To')}</span>
           <select value={to} onChange={(e) => { setTo(e.target.value); setResult(null); }} className={`${field} px-3 py-2.5`}>
             <option value="">{t('Pick a device')}</option>
-            {devices.map((d) => (
-              <option key={d.id} value={d.id}>{d.push ? d.name : `${d.name} · ${t('no notifications')}`}</option>
-            ))}
+            {[...groups].map(([name, ds]) => {
+              const label = ds.length > 1 ? `${name} (${ds.length})` : name;
+              return <option key={name} value={name}>{ds.some((d) => d.push) ? label : `${label} · ${t('no notifications')}`}</option>;
+            })}
           </select>
         </label>
+        {members.length > 0 && (
+          <div className="rounded-[12px] bg-[color:var(--color-canvas-2)] divide-y divide-[color:var(--color-line-soft)]">
+            {members.length > 1 && (
+              <p className="px-3 pt-2 pb-1.5 text-[12px] text-[color:var(--color-text-3)]">
+                {t('{n} devices use this name. The message goes to all of them.', { n: members.length })}
+              </p>
+            )}
+            {members.map((d) => (
+              <label key={d.id} className="flex items-center gap-3 px-3 min-h-[44px] text-[13px] cursor-pointer">
+                <span className="min-w-0 flex-1 text-[color:var(--color-text-1)]">
+                  {d.kind ? KIND_LABEL[d.kind] : t('Device')} <span className="text-[color:var(--color-text-3)]">· {seenText(d)}</span>
+                </span>
+                <span className="shrink-0 text-[12px] text-[color:var(--color-text-2)]">{t('Keep')}</span>
+                <input type="checkbox" checked={d.keep} onChange={() => toggleKeep(d)}
+                  aria-label={t('Keep {name}, never remove it', { name: d.name })}
+                  className="w-5 h-5 shrink-0 accent-[color:var(--color-primary)]" />
+              </label>
+            ))}
+          </div>
+        )}
         <textarea
           value={text}
           onChange={(e) => { setText(e.target.value.slice(0, MAX_TEXT)); setResult(null); }}
@@ -211,6 +248,19 @@ export function DeviceMessageAdmin() {
           </button>
         </div>
       </section>
+
+      {cleanup?.blocked ? (
+        <section className="card p-3 space-y-2 border border-[color:var(--color-warn)]">
+          <p className="text-[13px] text-[color:var(--color-text-1)]">
+            {t('The clean-up wants to remove {n} unused devices at once. That is more than usual, so it is waiting for you.', { n: cleanup.blocked.count })}
+          </p>
+          <button type="button" onClick={confirmCleanup} className="btn-primary px-4 py-2 text-[13px]">{t('Remove them')}</button>
+        </section>
+      ) : cleanup && (
+        <p className="px-1 text-[12px] leading-relaxed text-[color:var(--color-text-3)]">
+          {t('Devices not seen for {days} days of use are removed by themselves ({one} if seen on one day only). Removed in the last 30 days: {n}.', { days: cleanup.limit, one: cleanup.one_day_limit, n: cleanup.removed_30d })}
+        </p>
+      )}
 
       {sent.length > 0 && (
         <section>

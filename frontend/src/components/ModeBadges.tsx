@@ -38,7 +38,8 @@ const IDLE_MS = 1500;
 // Clustering stops at this zoom (MapView's CLUSTER_OFF_ZOOM).
 const MIN_ZOOM = 16;
 // Four times the dot's 12 px diameter.
-const BADGE = 4 * 2 * STOP_RADIUS;
+// The badges' own size; it no longer follows STOP_RADIUS, which doubled.
+const BADGE = 48;
 const GAP = 4;
 // Badges of neighbouring stops mustn't pile up: a stop whose badges
 // would overlap ones already out keeps them in. Pinned badges and stops

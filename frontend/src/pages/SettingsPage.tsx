@@ -104,7 +104,7 @@ function SettingsRoot() {
   const navigate = useNavigate();
   const [q, setQ] = useState(lastQuery);
   const set = (v: string) => { lastQuery = v; setQ(v); };
-  const { arrivalsSource, theme, deviceName } = useSettings();
+  const { arrivalsSource, theme, deviceName, setSimpleMode } = useSettings();
   const shownLang = useLang();
   const open = (page: PageId, find?: string) => navigate(`/settings/${page}`, { state: { fromRoot: true, find } });
   // The admins' pages.
@@ -157,6 +157,21 @@ function SettingsRoot() {
           )}
         </label>
 
+        {!hits && (
+          <button
+            type="button"
+            onClick={() => setSimpleMode(true)}
+            className="w-full card px-4 py-3 min-h-[64px] flex items-center gap-3 text-left hover:bg-[color:var(--color-surface-2)] transition-colors"
+          >
+            <span aria-hidden className="shrink-0 w-10 text-center text-[24px] font-bold leading-none text-[color:var(--color-primary)]">Aa</span>
+            <span className="min-w-0 flex-1">
+              <span className="block text-[17px] font-semibold text-[color:var(--color-text-1)]">{t('Simple mode')}</span>
+              <span className="block mt-0.5 text-[13px] leading-snug text-[color:var(--color-text-2)]">
+                {t('Big text and only the basics: your stops and when the next bus comes. You can come back at any time.')}
+              </span>
+            </span>
+          </button>
+        )}
         {hits ? (
           hits.length ? (
             <Group label={t('{n} results', { n: hits.length })}>

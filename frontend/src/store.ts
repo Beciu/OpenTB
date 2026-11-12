@@ -86,6 +86,10 @@ type SettingsState = {
   // language (lib/i18n's systemLang); 'en' / 'ro' pin one.
   language: LanguagePref;
   setLanguage: (l: LanguagePref) => void;
+  // Simple mode (components/SimpleHome): one screen with big text, for
+  // people who only want their stop's next arrivals.
+  simpleMode: boolean;
+  setSimpleMode: (b: boolean) => void;
 };
 
 export const MAX_WEATHER_HOURS = 12;
@@ -165,6 +169,9 @@ export const useSettings = create<SettingsState>()(
       setTheme: (t) => set({ theme: t }),
       language: 'system',
       setLanguage: (l) => set({ language: l }),
+      simpleMode: false,
+      // Simple mode starts on the dark theme, the easiest on the eyes here.
+      setSimpleMode: (b) => set(b ? { simpleMode: true, theme: 'dark' } : { simpleMode: false }),
     }),
     {
       name: 'opentb-settings',

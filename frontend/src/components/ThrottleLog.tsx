@@ -14,6 +14,13 @@ const REFRESH_MS = 30_000;
 // punctuation set aside.
 const fold = (s: string) => s.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replace(/[^a-z0-9]+/g, ' ').trim();
 
+// The devices ticked off in "Leave out", remembered on this device.
+const HIDE_KEY = 'opentb-throttle-hide';
+const readHidden = (): string[] => {
+  try { const v = JSON.parse(localStorage.getItem(HIDE_KEY) ?? '[]'); return Array.isArray(v) ? v.filter((x) => typeof x === 'string') : []; }
+  catch { return []; }
+};
+
 export function ThrottleLog() {
   const t = useT();
   const lang = useLang();
@@ -21,16 +28,22 @@ export function ThrottleLog() {
   const [failed, setFailed] = useState(false);
   const [shown, setShown] = useState(50);
   const [q, setQ] = useState('');
+  const [hidden, setHidden] = useState<string[]>(readHidden);
+  const toggleHidden = (id: string) => setHidden((h) => {
+    const next = h.includes(id) ? h.filter((x) => x !== id) : [...h, id];
+    try { localStorage.setItem(HIDE_KEY, JSON.stringify(next)); } catch { /* private window: not remembered */ }
+    return next;
+  });
 
   useEffect(() => {
     let live = true;
-    const load = () => fetchThrottleLog(300)
+    const load = () => fetchThrottleLog(300, hidden)
       .then((l) => { if (live) { setLog(l); setFailed(false); } })
       .catch(() => live && setFailed(true));
     load();
     const id = setInterval(load, REFRESH_MS);
     return () => { live = false; clearInterval(id); };
-  }, []);
+  }, [hidden]);
 
   if (!log) {
     return (
@@ -48,12 +61,13 @@ export function ThrottleLog() {
   // Each device says what it uses: the Android app (APK) or a browser (PWA).
   const who = (d: { id: string; name: string | null }) => {
     if (d.id === 'server') return t('The server itself');
+    if (d.id === 'no-device') return t('Programs without a device id (e.g. the LED board)');
     const kind = deviceKind(d.id);
     return (d.name ?? t('Unnamed device ({id})', { id: d.id.slice(-6) })) + (kind ? ` · ${KIND_LABEL[kind]}` : '');
   };
   const want = fold(q);
   const matches = (d: { id: string; name: string | null }) => !want || fold(who(d)).includes(want);
-  const devices = log.by_device.filter(matches);
+  const devices = log.by_device.filter((d) => !hidden.includes(d.id) && matches(d));
   const events = want ? log.events.filter((e) => e.devices.some(matches)) : log.events;
 
   return (
@@ -82,6 +96,24 @@ export function ThrottleLog() {
           </div>
         ))}
       </Section>
+
+      {log.by_device.length > 0 && (
+        <Section title={t('Leave out')}>
+          <p className="px-4 pt-2.5 pb-1 text-[12px] text-[color:var(--color-text-3)]">
+            {t('Tick a device to hide the throttles only it was in, and its calls in the others.')}
+          </p>
+          {log.by_device.map((d) => (
+            <label key={d.id} className="flex items-center gap-3 px-4 min-h-[44px] text-[13px] cursor-pointer">
+              <input type="checkbox" checked={hidden.includes(d.id)} onChange={() => toggleHidden(d.id)}
+                className="w-5 h-5 shrink-0 accent-[color:var(--color-primary)]" />
+              <span className="min-w-0 flex-1 break-words text-[color:var(--color-text-1)]">{who(d)}</span>
+              <span className="shrink-0 tabular-nums text-[12px] text-[color:var(--color-text-3)]">
+                {t(d.throttles === 1 ? 'in {n} throttle' : 'in {n} throttles', { n: n(d.throttles) })}
+              </span>
+            </label>
+          ))}
+        </Section>
+      )}
 
       <label className="
         flex items-center gap-2 px-3 min-h-[44px]

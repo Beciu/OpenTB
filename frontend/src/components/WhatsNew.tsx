@@ -25,6 +25,12 @@ type Release = { version: string; date: string; before?: boolean; changes: Chang
 
 // English is the key; the Romanian is in lib/i18n.
 const RELEASES: Release[] = [
+{ version: '0.4.9', date: '2026-11-12', changes: [
+  { icon: 'phone', text: 'Simple mode: big buttons and large text, to see quickly when your bus comes. Turn it on at the top of Settings.' },
+  { icon: 'stop', text: 'Stops on the map are twice as big, so they are easier to tap.' },
+  { icon: 'pin', text: 'The thin lines that crossed the map on some phones are gone.' },
+  { icon: 'bell', text: 'For admins: the message list shows each name once and sends to all its devices. Devices nobody uses are removed by themselves after 90 days of use. The info.stb log can leave out the devices you pick.' },
+] },
 { version: '0.4.8', date: '2026-11-06', changes: [
   { icon: 'clock', text: 'A stop’s Timetable scrolls on phones again, and picking a line in it no longer closes the stop.' },
   { icon: 'bus', text: 'Tap anywhere on a vehicle’s card in the arrivals to see it up close in the middle of the map, on the Lines tab too.' },

@@ -28,7 +28,10 @@ import {
   MAX_FILES, MAX_FILES_BYTES, MAX_PER_DAY, MAX_TEXT,
   addFeedback, allFeedback, feedbackFile, newFeedbackId, saveFeedbackFiles, sentToday, type FeedbackFile,
 } from '../services/feedback.js';
-import { KEPT_DAYS, SERVER, throttleEvents } from '../services/throttleLog.js';
+import { KEPT_DAYS, NO_DEVICE, SERVER, throttleEvents } from '../services/throttleLog.js';
+import { allSeen, noteSeen, serverDaysAfter, setKeep } from '../services/deviceSeen.js';
+import { cleanupState, recentRemovals, runCleanup } from '../services/deviceCleanup.js';
+import { deviceKind } from '../services/admins.js';
 
 export const devicesRouter = new Hono();
 
@@ -42,6 +45,7 @@ devicesRouter.post('/devices', async (c) => {
   // The id this device had before (a browser id, now the Android app's).
   const was = cleanDeviceId(body?.was);
   if (was) aliasDevice(was, id);
+  noteSeen(id);
   return c.body(null, 204);
 });
 
@@ -121,12 +125,34 @@ devicesRouter.get('/admin/feedback/:id/files/:file', async (c) => {
 
 /* ---- Messages to one device (services/deviceMessages) ---- */
 
-// The named devices to pick from, and whether each gets notifications.
+// The named devices to pick from: whether each gets notifications, what it
+// is, when it was last seen and whether it is kept from the clean-up
+// (services/deviceCleanup), with what the clean-up did lately.
 devicesRouter.get('/admin/devices', async (c) => {
-  const devices = namedDevices();
-  const withPush = await Promise.all(devices.map(async (d) => ({ ...d, push: (await deviceSubscriptions(d.id)).length > 0 })));
-  return c.json({ devices: withPush });
+  const seen = allSeen();
+  const devices = await Promise.all(namedDevices().map(async (d) => {
+    const s = seen.get(d.id);
+    return {
+      ...d,
+      push: (await deviceSubscriptions(d.id)).length > 0,
+      kind: deviceKind(d.id),
+      last_seen: s?.last ?? null,
+      away_days: s ? serverDaysAfter(s.last) : null,
+      keep: s?.keep ?? false,
+    };
+  }));
+  return c.json({ devices, cleanup: { ...cleanupState(), removed_30d: await recentRemovals(30) } });
 });
+
+devicesRouter.post('/admin/devices/:id/keep', async (c) => {
+  const body = (await c.req.json().catch(() => null)) as { keep?: unknown } | null;
+  const id = cleanDeviceId(c.req.param('id'));
+  if (!id || typeof body?.keep !== 'boolean') return c.json({ error: 'MALFORMED_REQUEST' }, 400);
+  return setKeep(id, body.keep) ? c.body(null, 204) : c.json({ error: 'NOT_FOUND' }, 404);
+});
+
+// The owner says yes to a clean-up that was held back for being big.
+devicesRouter.post('/admin/devices/cleanup', async (c) => c.json(await runCleanup(true)));
 
 devicesRouter.get('/admin/device-messages', (c) =>
   c.json({ messages: allDeviceMessages().map((m) => ({ ...m, to_name: deviceName(m.to) })) }));
@@ -195,7 +221,14 @@ const dayOf = (iso: string) => new Date(iso).toLocaleDateString('en-CA', { timeZ
 devicesRouter.get('/admin/info-stb-throttles', (c) => {
   const limit = Math.min(1000, Math.max(0, Number(c.req.query('limit') ?? 300) || 0));
   const events = throttleEvents();
-  const who = (id: string) => (id === SERVER ? null : deviceName(id));
+  const who = (id: string) => (id === SERVER || id === NO_DEVICE ? null : deviceName(id));
+  // Devices the owner ticked off (e.g. the server's own jobs): left out of
+  // the event list, so `limit` counts only throttles someone else was in.
+  const hide = new Set((c.req.query('hide') ?? '').split(',').filter(Boolean).slice(0, 200));
+  const keep = (e: (typeof events)[number]) => {
+    const ids = Object.keys(e.devices);
+    return ids.length === 0 || ids.some((id) => !hide.has(id));
+  };
 
   const days = new Map<string, { day: string; total: number; paused: number; failed: number }>();
   const devices = new Map<string, { id: string; name: string | null; throttles: number; calls: number }>();
@@ -220,9 +253,10 @@ devicesRouter.get('/admin/info-stb-throttles', (c) => {
     today: today ?? { day: dayOf(new Date().toISOString()), total: 0, paused: 0, failed: 0 },
     by_day: [...days.values()].reverse(),
     by_device: [...devices.values()].sort((a, b) => b.throttles - a.throttles || b.calls - a.calls),
-    events: (limit ? events.slice(-limit).reverse() : []).map((e) => ({
+    events: (limit ? (hide.size ? events.filter(keep) : events).slice(-limit).reverse() : []).map((e) => ({
       ...e,
       devices: Object.entries(e.devices)
+        .filter(([id]) => !hide.has(id))
         .sort((a, b) => b[1] - a[1])
         .map(([id, calls]) => ({ id, name: who(id), calls })),
     })),
