@@ -1,9 +1,12 @@
 # OpenTB on Kubernetes — the same three services as docker-compose.yml.
 #
-# Don't apply this file by itself: from the repository's folder run
-#   kubectl apply -k .
-# kustomization.yaml there adds the namespace and your .env (settings, and
-# FRONTEND_PORT / BACKEND_PORT as the ports below). README.md › "Kubernetes".
+# Two ways to apply it:
+#   kubectl apply -k .                                    (from the repository's folder)
+#     kustomization.yaml there adds the namespace and your .env (settings, and
+#     FRONTEND_PORT / BACKEND_PORT as the ports below). README.md › "Kubernetes".
+#   kubectl create namespace opentb
+#   kubectl apply -n opentb -f deploy/kubernetes/opentb.yaml
+#     the defaults only (no .env, so no info.stb keys), ports 8080 / 3000.
 #
 # The images come from GitHub's registry (ghcr.io/beciu/opentb-backend,
 # -frontend), public, no login. To run your own build, build it under the
@@ -14,6 +17,17 @@
 # server reaches the API at `backend`, as with Docker.
 
 # --- Postgres -----------------------------------------------------------------
+# The database settings docker-compose.yml falls back to, for an .env
+# without POSTGRES_USER / POSTGRES_PASSWORD / POSTGRES_DB.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: opentb-db-defaults
+stringData:
+  POSTGRES_USER: opentb
+  POSTGRES_PASSWORD: change-me
+  POSTGRES_DB: opentb
+---
 apiVersion: v1
 kind: Service
 metadata:
@@ -123,7 +137,7 @@ spec:
           # docker-compose.yml sets itself.
           envFrom:
             - secretRef: { name: opentb-db-defaults }
-            - secretRef: { name: opentb-env }
+            - secretRef: { name: opentb-env, optional: true }   # absent without kustomize
           env:
             - { name: PORT, value: "3000" }
             - { name: TZ, value: Europe/Bucharest }

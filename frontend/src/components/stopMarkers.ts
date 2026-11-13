@@ -181,13 +181,14 @@ function drawSplit(ctx: CanvasRenderingContext2D, x: number, y: number, rad: num
     ctx.strokeStyle = colors[i];
     ctx.stroke();
   });
-  // Short cuts across the ring only, between its colours: drawn across
-  // the white middle they made the dot read as a "no entry" sign (⊘).
+  // Dividing lines from the centre out through the ring, between its
+  // colours: with two colours one line crosses the whole circle (the user
+  // wants it across, not just short cuts on the ring).
   const w = o.weight ?? RING;
   ctx.beginPath();
   for (const p of parts) {
     const a = p.centre - p.half;
-    ctx.moveTo(x + Math.cos(a) * (rad - w / 2 - 0.5), y + Math.sin(a) * (rad - w / 2 - 0.5));
+    ctx.moveTo(x, y);
     ctx.lineTo(x + Math.cos(a) * (rad + w / 2 + 0.5), y + Math.sin(a) * (rad + w / 2 + 0.5));
   }
   ctx.lineWidth = 1.5;

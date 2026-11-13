@@ -478,6 +478,9 @@ The backend is ready about 40 s after the first start
 clusters publish it there (Services of type LoadBalancer). Port 30080 of
 every node works too, also on clusters without a load balancer.
 
+- **Without `.env`:** `kubectl create namespace opentb` and
+  `kubectl apply -n opentb -f deploy/kubernetes/opentb.yaml` run it with the
+  defaults (ports 8080 / 3000, no info.stb keys).
 - **After changing `.env` or `git pull`:** `kubectl apply -k .` again. A
   changed `.env` restarts the backend and the database by itself.
 - **Ports:** plain numbers in `.env` (`FRONTEND_PORT=8080`). The
