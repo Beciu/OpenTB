@@ -38,6 +38,7 @@ import { LineTag } from '../components/LineTag';
 import { DeviationTag } from '../components/DeviationTag';
 import { VehicleInfoPanel } from '../components/VehicleInfoPanel';
 import { BUCHAREST_CENTER, BUCHAREST_MAX_BOUNDS, MAP_TILE, METRO_LINE_COLOR, PLACE_COLOR, lineModeColor } from '../components/mapConfig';
+import { stopScale } from '../components/stopMarkers';
 import { FastZoom } from '../components/FastZoom';
 import { OneFingerZoom } from '../components/OneFingerZoom';
 import { MapAutoInvalidate } from '../components/MapAutoInvalidate';
@@ -1294,6 +1295,16 @@ function RouteStops({
   const layerRef = useRef<L.LayerGroup | null>(null);
   const markersById = useRef(new Map<string, L.Marker>());
 
+  // The dots' size follows the zoom, as on the main map.
+  useEffect(() => {
+    ensureStopsPane(map);
+    const pane = map.getPane('opentb-stops')!;
+    const scale = () => pane.style.setProperty('--stop-scale', String(stopScale(map.getZoom())));
+    scale();
+    map.on('zoomend', scale);
+    return () => { map.off('zoomend', scale); };
+  }, [map]);
+
   useEffect(() => {
     ensureStopsPane(map);
     if (layerRef.current) {
@@ -1312,7 +1323,7 @@ function RouteStops({
       });
       m.bindTooltip(s.stop_name || '', {
         direction: 'top',
-        offset: [0, -14],
+        offset: [0, -11],
         opacity: 0.95,
         className: 'opentb-stop-tooltip',
       });
@@ -1348,14 +1359,15 @@ function MapClick({ onClick }: { onClick: () => void }) {
   return null;
 }
 
-// Default = 24 px light circle ringed in the route's colour, selected =
-// 36 px filled with that colour. Sized so the click target is the marker icon itself; the
-// border doubles as a thin outline. iconAnchor centers the dot exactly
+// Default = 18 px light circle ringed in the route's colour, selected =
+// 28 px filled with that colour, both drawn smaller as the map zooms out
+// (--stop-scale, set by RouteStops from stopScale); the click target
+// stays the full icon. iconAnchor centers the dot exactly
 // on the stop's lat/lng. The styling could live in styles.css but
 // keeping it inline avoids a class swap on each setIcon call.
 function stopIcon(selected: boolean, color: string): L.DivIcon {
-  const size = selected ? 36 : 24;
-  const border = selected ? 6 : 4;
+  const size = selected ? 28 : 18;
+  const border = selected ? 4 : 3;
   const fill = selected ? color : '#ECEEF2';
   const ring = selected ? '#ECEEF2' : color;
   const html = `<div style="
@@ -1366,6 +1378,7 @@ function stopIcon(selected: boolean, color: string): L.DivIcon {
     border: ${border}px solid ${ring};
     box-sizing: border-box;
     box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+    transform: scale(var(--stop-scale, 1));
     transition: width 120ms ease, height 120ms ease, background 120ms ease;
   "></div>`;
   return L.divIcon({

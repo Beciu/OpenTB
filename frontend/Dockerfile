@@ -18,7 +18,9 @@ COPY tsconfig.json vite.config.ts index.html ./
 COPY public ./public
 COPY src ./src
 
-RUN npm run build
+# NODE_ENV=development above is only for npm ci: left on, Vite bundles
+# React's development build (slower, every effect run twice).
+RUN NODE_ENV=production npm run build
 
 # ---------- Stage 2: nginx serving the static build ----------
 FROM nginx:${NGINX_VERSION} AS runtime

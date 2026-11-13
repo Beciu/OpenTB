@@ -131,7 +131,11 @@ export function DeviceMessageAdmin() {
   const groups = new Map<string, AdminDevice[]>();
   for (const d of devices ?? []) groups.set(d.name, [...(groups.get(d.name) ?? []), d]);
   const members = groups.get(to) ?? [];
-  const target = members.length ? { name: to, push: members.some((d) => d.push) } : null;
+  // Names aren't unique (a phone model, "Android phone (Chrome)"): two
+  // people can share one, so each device under a name can be left out.
+  const [left, setLeft] = useState<Set<string>>(new Set());
+  const chosen = members.filter((d) => !left.has(d.id));
+  const target = chosen.length ? { name: to, push: chosen.some((d) => d.push) } : null;
   const tooBig = !!media && media.size > MAX_MEDIA_BYTES;
   const canSend = !!target && (text.trim() || media) && !tooBig && !busy;
   const send = async () => {
@@ -139,7 +143,7 @@ export function DeviceMessageAdmin() {
     setBusy(true); setResult(null);
     try {
       let notified = 0;
-      for (const d of members) notified += (await sendDeviceMessage(d.id, text.trim(), media, push && d.push)).notified;
+      for (const d of chosen) notified += (await sendDeviceMessage(d.id, text.trim(), media, push && d.push)).notified;
       setText(''); setMedia(null);
       setResult({
         ok: true,
@@ -174,7 +178,7 @@ export function DeviceMessageAdmin() {
       <section className="card p-3 space-y-3">
         <label className="block">
           <span className="block mb-1 text-[12px] font-semibold text-[color:var(--color-text-2)]">{t('To')}</span>
-          <select value={to} onChange={(e) => { setTo(e.target.value); setResult(null); }} className={`${field} px-3 py-2.5`}>
+          <select value={to} onChange={(e) => { setTo(e.target.value); setLeft(new Set()); setResult(null); }} className={`${field} px-3 py-2.5`}>
             <option value="">{t('Pick a device')}</option>
             {[...groups].map(([name, ds]) => {
               const label = ds.length > 1 ? `${name} (${ds.length})` : name;
@@ -186,19 +190,29 @@ export function DeviceMessageAdmin() {
           <div className="rounded-[12px] bg-[color:var(--color-canvas-2)] divide-y divide-[color:var(--color-line-soft)]">
             {members.length > 1 && (
               <p className="px-3 pt-2 pb-1.5 text-[12px] text-[color:var(--color-text-3)]">
-                {t('{n} devices use this name. The message goes to all of them.', { n: members.length })}
+                {t('{n} devices use this name. They may belong to different people: untick “Send” for the ones that aren’t theirs.', { n: members.length })}
               </p>
             )}
             {members.map((d) => (
-              <label key={d.id} className="flex items-center gap-3 px-3 min-h-[44px] text-[13px] cursor-pointer">
+              <div key={d.id} className="flex items-center gap-3 px-3 min-h-[44px] text-[13px]">
                 <span className="min-w-0 flex-1 text-[color:var(--color-text-1)]">
                   {d.kind ? KIND_LABEL[d.kind] : t('Device')} <span className="text-[color:var(--color-text-3)]">· {seenText(d)}</span>
                 </span>
-                <span className="shrink-0 text-[12px] text-[color:var(--color-text-2)]">{t('Keep')}</span>
-                <input type="checkbox" checked={d.keep} onChange={() => toggleKeep(d)}
-                  aria-label={t('Keep {name}, never remove it', { name: d.name })}
-                  className="w-5 h-5 shrink-0 accent-[color:var(--color-primary)]" />
-              </label>
+                {members.length > 1 && (
+                  <label className="shrink-0 inline-flex items-center gap-1.5 cursor-pointer">
+                    <span className="text-[12px] text-[color:var(--color-text-2)]">{t('Send')}</span>
+                    <input type="checkbox" checked={!left.has(d.id)}
+                      onChange={() => setLeft((s) => { const n = new Set(s); if (n.has(d.id)) n.delete(d.id); else n.add(d.id); return n; })}
+                      className="w-5 h-5 accent-[color:var(--color-primary)]" />
+                  </label>
+                )}
+                <label className="shrink-0 inline-flex items-center gap-1.5 cursor-pointer">
+                  <span className="text-[12px] text-[color:var(--color-text-2)]">{t('Keep')}</span>
+                  <input type="checkbox" checked={d.keep} onChange={() => toggleKeep(d)}
+                    aria-label={t('Keep {name}, never remove it', { name: d.name })}
+                    className="w-5 h-5 accent-[color:var(--color-primary)]" />
+                </label>
+              </div>
             ))}
           </div>
         )}

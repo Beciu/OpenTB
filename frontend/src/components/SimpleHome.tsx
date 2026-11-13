@@ -18,6 +18,7 @@ import type { ArrivalLine, Stop } from '../types';
 // A place picked on the home screen: one or more stops shown together.
 type Place = { title: string; stopIds: string[] };
 type Screen = 'home' | 'near' | 'search';
+type Pos = { lat: number; lon: number };
 type StopsState = { list: Stop[]; status: 'loading' | 'ready' | 'failed' };
 
 const REFRESH_MS = 15_000;
@@ -28,6 +29,10 @@ export function SimpleHome() {
   const [stops, setStops] = useState<StopsState>({ list: [], status: 'loading' });
   const [screen, setScreen] = useState<Screen>('home');
   const [place, setPlace] = useState<Place | null>(null);
+  // Kept here, not in the screens, so Back from a stop finds the list as
+  // it was left; both start fresh when the list itself is left.
+  const [query, setQuery] = useState('');
+  const [pos, setPos] = useState<Pos | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
 
   const loadStops = useCallback(() => {
@@ -41,7 +46,7 @@ export function SimpleHome() {
 
   // The phone's back button closes the stop, then the list, as the
   // on-screen Back does; on the home screen it leaves the app as usual.
-  const closeScreen = useCallback(() => setScreen('home'), []);
+  const closeScreen = useCallback(() => { setScreen('home'); setQuery(''); setPos(null); }, []);
   const closePlace = useCallback(() => setPlace(null), []);
   useBackCloses(screen !== 'home', closeScreen);
   useBackCloses(!!place, closePlace);
@@ -56,9 +61,9 @@ export function SimpleHome() {
         {place ? (
           <StopScreen place={place} onBack={back} t={t} />
         ) : screen === 'near' ? (
-          <NearScreen stations={stations} stops={stops} onRetryStops={loadStops} onPick={setPlace} onBack={back} t={t} />
+          <NearScreen stations={stations} stops={stops} onRetryStops={loadStops} onPick={setPlace} onBack={back} t={t} pos={pos} setPos={setPos} />
         ) : screen === 'search' ? (
-          <SearchScreen stations={stations} stops={stops} onRetryStops={loadStops} onPick={setPlace} onBack={back} t={t} />
+          <SearchScreen stations={stations} stops={stops} onRetryStops={loadStops} onPick={setPlace} onBack={back} t={t} q={query} setQ={setQuery} />
         ) : (
           <HomeScreen stops={stops} onScreen={setScreen} onPick={setPlace} t={t} />
         )}
@@ -139,15 +144,17 @@ function LeaveSimpleMode({ t }: { t: Translate }) {
 
 /* ---------- Near me ---------- */
 
-function NearScreen({ stations, stops, onRetryStops, onPick, onBack, t }: {
+function NearScreen({ stations, stops, onRetryStops, onPick, onBack, t, pos, setPos }: {
   stations: Station[]; stops: StopsState; onRetryStops: () => void;
   onPick: (p: Place) => void; onBack: () => void; t: Translate;
+  pos: Pos | null; setPos: (p: Pos) => void;
 }) {
-  const [pos, setPos] = useState<{ lat: number; lon: number } | null>(null);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
+    // Back from a stop: the place found a moment ago still holds.
+    if (pos && attempt === 0) return;
     if (!navigator.geolocation) { setFailed(true); return; }
     let live = true;
     setFailed(false);
@@ -197,11 +204,11 @@ function NearScreen({ stations, stops, onRetryStops, onPick, onBack, t }: {
 
 /* ---------- Search ---------- */
 
-function SearchScreen({ stations, stops, onRetryStops, onPick, onBack, t }: {
+function SearchScreen({ stations, stops, onRetryStops, onPick, onBack, t, q, setQ }: {
   stations: Station[]; stops: StopsState; onRetryStops: () => void;
   onPick: (p: Place) => void; onBack: () => void; t: Translate;
+  q: string; setQ: (q: string) => void;
 }) {
-  const [q, setQ] = useState('');
   const hits = useMemo(() => searchStations(stations, q), [stations, q]);
   return (
     <>

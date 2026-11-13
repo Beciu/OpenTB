@@ -340,6 +340,11 @@ const RO: Record<string, string> = {
   'Nothing sent yet.': 'Nimic trimis încă.',
   'Only for devices on the server’s own network.': 'Doar pentru dispozitivele din rețeaua serverului.',
   'Search device names': 'Caută după numele dispozitivului',
+  // --- What's New 0.4.10
+  'Stops on the map are a little smaller again, and they shrink as you zoom out. Stops with several colours no longer look like a “no entry” sign.': 'Stațiile de pe hartă sunt din nou puțin mai mici și se micșorează când micșorezi harta. Stațiile cu mai multe culori nu mai arată ca semnul „accesul interzis”.',
+  'The light lines across the map are gone.': 'Liniile deschise la culoare de pe hartă au dispărut.',
+  'Simple mode: Back from a stop keeps what you typed and the stops near you. Searching Settings for “simple” finds it.': 'Modul simplu: când te întorci dintr-o stație, rămân ce ai scris și stațiile de lângă tine. Îl găsești și căutând „simplu” în Setări.',
+  'For admins: when several devices share a name, you choose which of them get the message.': 'Pentru administratori: când mai multe dispozitive au același nume, alegi care dintre ele primesc mesajul.',
   // --- What's New 0.4.9
   'Simple mode: big buttons and large text, to see quickly when your bus comes. Turn it on at the top of Settings.': 'Modul simplu: butoane mari și text mare, ca să vezi repede când vine autobuzul. Îl pornești din partea de sus a Setărilor.',
   'Stops on the map are twice as big, so they are easier to tap.': 'Stațiile de pe hartă sunt de două ori mai mari, ca să le atingi mai ușor.',
@@ -354,7 +359,7 @@ const RO: Record<string, string> = {
   'not seen yet': 'nevăzut încă',
   'seen today': 'văzut azi',
   'last seen {date}': 'văzut ultima dată pe {date}',
-  '{n} devices use this name. The message goes to all of them.': '{n} dispozitive au acest nume. Mesajul ajunge la toate.',
+  '{n} devices use this name. They may belong to different people: untick “Send” for the ones that aren’t theirs.': '{n} dispozitive au acest nume. Pot fi ale unor oameni diferiți: debifează „Trimite” la cele care nu sunt ale lui.',
   'The clean-up wants to remove {n} unused devices at once. That is more than usual, so it is waiting for you.': 'Curățarea vrea să șteargă {n} dispozitive nefolosite deodată. Sunt mai multe decât de obicei, așa că te așteaptă pe tine.',
   'Remove them': 'Șterge-le',
   'Devices not seen for {days} days of use are removed by themselves ({one} if seen on one day only). Removed in the last 30 days: {n}.': 'Dispozitivele nevăzute {days} de zile de folosire se șterg singure ({one} dacă au fost văzute o singură zi). Șterse în ultimele 30 de zile: {n}.',

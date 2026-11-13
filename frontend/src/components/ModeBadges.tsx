@@ -7,7 +7,7 @@ import { modeIconSvg } from './modeIcons';
 import { tapThenAct } from '../lib/mapTap';
 import {
   METRO_RADIUS, METRO_SELECTED_RADIUS, SELECTED_RADIUS, STOP_RADIUS,
-  badgeModes, isMapPlace, modeColor, segments,
+  badgeModes, isMapPlace, modeColor, segments, stopScale,
 } from './stopMarkers';
 import type { DrawnPlaces } from './MapView';
 
@@ -106,7 +106,7 @@ export function ModeBadges({ stops, selectedId, selectedMode, onPickMode, drawn 
     const dotOf = (s: Stop) => {
       const sel = s.stop_id === live.current.selectedId;
       if (isMetro(s)) return sel ? METRO_SELECTED_RADIUS : METRO_RADIUS;
-      return sel ? SELECTED_RADIUS : STOP_RADIUS;
+      return (sel ? SELECTED_RADIUS : STOP_RADIUS) * stopScale(map.getZoom());
     };
 
     // Where each badge sits.
@@ -190,6 +190,16 @@ export function ModeBadges({ stops, selectedId, selectedMode, onPickMode, drawn 
         for (const [key, [lat, lon]] of drawnNow.lone) {
           const p = map.latLngToContainerPoint([lat, lon]);
           obstacles.push({ x: p.x, y: p.y, r: PLACE_RADIUS, key });
+        }
+      }
+      // Close in, every stop is drawn: badges keep clear of the other
+      // stops, so none hides under a badge where it can't be tapped.
+      if (near) {
+        const area = map.getBounds().pad(0.1);
+        for (const s of live.current.stops) {
+          if (!isMapPlace(s) || !area.contains([s.stop_lat, s.stop_lon])) continue;
+          const p = map.latLngToContainerPoint([s.stop_lat, s.stop_lon]);
+          obstacles.push({ x: p.x, y: p.y, r: dotOf(s), key: `s:${s.stop_id}` });
         }
       }
       const drawnAlone = (s: Stop) => near || !!drawnNow?.lone.has(`s:${s.stop_id}`);

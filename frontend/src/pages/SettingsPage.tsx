@@ -119,6 +119,10 @@ function SettingsRoot() {
       return needle.split(/\s+/).every((w) => hay.includes(w));
     })
     : null;
+  // Simple mode isn't a page, so it has its own words; while searching its
+  // button shows only when they match.
+  const simpleHay = fold([t('Simple mode'), 'simple mode big text large font elderly easy mod simplu text mare litere mari usor batrani bunici varstnici'].join(' '));
+  const simpleHit = !needle || needle.split(/\s+/).every((w) => simpleHay.includes(w));
 
   // A word on the current value, on the right of a category's row.
   const preview: Partial<Record<PageId, string>> = {
@@ -157,7 +161,7 @@ function SettingsRoot() {
           )}
         </label>
 
-        {!hits && (
+        {simpleHit && (
           <button
             type="button"
             onClick={() => setSimpleMode(true)}
@@ -180,7 +184,7 @@ function SettingsRoot() {
                   onClick={() => open(h.page, h.title)} />
               ))}
             </Group>
-          ) : (
+          ) : simpleHit ? null : (
             <p className="px-1 text-[13px] text-[color:var(--color-text-3)]">
               {t('No setting matches “{q}”.', { q: q.trim() })}
             </p>

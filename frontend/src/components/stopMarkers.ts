@@ -11,9 +11,9 @@ import { SYMBOLS } from '../lib/materialSymbols';
 //
 // - surface stops: a white dot ringed in the colour of what serves it
 //   (tram red, trolleybus green, bus blue, regional bus purple). With
-//   several modes the ring is split into one arc per mode with thin cuts
-//   across the centre: two modes on the diagonal, three in a "Y", four
-//   in an "X". Selected, the shares fill the dot like a pie.
+//   several modes the ring is split into one arc per mode, with a short
+//   dark cut across the ring between arcs. Selected, the shares fill the
+//   dot like a pie. Dots shrink as the map zooms out (stopScale).
 // - metro stations: the "M" of the signs at station entrances on white
 //   in a double-ruled square, letter and rules in the line's colour (M1
 //   yellow, M2 blue, M3 red, M4 green, M5 orange). A station on several
@@ -25,15 +25,23 @@ import { SYMBOLS } from '../lib/materialSymbols';
 // - favourite stops: the gold star of the favourites button, whatever
 //   serves them, and at every zoom (MapView keeps them out of the bubbles).
 
-export const STOP_RADIUS = 12;
-export const SELECTED_RADIUS = 20;
+// A stop's size at the closest zooms; further out it shrinks with the map
+// (stopScale), down to 0.4.8's size, so stops don't cover the streets.
+export const STOP_RADIUS = 9;
+export const SELECTED_RADIUS = 15;
 // Half the sign's width, give or take: its hit area and redraw box.
 export const METRO_RADIUS = 12;
 export const METRO_SELECTED_RADIUS = 17;
 const ICON_RADIUS = 10;
 const ICON_SELECTED_RADIUS = 13;
-const RING = 5;
+const RING = 3.5;
 const PAPER = '#ECEEF2';
+
+/** Stop dots: full size from zoom 17 in, smaller one zoom step out, smallest (radius 7) from 15 out. */
+export function stopScale(zoom: number): number {
+  const z = Math.round(zoom);
+  return z >= 17 ? 1 : z === 16 ? 8 / 9 : 7 / 9;
+}
 // The cuts inside a split dot.
 const CUT = '#3A4250';
 
@@ -127,7 +135,7 @@ export function placeOptions(look: PlaceLook, selected: boolean): PlaceOptions {
   }
   const main = look.colors[0];
   const base: L.CircleMarkerOptions = selected
-    ? { color: PAPER, fillColor: main, weight: 6, fillOpacity: 1 }
+    ? { color: PAPER, fillColor: main, weight: 4, fillOpacity: 1 }
     : { color: main, fillColor: PAPER, weight: RING, fillOpacity: 1 };
   return { ...base, radius: selected ? SELECTED_RADIUS : STOP_RADIUS, look, selected };
 }
@@ -165,15 +173,6 @@ function drawSplit(ctx: CanvasRenderingContext2D, x: number, y: number, rad: num
   ctx.arc(x, y, rad, 0, 2 * Math.PI);
   ctx.fillStyle = PAPER;
   ctx.fill();
-  ctx.beginPath();
-  for (const p of parts) {
-    const a = p.centre - p.half;
-    ctx.moveTo(x, y);
-    ctx.lineTo(x + Math.cos(a) * rad, y + Math.sin(a) * rad);
-  }
-  ctx.lineWidth = 2.4;
-  ctx.strokeStyle = CUT;
-  ctx.stroke();
   ctx.lineWidth = o.weight ?? RING;
   ctx.lineCap = 'butt';
   parts.forEach((p, i) => {
@@ -182,6 +181,18 @@ function drawSplit(ctx: CanvasRenderingContext2D, x: number, y: number, rad: num
     ctx.strokeStyle = colors[i];
     ctx.stroke();
   });
+  // Short cuts across the ring only, between its colours: drawn across
+  // the white middle they made the dot read as a "no entry" sign (⊘).
+  const w = o.weight ?? RING;
+  ctx.beginPath();
+  for (const p of parts) {
+    const a = p.centre - p.half;
+    ctx.moveTo(x + Math.cos(a) * (rad - w / 2 - 0.5), y + Math.sin(a) * (rad - w / 2 - 0.5));
+    ctx.lineTo(x + Math.cos(a) * (rad + w / 2 + 0.5), y + Math.sin(a) * (rad + w / 2 + 0.5));
+  }
+  ctx.lineWidth = 1.5;
+  ctx.strokeStyle = CUT;
+  ctx.stroke();
 }
 
 // The Metrorex logo (Wikimedia Commons, File:Metrorex_logo.svg) without
@@ -341,7 +352,15 @@ function drawPlace(this: CanvasInternals): void {
 // A circle marker that draws the looks above; a plain single-colour ring
 // is left to Leaflet's own circle drawing.
 const circleUpdatePath = (L.CircleMarker.prototype as unknown as { _updatePath(): void })._updatePath;
+const circleProject = (L.CircleMarker.prototype as unknown as { _project(): void })._project;
 const PlaceMarkerClass = L.CircleMarker.extend({
+  // Stop dots take their size from the zoom; Leaflet projects every
+  // marker again after each zoom and each style change.
+  _project(this: CanvasInternals & { _map: L.Map }) {
+    const base = this.options.radius ?? STOP_RADIUS;
+    this._radius = this.options.look.kind === 'ring' ? base * stopScale(this._map.getZoom()) : base;
+    circleProject.call(this);
+  },
   _updatePath(this: CanvasInternals) {
     const look = this.options.look;
     if (look.kind === 'ring' && look.colors.length === 1) circleUpdatePath.call(this);

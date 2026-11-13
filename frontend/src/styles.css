@@ -296,11 +296,9 @@ body,
 }
 /* Some phones (seen on a Motorola) draw a light hairline at tile edges: the
  * filter ran per tile, so each tile's edge was blended unfiltered. Filtering
- * the whole tile layer once, and overlapping tiles by half a pixel, hides it. */
-.leaflet-tile-container img.leaflet-tile {
-  width: 256.5px !important;
-  height: 256.5px !important;
-}
+ * the whole tile layer once hides it. Don't overlap the tiles to hide it:
+ * Leaflet blends tiles with mix-blend-mode: plus-lighter, so any overlap
+ * adds up into a bright line (0.4.9). */
 .leaflet-tile-pane {
   /* Keep the natural OSM colour palette but dim it heavily so the chrome
    * dominates and the live markers pop. Slightly higher contrast keeps
@@ -473,8 +471,8 @@ body,
 }
 .opentb-open-stop-tag span {
   position: absolute;
-  left: 18px;
-  bottom: 18px;
+  left: 13px;
+  bottom: 13px;
   min-width: 20px;
   height: 20px;
   padding: 0 5px;
