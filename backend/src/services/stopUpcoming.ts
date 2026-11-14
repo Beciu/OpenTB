@@ -28,6 +28,7 @@ import {
   classifyInfoStbType,
 } from './dataPolicy.js';
 import { getOnBoard, getPlate, type MobiDatasetEntry } from './mobi.js';
+import { registryPlate as knownPlate } from './fleetRegistry.js';
 import * as leadTracker from './leadTracker.js';
 import * as vehicleApproach from './vehicleApproach.js';
 import * as etaEstimate from './etaEstimate.js';
@@ -59,7 +60,8 @@ export type UpcomingEntry = {
   // poll's info.stb ETAs were learned, rounded like info.stb's. On
   // info.stb-timed vehicles it shows how well the estimate agrees.
   eta_model?: number;
-  // Registration plate from mo-bi's dataset, on live entries it matched.
+  // Registration plate: mo-bi's dataset, else the one OpenTB has on
+  // record for this fleet number (fleetRegistry, plateReports).
   plate?: string;
   // Live entries: a vehicle still finishing the other direction, which
   // turns round where this one starts (see returningVehicles). Its time
@@ -396,7 +398,7 @@ async function returningVehicles(
     const info = await lookupVehicle(Number.isFinite(fleetNum) ? fleetNum : null);
     const ac = await resolveAc(Number.isFinite(fleetNum) ? fleetNum : null, info);
     const ds = options.datasetByThId?.get(v.fleet);
-    const plate = getPlate(ds);
+    const plate = getPlate(ds) ?? knownPlate(v.fleet);
     out.push({
       arriving_time: t,
       arriving_unix: nowUnix + t,
@@ -719,7 +721,7 @@ async function addLiveEntries(
     const info = await lookupVehicle(Number.isFinite(fleetNum) ? fleetNum : null);
     const ac = await resolveAc(Number.isFinite(fleetNum) ? fleetNum : null, info);
     const ds = options.datasetByThId?.get(v.fleet);
-    const plate = getPlate(ds);
+    const plate = getPlate(ds) ?? knownPlate(v.fleet);
     const arriving_unix = arriving_time != null ? nowUnix + arriving_time : null;
     const model = modelEtas[i];
     upcoming.push({

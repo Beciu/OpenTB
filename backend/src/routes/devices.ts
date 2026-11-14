@@ -3,7 +3,8 @@
 //                                      `was`, an id it had before, hands that one over
 //   POST /feedback                     {text, page?}: a bug report or feedback (services/feedback);
 //                                      as multipart form data, with up to 10 MB of `files` too
-//   GET  /admin/info-stb-throttles     every info.stb throttle kept (services/throttleLog)
+//   GET  /admin/info-stb-throttles     every info.stb throttle kept (services/throttleLog);
+//                                      ?hide=id,id leaves devices out, ?only=id follows one
 //   GET  /admin/feedback               every bug report and feedback sent
 //   GET  /admin/feedback/:id/files/:file one file sent with one
 //   GET  /admin/devices                 the named devices, to message one
@@ -225,8 +226,13 @@ devicesRouter.get('/admin/info-stb-throttles', (c) => {
   // Devices the owner ticked off (e.g. the server's own jobs): left out of
   // the event list, so `limit` counts only throttles someone else was in.
   const hide = new Set((c.req.query('hide') ?? '').split(',').filter(Boolean).slice(0, 200));
+  // `only`: the one device the owner follows. Every other device is left
+  // out, and only the throttles that device was in are listed.
+  const only = c.req.query('only') || null;
+  const hidden = (id: string) => (only ? id !== only : hide.has(id));
   const keep = (e: (typeof events)[number]) => {
     const ids = Object.keys(e.devices);
+    if (only) return ids.includes(only);
     return ids.length === 0 || ids.some((id) => !hide.has(id));
   };
 
@@ -253,10 +259,10 @@ devicesRouter.get('/admin/info-stb-throttles', (c) => {
     today: today ?? { day: dayOf(new Date().toISOString()), total: 0, paused: 0, failed: 0 },
     by_day: [...days.values()].reverse(),
     by_device: [...devices.values()].sort((a, b) => b.throttles - a.throttles || b.calls - a.calls),
-    events: (limit ? (hide.size ? events.filter(keep) : events).slice(-limit).reverse() : []).map((e) => ({
+    events: (limit ? (hide.size || only ? events.filter(keep) : events).slice(-limit).reverse() : []).map((e) => ({
       ...e,
       devices: Object.entries(e.devices)
-        .filter(([id]) => !hide.has(id))
+        .filter(([id]) => !hidden(id))
         .sort((a, b) => b[1] - a[1])
         .map(([id, calls]) => ({ id, name: who(id), calls })),
     })),

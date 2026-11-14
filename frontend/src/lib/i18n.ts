@@ -351,6 +351,12 @@ const RO: Record<string, string> = {
   'The thin lines that crossed the map on some phones are gone.': 'Liniile subțiri care apăreau pe hartă pe unele telefoane au dispărut.',
   'For admins: the message list shows each name once and sends to all its devices. Devices nobody uses are removed by themselves after 90 days of use. The info.stb log can leave out the devices you pick.': 'Pentru administratori: lista de mesaje arată fiecare nume o singură dată și trimite la toate dispozitivele lui. Dispozitivele nefolosite se șterg singure după 90 de zile de folosire. Jurnalul info.stb poate ascunde dispozitivele pe care le alegi.',
   'Leave out': 'Ascunde',
+  '✓ follows only that device: every other one is left out. ✗ hides a device’s throttles, if only it was in them, and its calls in the others.':
+    '✓ urmărește doar acel dispozitiv: toate celelalte sunt ascunse. ✗ ascunde limitările în care a fost doar acel dispozitiv și apelurile lui din celelalte.',
+  'Follow only {name}': 'Urmărește doar {name}',
+  'Stop following only {name}': 'Nu mai urmări doar {name}',
+  'Leave out {name}': 'Ascunde {name}',
+  'Show {name} again': 'Arată din nou {name}',
   'Programs without a device id (e.g. the LED board)': 'Programe fără ID de dispozitiv (de ex. panoul LED)',
   // --- Device clean-up (Settings → Message a device)
   'Device': 'Dispozitiv',
@@ -363,7 +369,6 @@ const RO: Record<string, string> = {
   'The clean-up wants to remove {n} unused devices at once. That is more than usual, so it is waiting for you.': 'Curățarea vrea să șteargă {n} dispozitive nefolosite deodată. Sunt mai multe decât de obicei, așa că te așteaptă pe tine.',
   'Remove them': 'Șterge-le',
   'Devices not seen for {days} days of use are removed by themselves ({one} if seen on one day only). Removed in the last 30 days: {n}.': 'Dispozitivele nevăzute {days} de zile de folosire se șterg singure ({one} dacă au fost văzute o singură zi). Șterse în ultimele 30 de zile: {n}.',
-  'Tick a device to hide the throttles only it was in, and its calls in the others.': 'Bifează un dispozitiv ca să ascunzi limitările în care a fost doar el. Din celelalte limitări îi ascunzi doar apelurile.',
   'No device matches “{q}”.': 'Niciun dispozitiv nu se potrivește cu „{q}”.',
   'Sending…': 'Se trimite…',
   'Sending as': 'Trimiți ca',
@@ -561,12 +566,14 @@ const RO: Record<string, string> = {
     'Ascunzi definitiv mesajul? Vei vedea doar rapoartele de AC făcute pe acest server, nu și pe cele de pe alte servere OpenTB.',
   'Hide it': 'Ascunde-l',
   'Keep showing it': 'Lasă-l afișat',
-  'This server only counts AC reports made on it. To also get reports from other OpenTB servers, run this in the folder where OpenTB is installed:':
-    'Acest server numără doar rapoartele de AC făcute pe el. Ca să primești și rapoarte de pe alte servere OpenTB, rulează asta în folderul în care e instalat OpenTB:',
+  'This server only counts AC reports made on it. To also get reports from other OpenTB servers, run one of these on the server:':
+    'Acest server numără doar rapoartele de AC făcute pe el. Ca să primești și rapoarte de pe alte servere OpenTB, rulează una dintre comenzile de mai jos pe server:',
+  'Server install (/srv/opentb):': 'Instalare pe server (/srv/opentb):',
+  'From the OpenTB folder (Docker):': 'Din folderul OpenTB (Docker):',
   'Copy': 'Copiază',
   'Copied': 'Copiat',
-  'It turns on sharing through public Nostr relays: this server publishes a signed summary of its AC votes and reads those of the servers you trust (their keys go in NOSTR_TRUSTED_KEYS in .env). Only vehicle numbers and vote totals are shared, never anything about who reported.':
-    'Comanda pornește partajarea prin releuri Nostr publice. Acest server publică un rezumat semnat al voturilor de AC și citește rezumatele serverelor în care ai încredere. Cheile lor se pun în NOSTR_TRUSTED_KEYS, în .env. Se trimit doar numerele vehiculelor și totalurile voturilor, niciodată ceva despre cine a raportat.',
+  'It turns on sharing through public Nostr relays: this server publishes a signed summary of its AC votes and reads those of the other OpenTB servers. Only vehicle numbers and vote totals are shared, never anything about who reported.':
+    'Comanda pornește partajarea prin releuri Nostr publice. Acest server publică un rezumat semnat al voturilor de AC și citește rezumatele celorlalte servere OpenTB. Se trimit doar numerele vehiculelor și totalurile voturilor, niciodată ceva despre cine a raportat.',
   'This server’s key:': 'Cheia acestui server:',
   'AC reports': 'Rapoarte AC',
   'Your device’s name': 'Numele dispozitivului tău',
@@ -963,6 +970,12 @@ const RO: Record<string, string> = {
   'Still finishing the other direction. OpenTB’s estimate: the soonest it can be here.':
     'Încă e pe sensul opus. Estimarea OpenTB: cel mai devreme când poate ajunge aici.',
   'No vehicle on the way for this time right now': 'Acum nu e niciun vehicul pe drum pentru această oră',
+  'We don’t know the plate of #{fleet}. Can you read it when it arrives?':
+    'Nu știm numărul de înmatriculare al vehiculului #{fleet}. Îl poți citi când ajunge?',
+  'Thank you! Plate {plate} sent.': 'Mulțumim! Am primit numărul {plate}.',
+  'Change it ({n} min left)': 'Schimbă-l (mai ai {n} min)',
+  'That doesn’t look like a plate. Write it like B-123-ABC.': 'Nu pare un număr de înmatriculare. Scrie-l așa: B-123-ABC.',
+  'Not sent. Try again.': 'Nu s-a trimis. Încearcă din nou.',
 
   // --- Buying a ticket (TicketsPanel)
   'Back': 'Înapoi',

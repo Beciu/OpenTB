@@ -214,6 +214,23 @@ export function fetchAcReports(signal?: AbortSignal): Promise<AcReportsResponse>
   return getJSON<AcReportsResponse>('/api/v1/ac-reports', { signal });
 }
 
+// A rider's reading of a vehicle's registration plate, for a vehicle
+// OpenTB has none for (backend routes/plates).
+// The plate comes back as the server wrote it, with until when this device
+// can still change it (ms).
+export async function postPlate(fleet: string, plate: string): Promise<{ ok: boolean; code: string | null; plate?: string; until?: number }> {
+  try {
+    const r = await getJSON<{ fleet: string; plate: string; editable_until: string }>(`/api/v1/vehicles/${encodeURIComponent(fleet)}/plate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ plate }),
+    });
+    return { ok: true, code: null, plate: r.plate, until: Date.parse(r.editable_until) };
+  } catch (err) {
+    return { ok: false, code: (err as HttpError).code ?? 'NETWORK' };
+  }
+}
+
 // Report a vehicle's AC as 'functional' (works) or 'broken' (doesn't).
 // The server counts it as one vote; the vehicle's AC badge follows the
 // recent majority (backend services/acVotes).
@@ -429,8 +446,9 @@ export type ThrottleLog = {
   by_device: Array<{ id: string; name: string | null; throttles: number; calls: number }>;
   events: ThrottleEvent[];
 };
-export function fetchThrottleLog(limit: number, hide: string[] = [], signal?: AbortSignal): Promise<ThrottleLog> {
-  const h = hide.length ? `&hide=${hide.map(encodeURIComponent).join(',')}` : '';
+// `only`: follow that one device, every other one left out.
+export function fetchThrottleLog(limit: number, hide: string[] = [], only: string | null = null, signal?: AbortSignal): Promise<ThrottleLog> {
+  const h = only ? `&only=${encodeURIComponent(only)}` : hide.length ? `&hide=${hide.map(encodeURIComponent).join(',')}` : '';
   return getJSON<ThrottleLog>(`/api/v1/admin/info-stb-throttles?limit=${limit}${h}`, { signal });
 }
 

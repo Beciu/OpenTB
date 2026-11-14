@@ -44,8 +44,31 @@ export function normalPlate(p: string): string {
   return p.trim().toUpperCase().replace(/[\s-]+/g, '-');
 }
 
+// Every fleet number's plate on record (fleet_seen, plus what mo-bi sent
+// since), for the arrivals cards when mo-bi's dataset has no match now.
+const plates = new Map<string, string>();
+let platesLoaded = 0;
+export const registryPlate = (fleet: string): string | null => plates.get(fleet) ?? null;
+// Whether the plates are loaded: until then "no plate" means "not known yet".
+export const platesReady = (): boolean => platesLoaded > 0;
+
+// A plate riders agreed on (plateReports), for a fleet number with none on
+// record. mo-bi's plate, should it send one later, still wins.
+export async function confirmPlate(fleet: string, plate: string): Promise<void> {
+  plates.set(fleet, plate);
+  const r = await db.execute(sql`UPDATE fleet_seen SET plate = ${plate} WHERE fleet = ${fleet} AND plate IS NULL`);
+  if (!r.rowCount) note(fleet, { plate });
+}
+async function loadPlates(): Promise<void> {
+  const rows = await db.execute<{ fleet: string; plate: string }>(sql`
+    SELECT fleet, plate FROM fleet_seen WHERE plate IS NOT NULL`);
+  for (const r of rows.rows) plates.set(r.fleet, r.plate);
+  platesLoaded = Date.now();
+}
+
 function note(fleet: string, s: Partial<Sighting>): void {
   if (!/^\d{1,5}$/.test(fleet) && !/^plate:[A-Z0-9-]{4,12}$/.test(fleet)) return;
+  if (s.plate) plates.set(fleet, s.plate);
   const prev = pending.get(fleet);
   const keepPrev = !s.infoStb && !!prev?.lineInfoStb;
   pending.set(fleet, {
@@ -161,6 +184,9 @@ async function flush(): Promise<void> {
 }
 
 export function startFleetRegistry(pollMobi: () => Promise<void>): void {
+  const load = () => { loadPlates().catch((err) => log.warn('fleet register plates not loaded', { err: String(err) })); };
+  load();
+  setInterval(load, 3_600_000).unref();
   setInterval(() => { flush().catch((err) => log.warn('fleet register write failed', { err: String(err) })); }, 60_000).unref();
   // mo-bi covers the whole network in one call: check it hourly even when
   // nobody uses the app, so the register misses no working day.

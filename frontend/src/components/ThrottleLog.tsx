@@ -14,8 +14,11 @@ const REFRESH_MS = 30_000;
 // punctuation set aside.
 const fold = (s: string) => s.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replace(/[^a-z0-9]+/g, ' ').trim();
 
-// The devices ticked off in "Leave out", remembered on this device.
+// In "Leave out", remembered on this device: the devices marked ✗, and the
+// one marked ✓ (followed alone: every other device is left out; the ✗
+// marks come back when the ✓ is taken off).
 const HIDE_KEY = 'opentb-throttle-hide';
+const ONLY_KEY = 'opentb-throttle-only';
 const readHidden = (): string[] => {
   try { const v = JSON.parse(localStorage.getItem(HIDE_KEY) ?? '[]'); return Array.isArray(v) ? v.filter((x) => typeof x === 'string') : []; }
   catch { return []; }
@@ -29,6 +32,12 @@ export function ThrottleLog() {
   const [shown, setShown] = useState(50);
   const [q, setQ] = useState('');
   const [hidden, setHidden] = useState<string[]>(readHidden);
+  const [only, setOnly] = useState<string | null>(() => { try { return localStorage.getItem(ONLY_KEY); } catch { return null; } });
+  const toggleOnly = (id: string) => setOnly((o) => {
+    const next = o === id ? null : id;
+    try { if (next) localStorage.setItem(ONLY_KEY, next); else localStorage.removeItem(ONLY_KEY); } catch { /* not remembered */ }
+    return next;
+  });
   const toggleHidden = (id: string) => setHidden((h) => {
     const next = h.includes(id) ? h.filter((x) => x !== id) : [...h, id];
     try { localStorage.setItem(HIDE_KEY, JSON.stringify(next)); } catch { /* private window: not remembered */ }
@@ -37,13 +46,13 @@ export function ThrottleLog() {
 
   useEffect(() => {
     let live = true;
-    const load = () => fetchThrottleLog(300, hidden)
+    const load = () => fetchThrottleLog(300, hidden, only)
       .then((l) => { if (live) { setLog(l); setFailed(false); } })
       .catch(() => live && setFailed(true));
     load();
     const id = setInterval(load, REFRESH_MS);
     return () => { live = false; clearInterval(id); };
-  }, [hidden]);
+  }, [hidden, only]);
 
   if (!log) {
     return (
@@ -67,7 +76,8 @@ export function ThrottleLog() {
   };
   const want = fold(q);
   const matches = (d: { id: string; name: string | null }) => !want || fold(who(d)).includes(want);
-  const devices = log.by_device.filter((d) => !hidden.includes(d.id) && matches(d));
+  const out = (id: string) => (only ? id !== only : hidden.includes(id));
+  const devices = log.by_device.filter((d) => !out(d.id) && matches(d));
   const events = want ? log.events.filter((e) => e.devices.some(matches)) : log.events;
 
   return (
@@ -100,18 +110,24 @@ export function ThrottleLog() {
       {log.by_device.length > 0 && (
         <Section title={t('Leave out')}>
           <p className="px-4 pt-2.5 pb-1 text-[12px] text-[color:var(--color-text-3)]">
-            {t('Tick a device to hide the throttles only it was in, and its calls in the others.')}
+            {t('✓ follows only that device: every other one is left out. ✗ hides a device’s throttles, if only it was in them, and its calls in the others.')}
           </p>
-          {log.by_device.map((d) => (
-            <label key={d.id} className="flex items-center gap-3 px-4 min-h-[44px] text-[13px] cursor-pointer">
-              <input type="checkbox" checked={hidden.includes(d.id)} onChange={() => toggleHidden(d.id)}
-                className="w-5 h-5 shrink-0 accent-[color:var(--color-primary)]" />
-              <span className="min-w-0 flex-1 break-words text-[color:var(--color-text-1)]">{who(d)}</span>
-              <span className="shrink-0 tabular-nums text-[12px] text-[color:var(--color-text-3)]">
-                {t(d.throttles === 1 ? 'in {n} throttle' : 'in {n} throttles', { n: n(d.throttles) })}
-              </span>
-            </label>
-          ))}
+          {log.by_device.map((d) => {
+            const on = only === d.id;
+            const x = out(d.id);
+            return (
+              <div key={d.id} className={`flex items-center gap-2 px-4 min-h-[48px] text-[13px] ${x ? 'opacity-60' : ''}`}>
+                <MarkButton kind="check" active={on} onClick={() => toggleOnly(d.id)}
+                  label={on ? t('Stop following only {name}', { name: who(d) }) : t('Follow only {name}', { name: who(d) })} />
+                <MarkButton kind="x" active={x} disabled={!!only} onClick={() => toggleHidden(d.id)}
+                  label={x ? t('Show {name} again', { name: who(d) }) : t('Leave out {name}', { name: who(d) })} />
+                <span className="ml-1 min-w-0 flex-1 break-words text-[color:var(--color-text-1)]">{who(d)}</span>
+                <span className="shrink-0 tabular-nums text-[12px] text-[color:var(--color-text-3)]">
+                  {t(d.throttles === 1 ? 'in {n} throttle' : 'in {n} throttles', { n: n(d.throttles) })}
+                </span>
+              </div>
+            );
+          })}
         </Section>
       )}
 
@@ -191,6 +207,30 @@ export function ThrottleLog() {
         )}
       </Section>
     </>
+  );
+}
+
+// ✓ (followed alone) or ✗ (left out): filled when on. While one device is
+// followed, the ✗ marks only show who is left out and can't be changed.
+function MarkButton({ kind, active, disabled, onClick, label }: { kind: 'check' | 'x'; active: boolean; disabled?: boolean; onClick: () => void; label: string }) {
+  const tone = kind === 'check' ? 'var(--color-ok)' : 'var(--color-danger)';
+  return (
+    <button
+      type="button"
+      aria-pressed={active}
+      aria-label={label}
+      title={label}
+      disabled={disabled}
+      onClick={onClick}
+      className="shrink-0 w-9 h-9 rounded-full grid place-items-center border-2 transition-colors disabled:cursor-default"
+      style={active
+        ? { background: tone, borderColor: tone, color: '#fff' }
+        : { borderColor: 'var(--color-line)', color: 'var(--color-text-3)' }}
+    >
+      <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+        {kind === 'check' ? <path d="M3 8.5l3.2 3L13 4.5" /> : <path d="M4 4l8 8M12 4l-8 8" />}
+      </svg>
+    </button>
   );
 }
 

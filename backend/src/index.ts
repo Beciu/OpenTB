@@ -32,6 +32,7 @@ import { initDeviceMessages } from './services/deviceMessages.js';
 import { startAcExport } from './services/acExport.js';
 import { startFleetRegistry } from './services/fleetRegistry.js';
 import { startFleetExport } from './services/fleetExport.js';
+import { startParcExport } from './services/parcExport.js';
 import { fetchBusData, fetchDataset } from './services/mobi.js';
 import * as upstreamHealth from './services/upstreamHealth.js';
 import { sourceWatchStatus, startSourceWatch } from './services/sourceWatch.js';
@@ -39,6 +40,8 @@ import { noteUserRequest } from './services/userActivity.js';
 import { stopsRouter } from './routes/stops.js';
 import { routesRouter } from './routes/routes.js';
 import { acReportsRouter } from './routes/acReports.js';
+import { platesRouter } from './routes/plates.js';
+import { initPlateReports } from './services/plateReports.js';
 import { alertsRouter } from './routes/alerts.js';
 import { ticketOfficesRouter } from './routes/ticketOffices.js';
 import { weatherRouter } from './routes/weather.js';
@@ -145,6 +148,7 @@ for (const [path, kib] of [['/api/v1/ac-reports*', 4], ['/api/v1/devices', 4], [
 app.route('/api/v1', stopsRouter);
 app.route('/api/v1', routesRouter);
 app.route('/api/v1', acReportsRouter);
+app.route('/api/v1', platesRouter);
 app.route('/api/v1', alertsRouter);
 app.route('/api/v1', ticketOfficesRouter);
 app.route('/api/v1', weatherRouter);
@@ -311,11 +315,13 @@ async function bootstrap() {
   startAcVotes();
   // AC reports by device, in a file of their own.
   await initDeviceLog();
+  await initPlateReports();
   // Weekly public files of this server's AC reports (one per finished week).
   startAcExport();
   // Register of every vehicle seen live, and the weekly fleet workbook.
   startFleetRegistry(async () => { await Promise.all([fetchBusData(), fetchDataset()]); });
   startFleetExport();
+  startParcExport();
   // info.stb and mo-bi checked side by side, outages noted (local-data/source-watch).
   await startSourceWatch();
   // Sharing AC votes with other OpenTB servers over Nostr, if AC_SYNC=on.

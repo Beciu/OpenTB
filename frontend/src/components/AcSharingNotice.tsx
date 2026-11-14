@@ -6,18 +6,25 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { fetchAcSharing, type AcSharing } from '../api';
 import { useT } from '../lib/i18n';
+import { useIsAdmin } from '../lib/admin';
 
 // AC tab: whether this server shares AC votes with other OpenTB servers
 // (over public Nostr relays, backend services/acSync). While it doesn't,
-// a box says so. Opened from the local network (most likely by whoever
-// runs the server), the box gives the command that turns sharing on; from
-// anywhere else it says to ask the server's owner. The box can be snoozed
+// a box says so. On an admin device, or opened from the local network
+// (most likely by whoever runs the server), the box gives the commands
+// that turn sharing on; anywhere else it says to ask the server's owner. The box can be snoozed
 // for 24 hours or hidden for good; whenever it isn't showing, one small
 // line keeps the yes/no (or "on, reconnecting" while no relay answers;
 // the box then stays away, since nothing needs doing), and on the local
 // network, once sharing is on, this server's key.
 
 export const SHARING_COMMAND = 'echo AC_SYNC=on >> .env && docker compose up -d';
+// The server install (server/install.sh): settings in opentb.env, root's.
+// Compose needs --env-file there for the ports and the database password
+// (without it the backend got port 3000 and the default password and never
+// started, 2026-11-14); `up -d` then restarts what the change touches.
+export const SERVER_SHARING_COMMAND =
+  "cd /srv/opentb && sudo sed -i '/^AC_SYNC=/d' opentb.env && echo AC_SYNC=on | sudo tee -a opentb.env >/dev/null && sudo docker compose -f docker-compose.yml --env-file opentb.env up -d";
 const SNOOZE_MS = 24 * 3_600_000;
 
 type NoticeState = { snoozeUntil: number; hidden: boolean };
@@ -41,9 +48,10 @@ export function AcSharingNotice() {
   const [sharing, setSharing] = useState<AcSharing | null>(null);
   const shared = sharing?.shared ?? null;
   const [confirming, setConfirming] = useState(false);
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState<string | null>(null);
   const { snoozeUntil, hidden } = useNotice();
-  const local = isLocalHost(window.location.hostname);
+  const admin = useIsAdmin();
+  const local = isLocalHost(window.location.hostname) || admin;
 
   useEffect(() => {
     const ac = new AbortController();
@@ -58,8 +66,8 @@ export function AcSharingNotice() {
   const copy = async (text: string) => {
     try {
       await navigator.clipboard.writeText(text);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2_000);
+      setCopied(text);
+      setTimeout(() => setCopied(null), 2_000);
     } catch { /* the text stays selectable */ }
   };
 
@@ -81,7 +89,7 @@ export function AcSharingNotice() {
             <span className="shrink-0">{t('This server’s key:')}</span>
             <code className="min-w-0 truncate font-mono select-all text-[color:var(--color-text-2)]">{sharing.public_key}</code>
             <button type="button" onClick={() => copy(sharing.public_key!)} className="shrink-0 font-semibold text-[color:var(--color-primary)] hover:underline">
-              {copied ? t('Copied') : t('Copy')}
+              {copied === sharing.public_key ? t('Copied') : t('Copy')}
             </button>
           </p>
         )}
@@ -114,18 +122,26 @@ export function AcSharingNotice() {
           {local ? (
             <>
               <p className="mt-1.5 text-[13px] leading-relaxed text-[color:var(--color-text-2)]">
-                {t('This server only counts AC reports made on it. To also get reports from other OpenTB servers, run this in the folder where OpenTB is installed:')}
+                {t('This server only counts AC reports made on it. To also get reports from other OpenTB servers, run one of these on the server:')}
               </p>
-              <div className="mt-2 flex items-center gap-2 rounded-[10px] bg-[color:var(--color-canvas-2)] border border-[color:var(--color-line)] pl-3 pr-1 py-1">
-                <code className="flex-1 min-w-0 overflow-x-auto whitespace-nowrap text-[12px] font-mono text-[color:var(--color-text-1)] select-all">
-                  {SHARING_COMMAND}
-                </code>
-                <button type="button" onClick={() => copy(SHARING_COMMAND)} className="btn-secondary shrink-0 px-2.5 py-1 text-[11px]">
-                  {copied ? t('Copied') : t('Copy')}
-                </button>
-              </div>
+              {[
+                { label: t('Server install (/srv/opentb):'), cmd: SERVER_SHARING_COMMAND },
+                { label: t('From the OpenTB folder (Docker):'), cmd: SHARING_COMMAND },
+              ].map(({ label, cmd }) => (
+                <div key={cmd} className="mt-2">
+                  <p className="text-[12px] text-[color:var(--color-text-3)]">{label}</p>
+                  <div className="mt-1 flex items-center gap-2 rounded-[10px] bg-[color:var(--color-canvas-2)] border border-[color:var(--color-line)] pl-3 pr-1 py-1">
+                    <code className="flex-1 min-w-0 overflow-x-auto whitespace-nowrap text-[12px] font-mono text-[color:var(--color-text-1)] select-all">
+                      {cmd}
+                    </code>
+                    <button type="button" onClick={() => copy(cmd)} className="btn-secondary shrink-0 px-2.5 py-1 text-[11px]">
+                      {copied === cmd ? t('Copied') : t('Copy')}
+                    </button>
+                  </div>
+                </div>
+              ))}
               <p className="mt-2 text-[12px] leading-relaxed text-[color:var(--color-text-3)]">
-                {t('It turns on sharing through public Nostr relays: this server publishes a signed summary of its AC votes and reads those of the servers you trust (their keys go in NOSTR_TRUSTED_KEYS in .env). Only vehicle numbers and vote totals are shared, never anything about who reported.')}
+                {t('It turns on sharing through public Nostr relays: this server publishes a signed summary of its AC votes and reads those of the other OpenTB servers. Only vehicle numbers and vote totals are shared, never anything about who reported.')}
               </p>
             </>
           ) : (

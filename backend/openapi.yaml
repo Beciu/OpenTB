@@ -417,6 +417,37 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/ErrorResponse' }
 
+  /api/v1/vehicles/{fleet}/plate:
+    post:
+      tags: [ac-reports]
+      summary: Send a vehicle's registration plate
+      description: |
+        For a vehicle OpenTB has no plate for (the arrivals card asks when
+        such a vehicle is about to reach the stop). Needs the
+        X-OpenTB-Device header. The same device can send again within 10
+        minutes to change it; then the plate goes into
+        local-data/plate-reports.csv, and once 2 devices sent the same
+        plate it goes into the fleet register (cards, weekly workbook,
+        daily parc file). At most 20 a day per device.
+      parameters:
+        - { name: fleet, in: path, required: true, schema: { type: string, pattern: '^[0-9]{1,5}$' } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [plate]
+              properties:
+                plate: { type: string, example: B-123-ABC }
+      responses:
+        '201': { description: 'Taken: { fleet, plate, editable_until }.' }
+        '200': { description: 'This device''s plate changed (within its 10 minutes).' }
+        '400': { description: 'MALFORMED_REQUEST, BAD_PLATE or DEVICE_REQUIRED.' }
+        '409': { description: 'PLATE_KNOWN (the plate on record is returned) or ALREADY_SENT (past the 10 minutes).' }
+        '429': { description: 'DAILY_LIMIT.' }
+        '503': { description: 'TRY_LATER: the server is still loading its plates.' }
+
   /api/v1/ac-reports:
     get:
       tags: [ac-reports]
@@ -733,11 +764,11 @@ paths:
                         sha256: { type: string }
                         url: { type: string, example: /api/v1/app/apk/arm64-v8a }
         '404':
-          description: No APK on this server (`error: NO_APK`).
+          description: "No APK on this server (`error: NO_APK`)."
   /api/v1/app/apk/{abi}:
     get:
       summary: Download the newest APK for one processor type
-      description: Supports `Range: bytes=<from>-` so a broken download can resume.
+      description: "Supports `Range: bytes=<from>-` so a broken download can resume."
       parameters:
         - { name: abi, in: path, required: true, schema: { type: string, enum: [arm64-v8a, armeabi-v7a, x86_64] } }
       responses:
@@ -1103,7 +1134,10 @@ components:
         ac: { $ref: '#/components/schemas/AcStatus' }
         plate:
           type: string
-          description: Live entries matched in mo-bi's dataset - the registration plate.
+          description: |
+            Live entries: the registration plate, from mo-bi's dataset,
+            else the one OpenTB has on record for the fleet number (seen
+            on mo-bi before, or confirmed by 2 riders: POST /api/v1/vehicles/{fleet}/plate).
         returning:
           type: boolean
           enum: [true]

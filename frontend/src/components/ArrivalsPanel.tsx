@@ -5,7 +5,7 @@ import { Link } from 'react-router-dom';
 import DOMPurify from 'dompurify';
 import type { Alert, AlertsResponse, ArrivalLine, Stop, StopArrivalsResponse, UpcomingEntry } from '../types';
 import type { StopArrivalsState } from '../lib/stopsArrivals';
-import { fetchAlerts } from '../api';
+import { fetchAlerts, postPlate } from '../api';
 import { hasEta, lineKey, visibleLines } from '../lib/arrivals';
 import { groupArrivalLines, lineHref } from '../lib/lineGroups';
 import { alertText } from '../lib/alertText';
@@ -776,7 +776,11 @@ function VehicleCard({ entry, line, t }: { entry: UpcomingEntry; line: ArrivalLi
   const onPick = pick && entry.fleet && (!pick.can || pick.can(line, entry.fleet))
     ? () => pick.go(line, entry.fleet!) : null;
   const pickLabel = entry.fleet ? t('Show #{fleet} on the map', { fleet: entry.fleet }) : undefined;
+  // Close to the stop with no plate on record: the rider can read it off.
+  const askPlate = !!entry.fleet && !entry.plate && !entry.returning
+    && entry.arriving_time != null && entry.arriving_time <= PLATE_ASK_S;
   return (
+    <>
     <li
       className={`@container card px-3 py-2 grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 items-start ${onPick ? 'cursor-pointer hover:bg-[color:var(--color-surface-2)] transition-colors' : ''}`}
       {...(onPick && {
@@ -850,6 +854,109 @@ function VehicleCard({ entry, line, t }: { entry: UpcomingEntry; line: ArrivalLi
             )}
         </span>
       </div>
+    </li>
+    {askPlate && <PlatePrompt fleet={entry.fleet!} t={t} />}
+    </>
+  );
+}
+
+// Asked within this many seconds of the vehicle reaching the stop.
+const PLATE_ASK_S = 180;
+// Plates this device sent, by fleet number, and until when it can change
+// them (the server's 10 minutes, backend services/plateReports). Kept in
+// storage so the vehicle isn't asked about again after a reload; a device
+// is never asked twice about one vehicle.
+const SENT_KEY = 'opentb-plates-sent';
+type Sent = Record<string, { plate: string; until: number }>;
+function readSent(): Sent {
+  try { return JSON.parse(localStorage.getItem(SENT_KEY) ?? '{}') as Sent; } catch { return {}; }
+}
+function saveSent(fleet: string, plate: string, until: number): void {
+  try {
+    const all = readSent();
+    // Forget vehicles answered over 30 days ago.
+    for (const [k, v] of Object.entries(all)) if (v.until < Date.now() - 30 * 86_400_000) delete all[k];
+    all[fleet] = { plate, until };
+    localStorage.setItem(SENT_KEY, JSON.stringify(all));
+  } catch { /* storage off: asked again after a reload */ }
+}
+
+function PlatePrompt({ fleet, t }: { fleet: string; t: Translate }) {
+  const [sent, setSent] = useState(() => readSent()[fleet] ?? null);
+  const [value, setValue] = useState(sent?.plate ?? '');
+  const [editing, setEditing] = useState(!sent);
+  const [state, setState] = useState<'idle' | 'sending' | 'bad' | 'failed'>('idle');
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    if (!sent || now >= sent.until) return;
+    const id = setTimeout(() => setNow(Date.now()), Math.min(sent.until - now, 30_000));
+    return () => clearTimeout(id);
+  }, [sent, now]);
+  // Answered and past the time to change it: nothing more to ask.
+  if (sent && now >= sent.until && !editing) return null;
+
+  const send = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!value.trim()) return;
+    setState('sending');
+    const r = await postPlate(fleet, value);
+    if (r.ok) {
+      const until = r.until ?? Date.now() + 10 * 60_000;
+      const plate = r.plate ?? value;
+      saveSent(fleet, plate, until);
+      setSent({ plate, until });
+      setValue(plate);
+      setNow(Date.now());
+      setEditing(false);
+      setState('idle');
+    } else if (r.code === 'PLATE_KNOWN' || r.code === 'ALREADY_SENT' || r.code === 'DAILY_LIMIT') {
+      saveSent(fleet, value, 0);
+      setSent({ plate: value, until: 0 });
+      setEditing(false);
+    } else setState(r.code === 'BAD_PLATE' ? 'bad' : 'failed');
+  };
+
+  if (sent && !editing) {
+    const left = Math.max(1, Math.ceil((sent.until - now) / 60_000));
+    return (
+      <li className="px-3.5 py-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px]">
+        <span className="text-[color:var(--color-ok)]">{t('Thank you! Plate {plate} sent.', { plate: sent.plate })}</span>
+        <button type="button" onClick={() => setEditing(true)} className="font-semibold text-[color:var(--color-primary)] hover:underline">
+          {t('Change it ({n} min left)', { n: left })}
+        </button>
+      </li>
+    );
+  }
+  return (
+    <li className="px-3.5 py-2 rounded-[12px] border border-dashed border-[color:var(--color-line)]">
+      <form onSubmit={send} className="flex flex-wrap items-center gap-2">
+        <label htmlFor={`plate-${fleet}`} className="basis-full text-[12px] text-[color:var(--color-text-2)]">
+          {t('We don’t know the plate of #{fleet}. Can you read it when it arrives?', { fleet })}
+        </label>
+        <input
+          id={`plate-${fleet}`}
+          value={value}
+          onChange={(e) => { setValue(e.target.value.toUpperCase()); if (state !== 'sending') setState('idle'); }}
+          placeholder="B-123-ABC"
+          autoCapitalize="characters"
+          autoComplete="off"
+          spellCheck={false}
+          maxLength={12}
+          className="flex-1 min-w-0 h-9 px-2.5 rounded-[8px] bg-[color:var(--color-surface-2)] text-[14px] tracking-[0.06em] [font-family:var(--font-mono)] text-[color:var(--color-text-1)]"
+        />
+        <button
+          type="submit"
+          disabled={state === 'sending' || !value.trim()}
+          className="h-9 px-3.5 rounded-full bg-[color:var(--color-primary)] text-[13px] font-semibold text-[color:var(--color-primary-ink)] disabled:opacity-50"
+        >
+          {t('Send')}
+        </button>
+        {(state === 'bad' || state === 'failed') && (
+          <span role="alert" className="basis-full text-[12px] text-[color:var(--color-warn)]">
+            {t(state === 'bad' ? 'That doesn’t look like a plate. Write it like B-123-ABC.' : 'Not sent. Try again.')}
+          </span>
+        )}
+      </form>
     </li>
   );
 }
