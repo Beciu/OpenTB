@@ -25,6 +25,13 @@ type Release = { version: string; date: string; before?: boolean; changes: Chang
 
 // English is the key; the Romanian is in lib/i18n.
 const RELEASES: Release[] = [
+{ version: '0.4.11', date: '2026-11-14', changes: [
+  { icon: 'bus', text: 'A vehicle still finishing the other direction now shows when it can reach your stop, marked “on its way back”. Timetable times that no vehicle on the road can make are greyed out.' },
+  { icon: 'bus', text: 'We don’t know a vehicle’s plate? When it is about to reach your stop, you can type it in. Once two people send the same plate, everyone sees it.' },
+  { icon: 'snow', text: 'AC tab: shorter texts, and two new counters: the other OpenTB servers sharing with this one, and the reports they sent.' },
+  { icon: 'stop', text: 'The metro sign at Piața Unirii shows its lines in order: yellow M1, blue M2, red M3.' },
+  { icon: 'bell', text: 'For admins: in the info.stb log, follow one device with ✓ and pick the days you want to see. The box that turns on AC sharing shows on admin devices too.' },
+] },
 { version: '0.4.10', date: '2026-11-13', changes: [
   { icon: 'stop', text: 'Stops on the map are a little smaller again, and they shrink as you zoom out. Stops with several colours no longer look like a “no entry” sign.' },
   { icon: 'pin', text: 'The light lines across the map are gone.' },

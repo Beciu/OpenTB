@@ -555,6 +555,9 @@ paths:
                 properties:
                   device: { type: integer, nullable: true, description: "null without a valid device id" }
                   server: { type: integer }
+                  sharing: { type: boolean, description: "AC_SYNC is on: this server shares AC votes with other OpenTB servers" }
+                  other_servers: { type: integer, description: "Other OpenTB servers whose summary this server holds (last 14 days)" }
+                  other_reports: { type: integer, description: "People's votes in those summaries (one per person per vehicle)" }
 
   /api/v1/ac-reports/list:
     get:
@@ -699,6 +702,9 @@ paths:
         only (see /admin/me); everyone else gets 403 `ADMIN_ONLY`.
       parameters:
         - { name: limit, in: query, required: false, schema: { type: integer, minimum: 0, maximum: 1000, default: 300 }, description: How many of the newest throttles to list }
+        - { name: hide, in: query, required: false, schema: { type: string }, description: "Device ids to leave out, comma-separated" }
+        - { name: only, in: query, required: false, schema: { type: string }, description: "The one device to follow: every other device is left out" }
+        - { name: days, in: query, required: false, schema: { type: string, example: '2026-11-12,2026-11-13' }, description: "Days (Bucharest, YYYY-MM-DD) to keep in by_device and events; by_day keeps every day" }
       responses:
         '200':
           description: Totals today, per day and per device, and the newest throttles.

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { fetchAcCounts, postAcReport } from '../api';
+import { fetchAcCounts, postAcReport, type AcCounts } from '../api';
 import { useSettings } from '../store';
 import type { AcReportStatus } from '../types';
 import { PageHeader } from '../components/PageHeader';
@@ -37,7 +37,7 @@ export function FaultyPage() {
   const [feedback, setFeedback] = useState<{ kind: 'success' | 'error'; text: string } | null>(null);
   // Reports sent from this device, and from everyone on this server.
   const deviceName = useSettings((s) => s.deviceName);
-  const [counts, setCounts] = useState<{ device: number | null; server: number } | null>(null);
+  const [counts, setCounts] = useState<AcCounts | null>(null);
   const loadCounts = () => { fetchAcCounts().then(setCounts).catch(() => undefined); };
   const [renaming, setRenaming] = useState(false);
   // Which counter's reports are open: this device's, or the server's.
@@ -73,19 +73,13 @@ export function FaultyPage() {
     <div className="opentb-scroll h-full overflow-y-auto pb-6">
       <PageHeader
         title={t('Report AC status')}
-        subtitle={t('Help others know what to expect')}
+        subtitle={t('Tell others if the AC works')}
       />
 
       <div className="max-w-md mx-auto px-4 pt-4 space-y-4">
         <div className="card p-4">
           <p className="text-[13px] text-[color:var(--color-text-2)] leading-relaxed">
-            {t(
-              'Rode a vehicle with broken AC, or one that turned out to be working ' +
-              'despite an earlier report? Drop the fleet number here. Each report ' +
-              'is a vote: the AC badge follows what most people said in the last ' +
-              'few days, newer reports count more, and each device counts once ' +
-              'per vehicle.',
-            )}
+            {t('Is the AC broken, or working after all? Send the vehicle number. Each report is a vote, and the AC badge shows what most people said in the last few days.')}
           </p>
         </div>
 
@@ -134,12 +128,12 @@ export function FaultyPage() {
           {guess && guess.fleet === vehicle && (
             <div role="status" className="mt-2 flex items-start gap-2 text-[12px] leading-snug text-[color:var(--color-text-2)]">
               <span className="flex-1">
-                <em className="block mb-0.5 text-[13px] text-[color:var(--color-text-1)]">{t('Is this the right vehicle number?')}</em>
+                <em className="block mb-0.5 text-[13px] text-[color:var(--color-text-1)]">{t('Is this the right number?')}</em>
                 {t(guess.how === 'near'
-                  ? 'Filled in for you: {line} #{fleet} is right next to you. Check it matches the number inside the vehicle.'
+                  ? 'Filled in: {line} #{fleet} is next to you. Check the number inside the vehicle.'
                   : guess.how === 'line'
-                    ? 'Filled in for you: {line} #{fleet} was right next to you on the line you were following. Check it matches the number inside the vehicle.'
-                    : 'Filled in for you: {line} #{fleet} was arriving at the stop you were watching. Check it matches the number inside the vehicle.',
+                    ? 'Filled in: {line} #{fleet} was next to you on the line you followed. Check the number inside the vehicle.'
+                    : 'Filled in: {line} #{fleet} was coming to the stop you watched. Check the number inside the vehicle.',
                 { line: `${vehicleClassLabel(lang, guess.cls)} ${guess.routeName}`, fleet: guess.fleet })}
               </span>
               <button
@@ -160,7 +154,7 @@ export function FaultyPage() {
             >
               {fleetInfo.known
                 ? `✓ ${vehicleClassLabel(lang, fleetInfo.class)} ${fleetInfo.fleet} · ${fleetInfo.model}`
-                : t('We don’t know a vehicle numbered {fleet}. Check the number; you can still report it.', { fleet: fleetInfo.fleet })}
+                : t('We don’t know vehicle {fleet}. Check the number; you can still send it.', { fleet: fleetInfo.fleet })}
             </p>
           )}
 
@@ -238,6 +232,19 @@ export function FaultyPage() {
             </button>
           </div>
         )}
+        {/* Sharing with other OpenTB servers (backend services/acSync). */}
+        {counts?.sharing && (
+          <div className="grid grid-cols-2 gap-2" aria-label={t('AC reports from other servers')}>
+            <div className="card px-3 py-2.5">
+              <p className="text-[20px] font-bold tabular-nums leading-tight text-[color:var(--color-text-1)]">{(counts.other_servers ?? 0).toLocaleString(lang)}</p>
+              <p className="text-[11px] text-[color:var(--color-text-3)]">{t('Servers sharing with this one')}</p>
+            </div>
+            <div className="card px-3 py-2.5">
+              <p className="text-[20px] font-bold tabular-nums leading-tight text-[color:var(--color-text-1)]">{(counts.other_reports ?? 0).toLocaleString(lang)}</p>
+              <p className="text-[11px] text-[color:var(--color-text-3)]">{t('Reports from other servers')}</p>
+            </div>
+          </div>
+        )}
         {listOpen && (
           <AcReportList
             which={listOpen}
@@ -304,11 +311,11 @@ function friendlyError(code: string | null, t: Translate): string {
       return t('That doesn\'t look like a valid vehicle number.');
     case 'NAME_REQUIRED':
     case 'DEVICE_REQUIRED':
-      return t('This device needs a name to send a report.');
+      return t('This device needs a name to send reports.');
     case 'VEHICLE_DAILY_LIMIT':
-      return t('You’ve reported this vehicle twice today. You can report it again tomorrow.');
+      return t('You’ve reported this vehicle twice today. Try again tomorrow.');
     case 'DAILY_LIMIT':
-      return t('You’ve sent 20 reports today, the most for one day. You can send more tomorrow.');
+      return t('You’ve sent 20 reports today, the daily limit. Try again tomorrow.');
     case 'PAYLOAD_TOO_LARGE':
       return t('Request rejected (too large).');
     default:

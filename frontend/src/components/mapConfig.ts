@@ -83,8 +83,10 @@ export function metroColorOf(name: string | null | undefined): string | null {
   return m ? METRO_LINE_COLOR[m] : null;
 }
 
+// In line order: the sign's bands left to right (Unirii: M1 yellow, M2
+// blue, M3 red).
 export function metroLineColors(lines: string[] | undefined): string[] {
-  const colors = (lines ?? []).filter(isMetroLine).map((l) => METRO_LINE_COLOR[l]);
+  const colors = (lines ?? []).filter(isMetroLine).sort().map((l) => METRO_LINE_COLOR[l]);
   return colors.length > 0 ? colors : [METRO_SIGN_NAVY];
 }
 

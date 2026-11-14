@@ -341,6 +341,16 @@ const RO: Record<string, string> = {
   'Only for devices on the server’s own network.': 'Doar pentru dispozitivele din rețeaua serverului.',
   'Search device names': 'Caută după numele dispozitivului',
   // --- What's New 0.4.10
+  'A vehicle still finishing the other direction now shows when it can reach your stop, marked “on its way back”. Timetable times that no vehicle on the road can make are greyed out.':
+    'Un vehicul care încă e pe sensul opus apare acum cu ora la care poate ajunge în stația ta, cu eticheta „vine din sens opus”. Orele din program pe care nu le poate face niciun vehicul de pe drum apar estompate.',
+  'We don’t know a vehicle’s plate? When it is about to reach your stop, you can type it in. Once two people send the same plate, everyone sees it.':
+    'Nu știm numărul de înmatriculare al unui vehicul? Când e aproape de stația ta, îl poți scrie tu. Când două persoane trimit același număr, îl văd toți.',
+  'AC tab: shorter texts, and two new counters: the other OpenTB servers sharing with this one, and the reports they sent.':
+    'Fila AC: texte mai scurte și două contoare noi: serverele OpenTB conectate cu acesta și rapoartele primite de la ele.',
+  'The metro sign at Piața Unirii shows its lines in order: yellow M1, blue M2, red M3.':
+    'Semnul de metrou de la Piața Unirii arată liniile în ordine: M1 galben, M2 albastru, M3 roșu.',
+  'For admins: in the info.stb log, follow one device with ✓ and pick the days you want to see. The box that turns on AC sharing shows on admin devices too.':
+    'Pentru administratori: în jurnalul info.stb poți urmări un singur dispozitiv cu ✓ și poți alege zilele pe care vrei să le vezi. Caseta care pornește partajarea AC apare și pe dispozitivele de administrator.',
   'Stops on the map are a little smaller again, and they shrink as you zoom out. Stops with several colours no longer look like a “no entry” sign.': 'Stațiile de pe hartă sunt din nou puțin mai mici și se micșorează când micșorezi harta. Stațiile cu mai multe culori nu mai arată ca semnul „accesul interzis”.',
   'The light lines across the map are gone.': 'Liniile deschise la culoare de pe hartă au dispărut.',
   'Simple mode: Back from a stop keeps what you typed and the stops near you. Searching Settings for “simple” finds it.': 'Modul simplu: când te întorci dintr-o stație, rămân ce ai scris și stațiile de lângă tine. Îl găsești și căutând „simplu” în Setări.',
@@ -351,6 +361,9 @@ const RO: Record<string, string> = {
   'The thin lines that crossed the map on some phones are gone.': 'Liniile subțiri care apăreau pe hartă pe unele telefoane au dispărut.',
   'For admins: the message list shows each name once and sends to all its devices. Devices nobody uses are removed by themselves after 90 days of use. The info.stb log can leave out the devices you pick.': 'Pentru administratori: lista de mesaje arată fiecare nume o singură dată și trimite la toate dispozitivele lui. Dispozitivele nefolosite se șterg singure după 90 de zile de folosire. Jurnalul info.stb poate ascunde dispozitivele pe care le alegi.',
   'Leave out': 'Ascunde',
+  'Tap one or more days to see only them.': 'Atinge una sau mai multe zile ca să le vezi doar pe ele.',
+  'All days': 'Toate zilele',
+  '{n} days picked': '{n} zile alese',
   '✓ follows only that device: every other one is left out. ✗ hides a device’s throttles, if only it was in them, and its calls in the others.':
     '✓ urmărește doar acel dispozitiv: toate celelalte sunt ascunse. ✗ ascunde limitările în care a fost doar acel dispozitiv și apelurile lui din celelalte.',
   'Follow only {name}': 'Urmărește doar {name}',
@@ -372,9 +385,12 @@ const RO: Record<string, string> = {
   'No device matches “{q}”.': 'Niciun dispozitiv nu se potrivește cu „{q}”.',
   'Sending…': 'Se trimite…',
   'Sending as': 'Trimiți ca',
-  'This device needs a name to send a report.': 'Dispozitivul are nevoie de un nume ca să trimită un raport.',
-  'You’ve reported this vehicle twice today. You can report it again tomorrow.': 'Ai raportat azi de două ori acest vehicul. Îl poți raporta din nou mâine.',
-  'You’ve sent 20 reports today, the most for one day. You can send more tomorrow.': 'Ai trimis azi 20 de rapoarte, cele mai multe pentru o zi. Poți trimite altele mâine.',
+  'This device needs a name to send reports.':
+    'Dispozitivul are nevoie de un nume ca să trimită rapoarte.',
+  'You’ve reported this vehicle twice today. Try again tomorrow.':
+    'Ai raportat azi de două ori acest vehicul. Poți din nou mâine.',
+  'You’ve sent 20 reports today, the daily limit. Try again tomorrow.':
+    'Ai trimis azi 20 de rapoarte, limita pe o zi. Poți trimite altele mâine.',
   'This device’s name': 'Numele acestui dispozitiv',
   'Every device using OpenTB has a name, so the server can tell devices apart (in AC reports, for example). It stays on this server and is never shared.': 'Fiecare dispozitiv care folosește OpenTB are un nume, ca serverul să le deosebească, de exemplu la rapoartele de AC. Numele rămâne pe acest server și nu ajunge nicăieri altundeva.',
   'Device name': 'Numele dispozitivului',
@@ -551,29 +567,31 @@ const RO: Record<string, string> = {
 
   // --- AC report page
   'Report AC status': 'Raportează starea AC',
-  'Help others know what to expect': 'Ajută-i pe ceilalți să știe la ce să se aștepte',
-  'Rode a vehicle with broken AC, or one that turned out to be working despite an earlier report? Drop the fleet number here. Each report is a vote: the AC badge follows what most people said in the last few days, newer reports count more, and each device counts once per vehicle.':
-    'Ai mers cu un vehicul cu AC-ul defect sau cu unul care avea AC-ul bun, deși fusese raportat defect? Scrie aici numărul de parc. Fiecare raport e un vot. Eticheta AC arată ce au spus cei mai mulți în ultimele zile. Rapoartele noi contează mai mult, iar fiecare dispozitiv votează o singură dată pentru un vehicul.',
+  'Tell others if the AC works':
+    'Spune-le celorlalți dacă merge AC-ul',
+  'Is the AC broken, or working after all? Send the vehicle number. Each report is a vote, and the AC badge shows what most people said in the last few days.':
+    'AC-ul e defect sau merge totuși? Trimite numărul vehiculului. Fiecare raport e un vot. Eticheta AC arată ce au spus cei mai mulți în ultimele zile.',
   'That\'s a lot of reports for one hour. Try again later.': 'Sunt prea multe rapoarte într-o oră. Încearcă din nou mai târziu.',
-  'We don’t know a vehicle numbered {fleet}. Check the number; you can still report it.':
-    'Nu știm de un vehicul cu numărul {fleet}. Verifică numărul. Îl poți raporta oricum.',
+  'We don’t know vehicle {fleet}. Check the number; you can still send it.':
+    'Nu știm vehiculul {fleet}. Verifică numărul. Îl poți trimite oricum.',
   'Shared with other servers:': 'Partajat cu alte servere:',
   'yes': 'da',
   'no': 'nu',
   'AC reports from other servers': 'Rapoarte de AC de pe alte servere',
-  'AC reports from other servers are off': 'Rapoartele de AC de pe alte servere sunt oprite',
-  'Hide this for good? You will only see AC reports made on this server, not the ones people make on other OpenTB servers.':
-    'Ascunzi definitiv mesajul? Vei vedea doar rapoartele de AC făcute pe acest server, nu și pe cele de pe alte servere OpenTB.',
+  'Reports from other servers are off':
+    'Rapoartele de pe alte servere sunt oprite',
+  'Hide this for good? You’ll only see reports made on this server.':
+    'Ascunzi mesajul definitiv? Vei vedea doar rapoartele făcute pe acest server.',
   'Hide it': 'Ascunde-l',
   'Keep showing it': 'Lasă-l afișat',
-  'This server only counts AC reports made on it. To also get reports from other OpenTB servers, run one of these on the server:':
-    'Acest server numără doar rapoartele de AC făcute pe el. Ca să primești și rapoarte de pe alte servere OpenTB, rulează una dintre comenzile de mai jos pe server:',
+  'Only reports made here count. To also get other OpenTB servers’ reports, run one of these on the server:':
+    'Contează doar rapoartele făcute aici. Ca să le primești și pe ale altor servere OpenTB, rulează pe server una dintre comenzi:',
   'Server install (/srv/opentb):': 'Instalare pe server (/srv/opentb):',
   'From the OpenTB folder (Docker):': 'Din folderul OpenTB (Docker):',
   'Copy': 'Copiază',
   'Copied': 'Copiat',
-  'It turns on sharing through public Nostr relays: this server publishes a signed summary of its AC votes and reads those of the other OpenTB servers. Only vehicle numbers and vote totals are shared, never anything about who reported.':
-    'Comanda pornește partajarea prin releuri Nostr publice. Acest server publică un rezumat semnat al voturilor de AC și citește rezumatele celorlalte servere OpenTB. Se trimit doar numerele vehiculelor și totalurile voturilor, niciodată ceva despre cine a raportat.',
+  'Sharing goes through public Nostr relays: this server sends a signed summary of its AC votes and reads the other servers’. Only vehicle numbers and vote totals go out, never who reported.':
+    'Partajarea merge prin releuri Nostr publice: serverul trimite un rezumat semnat al voturilor de AC și le citește pe ale celorlalte. Se trimit doar numerele vehiculelor și totalurile, niciodată cine a raportat.',
   'This server’s key:': 'Cheia acestui server:',
   'AC reports': 'Rapoarte AC',
   'Your device’s name': 'Numele dispozitivului tău',
@@ -606,6 +624,8 @@ const RO: Record<string, string> = {
   'Type your device’s name above to send a report.': 'Scrie mai sus numele dispozitivului ca să trimiți un raport.',
   'Type your device’s name to see its reports': 'Scrie numele dispozitivului ca să-i vezi rapoartele',
   'Reports from {name}': 'Rapoarte de pe {name}',
+  'Servers sharing with this one': 'Servere conectate cu acesta',
+  'Reports from other servers': 'Rapoarte de pe alte servere',
   'All reports on this server': 'Toate rapoartele de pe acest server',
   'Tap to see them': 'Atinge ca să le vezi',
   'No reports yet': 'Niciun raport încă',
@@ -618,8 +638,8 @@ const RO: Record<string, string> = {
   'Vehicle {fleet}': 'Vehiculul {fleet}',
   'on, reconnecting to the relays…': 'pornit, se reconectează la releuri…',
   'on, connecting…': 'pornit, se conectează…',
-  'This server only shows AC reports made on it. Ask whoever runs it to turn on sharing with other OpenTB servers to see more.':
-    'Acest server arată doar rapoartele de AC făcute pe el. Ca să vezi mai multe, roagă-l pe cel care administrează serverul să pornească partajarea cu alte servere OpenTB.',
+  'Only reports made on this server show here. Ask whoever runs it to turn on sharing with other OpenTB servers.':
+    'Aici apar doar rapoartele făcute pe acest server. Cere-i celui care îl administrează să pornească partajarea cu alte servere OpenTB.',
   'Remind me in 24 hours': 'Amintește-mi peste 24 de ore',
   'Don’t show again': 'Nu mai arăta',
   'Where do I find this number?': 'Unde găsesc acest număr?',
@@ -829,14 +849,15 @@ const RO: Record<string, string> = {
   'Unknown plate': 'Număr necunoscut',
   'Passengers on board not known': 'Nu se știe câți călători sunt la bord',
   'Unknown model': 'Model necunoscut',
-  'Filled in for you: {line} #{fleet} is right next to you. Check it matches the number inside the vehicle.':
-    'Completat pentru tine: {line} #{fleet} e chiar lângă tine. Verifică dacă e numărul din interiorul vehiculului.',
-  'Filled in for you: {line} #{fleet} was arriving at the stop you were watching. Check it matches the number inside the vehicle.':
-    'Completat pentru tine: {line} #{fleet} sosea în stația pe care o urmăreai. Verifică dacă e numărul din interiorul vehiculului.',
-  'Filled in for you: {line} #{fleet} was right next to you on the line you were following. Check it matches the number inside the vehicle.':
-    'Completat pentru tine: {line} #{fleet} era chiar lângă tine pe linia pe care o urmăreai. Verifică dacă e numărul din interiorul vehiculului.',
+  'Filled in: {line} #{fleet} is next to you. Check the number inside the vehicle.':
+    'Completat: {line} #{fleet} e lângă tine. Verifică numărul din vehicul.',
+  'Filled in: {line} #{fleet} was coming to the stop you watched. Check the number inside the vehicle.':
+    'Completat: {line} #{fleet} venea în stația urmărită. Verifică numărul din vehicul.',
+  'Filled in: {line} #{fleet} was next to you on the line you followed. Check the number inside the vehicle.':
+    'Completat: {line} #{fleet} era lângă tine pe linia urmărită. Verifică numărul din vehicul.',
   'Not this one': 'Nu e acesta',
-  'Is this the right vehicle number?': 'Acesta e numărul corect al vehiculului?',
+  'Is this the right number?':
+    'E numărul corect?',
   'Beyond InfoTB':
     'Dincolo de InfoTB',
   'What only OpenTB does, and how to use it':

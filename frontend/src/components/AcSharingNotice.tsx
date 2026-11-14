@@ -100,13 +100,13 @@ export function AcSharingNotice() {
   return (
     <div role="region" aria-label={t('AC reports from other servers')} className="card p-4">
       <h2 className="text-[14px] font-semibold text-[color:var(--color-text-1)]">
-        {t('AC reports from other servers are off')}
+        {t('Reports from other servers are off')}
       </h2>
 
       {confirming ? (
         <>
           <p className="mt-1.5 text-[13px] leading-relaxed text-[color:var(--color-text-2)]">
-            {t('Hide this for good? You will only see AC reports made on this server, not the ones people make on other OpenTB servers.')}
+            {t('Hide this for good? You’ll only see reports made on this server.')}
           </p>
           <div className="mt-3 flex flex-wrap gap-2">
             <button type="button" onClick={() => useNotice.setState({ hidden: true })} className="btn-secondary btn-hover-danger px-3 py-1.5 text-[12px]">
@@ -122,7 +122,7 @@ export function AcSharingNotice() {
           {local ? (
             <>
               <p className="mt-1.5 text-[13px] leading-relaxed text-[color:var(--color-text-2)]">
-                {t('This server only counts AC reports made on it. To also get reports from other OpenTB servers, run one of these on the server:')}
+                {t('Only reports made here count. To also get other OpenTB servers’ reports, run one of these on the server:')}
               </p>
               {[
                 { label: t('Server install (/srv/opentb):'), cmd: SERVER_SHARING_COMMAND },
@@ -141,12 +141,12 @@ export function AcSharingNotice() {
                 </div>
               ))}
               <p className="mt-2 text-[12px] leading-relaxed text-[color:var(--color-text-3)]">
-                {t('It turns on sharing through public Nostr relays: this server publishes a signed summary of its AC votes and reads those of the other OpenTB servers. Only vehicle numbers and vote totals are shared, never anything about who reported.')}
+                {t('Sharing goes through public Nostr relays: this server sends a signed summary of its AC votes and reads the other servers’. Only vehicle numbers and vote totals go out, never who reported.')}
               </p>
             </>
           ) : (
             <p className="mt-1.5 text-[13px] leading-relaxed text-[color:var(--color-text-2)]">
-              {t('This server only shows AC reports made on it. Ask whoever runs it to turn on sharing with other OpenTB servers to see more.')}
+              {t('Only reports made on this server show here. Ask whoever runs it to turn on sharing with other OpenTB servers.')}
             </p>
           )}
           <div className="mt-3 flex flex-wrap gap-2">

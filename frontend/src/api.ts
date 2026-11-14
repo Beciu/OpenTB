@@ -270,8 +270,9 @@ export function fetchFleetInfo(fleet: string, signal?: AbortSignal): Promise<Fle
 }
 
 // AC reports sent from this device, and from everyone on this server.
-export function fetchAcCounts(signal?: AbortSignal): Promise<{ device: number | null; server: number }> {
-  return getJSON<{ device: number | null; server: number }>(`/api/v1/ac-reports/counts?device=${encodeURIComponent(deviceId)}`, { signal });
+export type AcCounts = { device: number | null; server: number; sharing?: boolean; other_servers?: number; other_reports?: number };
+export function fetchAcCounts(signal?: AbortSignal): Promise<AcCounts> {
+  return getJSON<AcCounts>(`/api/v1/ac-reports/counts?device=${encodeURIComponent(deviceId)}`, { signal });
 }
 
 // The reports behind those counts, newest first: this device's ('device'),
@@ -447,9 +448,10 @@ export type ThrottleLog = {
   events: ThrottleEvent[];
 };
 // `only`: follow that one device, every other one left out.
-export function fetchThrottleLog(limit: number, hide: string[] = [], only: string | null = null, signal?: AbortSignal): Promise<ThrottleLog> {
+export function fetchThrottleLog(limit: number, hide: string[] = [], only: string | null = null, days: string[] = [], signal?: AbortSignal): Promise<ThrottleLog> {
   const h = only ? `&only=${encodeURIComponent(only)}` : hide.length ? `&hide=${hide.map(encodeURIComponent).join(',')}` : '';
-  return getJSON<ThrottleLog>(`/api/v1/admin/info-stb-throttles?limit=${limit}${h}`, { signal });
+  const d = days.length ? `&days=${days.join(',')}` : '';
+  return getJSON<ThrottleLog>(`/api/v1/admin/info-stb-throttles?limit=${limit}${h}${d}`, { signal });
 }
 
 // The server's version, for Settings → About.

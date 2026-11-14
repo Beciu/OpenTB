@@ -4,7 +4,8 @@
 //   POST /feedback                     {text, page?}: a bug report or feedback (services/feedback);
 //                                      as multipart form data, with up to 10 MB of `files` too
 //   GET  /admin/info-stb-throttles     every info.stb throttle kept (services/throttleLog);
-//                                      ?hide=id,id leaves devices out, ?only=id follows one
+//                                      ?hide=id,id leaves devices out, ?only=id follows one,
+//                                      ?days=YYYY-MM-DD,… keeps only those days
 //   GET  /admin/feedback               every bug report and feedback sent
 //   GET  /admin/feedback/:id/files/:file one file sent with one
 //   GET  /admin/devices                 the named devices, to message one
@@ -230,7 +231,12 @@ devicesRouter.get('/admin/info-stb-throttles', (c) => {
   // out, and only the throttles that device was in are listed.
   const only = c.req.query('only') || null;
   const hidden = (id: string) => (only ? id !== only : hide.has(id));
+  // `days`: the days the owner picked (YYYY-MM-DD). The device list and the
+  // event list keep only those; by_day always has every day, to pick from.
+  const picked = new Set((c.req.query('days') ?? '').split(',').filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)).slice(0, 60));
+  const inDays = (e: (typeof events)[number]) => picked.size === 0 || picked.has(dayOf(e.at));
   const keep = (e: (typeof events)[number]) => {
+    if (!inDays(e)) return false;
     const ids = Object.keys(e.devices);
     if (only) return ids.includes(only);
     return ids.length === 0 || ids.some((id) => !hide.has(id));
@@ -245,6 +251,7 @@ devicesRouter.get('/admin/info-stb-throttles', (c) => {
     if (e.kind === 'paused') d.paused++;
     if (e.failed) d.failed++;
     days.set(day, d);
+    if (!inDays(e)) continue;
     for (const [id, n] of Object.entries(e.devices)) {
       const dv = devices.get(id) ?? { id, name: who(id), throttles: 0, calls: 0 };
       dv.throttles++;
@@ -259,7 +266,7 @@ devicesRouter.get('/admin/info-stb-throttles', (c) => {
     today: today ?? { day: dayOf(new Date().toISOString()), total: 0, paused: 0, failed: 0 },
     by_day: [...days.values()].reverse(),
     by_device: [...devices.values()].sort((a, b) => b.throttles - a.throttles || b.calls - a.calls),
-    events: (limit ? (hide.size || only ? events.filter(keep) : events).slice(-limit).reverse() : []).map((e) => ({
+    events: (limit ? (hide.size || only || picked.size ? events.filter(keep) : events).slice(-limit).reverse() : []).map((e) => ({
       ...e,
       devices: Object.entries(e.devices)
         .filter(([id]) => !hidden(id))

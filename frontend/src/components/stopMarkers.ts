@@ -89,16 +89,8 @@ export type PlaceLook =
   | { kind: 'machine' }
   | { kind: 'favourite' };
 
-// The sign's bands, left to right, in the order its badges sit from left
-// to right round it (ModeBadges, at segments()): with three lines M1 is on
-// top, so its band is the middle one, M3's (bottom left) the left one.
-export function leftToRight<T>(xs: T[]): T[] {
-  const x = segments(xs.length).map((p) => Math.cos(p.centre));
-  return xs.map((v, i) => ({ v, x: x[i] })).sort((a, b) => a.x - b.x).map((e) => e.v);
-}
-
 export function stopLook(s: Stop): PlaceLook {
-  if (s.classes?.includes('metro')) return { kind: 'metro', colors: leftToRight(metroLineColors(s.metro_lines)) };
+  if (s.classes?.includes('metro')) return { kind: 'metro', colors: metroLineColors(s.metro_lines) };
   const modes = stopModes(s);
   // No known mode (a stop the feed gives no service for): the old red.
   return { kind: 'ring', colors: modes.length ? modes.map((m) => modeColor(s, m)) : [PLACE_COLOR.surface] };

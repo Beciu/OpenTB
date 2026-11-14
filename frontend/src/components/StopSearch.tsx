@@ -6,7 +6,7 @@ import {
 import { useLang, useT, vehicleClassLabel, type Translate } from '../lib/i18n';
 import type { Stop } from '../types';
 import { BUCHAREST_CENTER, MODE_COLOR, PLACE_COLOR, REGIONAL_BUS_COLOR, SURFACE_MODES } from './mapConfig';
-import { leftToRight, metroSignSvg } from './stopMarkers';
+import { metroSignSvg } from './stopMarkers';
 import { metroLineColors } from './mapConfig';
 
 // Search box for the map. Typing lists stations (every stop of one name
@@ -473,7 +473,7 @@ function ChevronIcon() {
 // by the favourites list and the arrivals panel.
 export function PinIcon({ classes, regionalBus = false, metroLines }: { classes: string[]; regionalBus?: boolean; metroLines?: string[] }) {
   const lines = (metroLines ?? []).join(',');
-  const metroPin = useMemo(() => metroSignSvg(16, leftToRight(metroLineColors(lines ? lines.split(',') : []))), [lines]);
+  const metroPin = useMemo(() => metroSignSvg(16, metroLineColors(lines ? lines.split(',') : [])), [lines]);
   if (classes.includes('metro')) {
     return <span aria-hidden className="shrink-0 -mx-0.5 flex" dangerouslySetInnerHTML={{ __html: metroPin }} />;
   }

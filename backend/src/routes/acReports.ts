@@ -20,10 +20,11 @@
 //     modele.csv: it may have been fitted with AC since.
 
 import { Hono } from 'hono';
-import { localReportCount, localReports, recordReport, type AcReportStatus } from '../services/acVotes.js';
+import { localReportCount, localReports, recordReport, remoteActivityCounts, type AcReportStatus } from '../services/acVotes.js';
 import { deviceOfReport, deviceReportCount, deviceReports, logReport, reportsToday } from '../services/acDeviceLog.js';
 import { canonicalDevice, cleanDeviceId, cleanDeviceName, nameDevice } from '../services/devices.js';
 import { syncStatus } from '../services/acSync.js';
+import { config } from '../config.js';
 import { lookupVehicle, modelHasAc } from '../services/vehicles.js';
 import { db } from '../db/client.js';
 import { acReports } from '../db/schema.js';
@@ -125,7 +126,16 @@ acReportsRouter.get('/ac-reports/vehicle/:fleet', async (c) => {
 
 acReportsRouter.get('/ac-reports/counts', async (c) => {
   const device = cleanDeviceId(c.req.query('device'));
-  return c.json({ device: device ? deviceReportCount(device) : null, server: await localReportCount() });
+  const remote = remoteActivityCounts();
+  return c.json({
+    device: device ? deviceReportCount(device) : null,
+    server: await localReportCount(),
+    // Sharing with other OpenTB servers (services/acSync): how many share
+    // with this one, and the reports their summaries hold.
+    sharing: config.acSync.enabled,
+    other_servers: remote.servers,
+    other_reports: remote.reports,
+  });
 });
 
 // The reports behind the AC tab's two counters, for anyone using this

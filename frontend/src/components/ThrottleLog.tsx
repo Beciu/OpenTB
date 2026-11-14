@@ -44,15 +44,21 @@ export function ThrottleLog() {
     return next;
   });
 
+  // Days picked under "By day" (YYYY-MM-DD): the totals add them up and the
+  // device and throttle lists keep only them. None picked: today, every day.
+  const [days, setDays] = useState<string[]>([]);
+  const toggleDay = (day: string) => { setDays((ds) => (ds.includes(day) ? ds.filter((d) => d !== day) : [...ds, day])); setShown(50); };
+  const daysKey = days.join(',');
+
   useEffect(() => {
     let live = true;
-    const load = () => fetchThrottleLog(300, hidden, only)
+    const load = () => fetchThrottleLog(300, hidden, only, daysKey ? daysKey.split(',') : [])
       .then((l) => { if (live) { setLog(l); setFailed(false); } })
       .catch(() => live && setFailed(true));
     load();
     const id = setInterval(load, REFRESH_MS);
     return () => { live = false; clearInterval(id); };
-  }, [hidden, only]);
+  }, [hidden, only, daysKey]);
 
   if (!log) {
     return (
@@ -79,6 +85,13 @@ export function ThrottleLog() {
   const out = (id: string) => (only ? id !== only : hidden.includes(id));
   const devices = log.by_device.filter((d) => !out(d.id) && matches(d));
   const events = want ? log.events.filter((e) => e.devices.some(matches)) : log.events;
+  const pickedDays = log.by_day.filter((d) => days.includes(d.day));
+  const sum = days.length
+    ? pickedDays.reduce((s, d) => ({ total: s.total + d.total, paused: s.paused + d.paused, failed: s.failed + d.failed }), { total: 0, paused: 0, failed: 0 })
+    : log.today;
+  const sumTitle = days.length === 0 ? t('Today')
+    : days.length === 1 ? dayLabel(days[0])
+      : t('{n} days picked', { n: days.length });
 
   return (
     <>
@@ -86,25 +99,55 @@ export function ThrottleLog() {
         {t('info.stb gives each token a budget of calls. When it runs out, info.stb refuses the next call (a throttle); OpenTB gets a new token and carries on, or, if that is refused too, pauses every call for a while. Kept for the last {days} days.', { days: log.kept_days })}
       </p>
 
-      <Section title={t('Today')}>
+      <Section title={sumTitle}>
         <div className="grid grid-cols-3 divide-x divide-[color:var(--color-line-soft)]">
-          <Stat value={n(log.today.total)} label={t(log.today.total === 1 ? 'throttle' : 'throttles')} />
-          <Stat value={n(log.today.paused)} label={t('with a pause')} />
-          <Stat value={n(log.today.failed)} label={t(log.today.failed === 1 ? 'call lost' : 'calls lost')} />
+          <Stat value={n(sum.total)} label={t(sum.total === 1 ? 'throttle' : 'throttles')} />
+          <Stat value={n(sum.paused)} label={t('with a pause')} />
+          <Stat value={n(sum.failed)} label={t(sum.failed === 1 ? 'call lost' : 'calls lost')} />
         </div>
       </Section>
 
       <Section title={t('By day')}>
         {log.by_day.length === 0 && <Empty t={t} />}
-        {log.by_day.map((d) => (
-          <div key={d.day} className="flex items-center justify-between gap-3 px-4 py-2 text-[13px]">
-            <span className="text-[color:var(--color-text-1)]">{dayLabel(d.day)}</span>
-            <span className="tabular-nums text-[color:var(--color-text-2)]">
-              {t(d.total === 1 ? '{n} throttle' : '{n} throttles', { n: n(d.total) })}
-              {d.paused > 0 && <span className="text-[color:var(--color-warn)]"> · {t('{n} paused', { n: n(d.paused) })}</span>}
-            </span>
-          </div>
-        ))}
+        {log.by_day.length > 0 && (
+          <p className="flex items-center justify-between gap-3 px-4 pt-2.5 pb-1 text-[12px] text-[color:var(--color-text-3)]">
+            <span>{t('Tap one or more days to see only them.')}</span>
+            {days.length > 0 && (
+              <button type="button" onClick={() => { setDays([]); setShown(50); }} className="shrink-0 font-semibold text-[color:var(--color-primary)] hover:underline">
+                {t('All days')}
+              </button>
+            )}
+          </p>
+        )}
+        {log.by_day.map((d) => {
+          const on = days.includes(d.day);
+          return (
+            <button
+              key={d.day}
+              type="button"
+              aria-pressed={on}
+              onClick={() => toggleDay(d.day)}
+              className={`w-full flex items-center justify-between gap-3 px-4 min-h-[44px] text-left text-[13px] transition-colors hover:bg-[color:var(--color-surface-2)] ${on ? 'bg-[color:var(--color-surface-2)]' : ''}`}
+            >
+              <span className="flex items-center gap-2.5 text-[color:var(--color-text-1)]">
+                <span
+                  aria-hidden
+                  className="w-5 h-5 shrink-0 rounded-[6px] border-2 grid place-items-center"
+                  style={on ? { background: 'var(--color-primary)', borderColor: 'var(--color-primary)', color: 'var(--color-primary-ink)' } : { borderColor: 'var(--color-line)' }}
+                >
+                  {on && (
+                    <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round"><path d="M3 8.5l3.2 3L13 4.5" /></svg>
+                  )}
+                </span>
+                <span className={on ? 'font-semibold' : ''}>{dayLabel(d.day)}</span>
+              </span>
+              <span className="tabular-nums text-[color:var(--color-text-2)]">
+                {t(d.total === 1 ? '{n} throttle' : '{n} throttles', { n: n(d.total) })}
+                {d.paused > 0 && <span className="text-[color:var(--color-warn)]"> · {t('{n} paused', { n: n(d.paused) })}</span>}
+              </span>
+            </button>
+          );
+        })}
       </Section>
 
       {log.by_device.length > 0 && (

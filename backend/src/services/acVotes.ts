@@ -138,6 +138,9 @@ export async function localVoteTotals(now = Date.now()): Promise<VoteTotal[]> {
 type RemoteSummary = { weight: number; scores: Map<string, number>; newest: Map<string, number> };
 let remoteSummaries: RemoteSummary[] = [];
 let remoteReputations: Reputation[] = [];
+// For the AC tab: servers whose summary is in the window, and the people's
+// votes those summaries hold (one per person per vehicle).
+let remoteActivity = { servers: 0, reports: 0 };
 
 async function loadRemoteSummaries(now = Date.now()): Promise<void> {
   const rows = await db.select({
@@ -153,12 +156,15 @@ async function loadRemoteSummaries(now = Date.now()): Promise<void> {
     const fade = 0.5 ** (ageDays / HALF_LIFE_DAYS);
     const cap = counted.get(r.pubkey)!;
     const scores = new Map<string, number>(), newest = new Map<string, number>();
+    let people = 0;
     for (const [v, t] of Object.entries(r.totals as Record<string, [number, number, number]>)) {
       scores.set(v, Math.max(-cap, Math.min(cap, t[0])) * fade);
       newest.set(v, t[2]);
+      people += t[1];
     }
-    return [{ pubkey: r.pubkey, trusted: cap === Infinity, scores, newest }];
+    return [{ pubkey: r.pubkey, trusted: cap === Infinity, scores, newest, people }];
   });
+  remoteActivity = { servers: servers.length, reports: servers.reduce((n, s) => n + s.people, 0) };
   const local = servers.length
     ? new Map((await localVoteTotals(now)).map((t) => [t.vehicleId, t.score]))
     : new Map<string, number>();
@@ -170,6 +176,7 @@ async function loadRemoteSummaries(now = Date.now()): Promise<void> {
 }
 
 export const countedServers = () => remoteSummaries.length;
+export const remoteActivityCounts = () => remoteActivity;
 // For the sharing status: every judged server, most trusted first.
 export const serverReputations = () => remoteReputations;
 
