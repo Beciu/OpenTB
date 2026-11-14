@@ -1104,6 +1104,24 @@ components:
         plate:
           type: string
           description: Live entries matched in mo-bi's dataset - the registration plate.
+        returning:
+          type: boolean
+          enum: [true]
+          description: |
+            Live entries: a vehicle still finishing the other direction,
+            on a line whose other direction ends where this one starts.
+            `arriving_time` is OpenTB's estimate (eta_source `estimate`):
+            the rest of that run plus this direction up to the stop, the
+            soonest it can be here. Listed only when the timetable has a
+            trip near that time.
+        unseen:
+          type: boolean
+          enum: [true]
+          description: |
+            Schedule entries sooner than the drive from the start of the
+            route, when the live vehicle lists (both directions) show no
+            vehicle that can make them. Kept, not dropped: info.stb
+            sometimes misses a vehicle that is running.
         distance_m:
           type: integer
           description: |

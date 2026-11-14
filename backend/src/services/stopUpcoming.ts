@@ -61,6 +61,13 @@ export type UpcomingEntry = {
   eta_model?: number;
   // Registration plate from mo-bi's dataset, on live entries it matched.
   plate?: string;
+  // Live entries: a vehicle still finishing the other direction, which
+  // turns round where this one starts (see returningVehicles). Its time
+  // is OpenTB's estimate and the soonest it can be here.
+  returning?: true;
+  // Schedule entries: no vehicle the live lists show can make this time
+  // (see markUnseen).
+  unseen?: true;
   // How far the vehicle still has to travel to the stop along the route,
   // in metres (0 = at the platform). Live entries with a position only.
   distance_m?: number;
@@ -145,6 +152,7 @@ export async function computeUpcomingForLine(
   let liveShape: readonly LatLon[] | null = null;
   let liveVehicles: StbVehicle[] | null = null;
   let liveProfile: etaEstimate.RunProfile | null = null;
+  let returning: UpcomingEntry[] = [];
 
   // ---- LIVE ----
   // Gate on info.stb health: vehicle fetches are the dominant cost
@@ -193,6 +201,7 @@ export async function computeUpcomingForLine(
         );
         liveProfile = profile;
         await addLiveEntries(vehicles, shape, stopPos, stopId, ctx, options, nowUnix, upcoming, profile);
+        returning = await returningVehicles(route.routeId, vehicles, shape, stopPos, stopId, ctx, options, nowUnix, upcoming, profile);
       }
     }
   }
@@ -214,16 +223,6 @@ export async function computeUpcomingForLine(
   // day to day, and the degraded signal is available to callers that
   // care.
   if (options.wantsSchedule && route) {
-    // Pad past the lead's ETA so a slightly-late live entry doesn't
-    // collide with a scheduled one for the same physical run. Only
-    // the lead live entry carries a non-null arriving_time.
-    let latestLiveEta = -Infinity;
-    for (const u of upcoming) {
-      if (u.is_live && u.arriving_time != null && u.arriving_time > latestLiveEta) {
-        latestLiveEta = u.arriving_time;
-      }
-    }
-    const minArriveAfter = Number.isFinite(latestLiveEta) ? latestLiveEta + 30 : 0;
     const windowStart = windowed ? options.fromUnix : nowUnix;
     const windowEnd = windowed
       ? options.toUnix
@@ -265,6 +264,25 @@ export async function computeUpcomingForLine(
     }
     allTimes.sort((a, b) => a - b);
 
+    // A vehicle on its way back counts only when the timetable has a trip
+    // for it: one finishing its last run goes to the depot instead.
+    for (const r of returning) {
+      const at = nowUnix + r.arriving_time!;
+      if (allTimes.some((t) => t >= at - RETURN_MATCH_BEFORE_S && t <= at + RETURN_MATCH_AFTER_S)) upcoming.push(r);
+    }
+
+    // Pad past the last live ETA so a slightly-late live entry doesn't
+    // collide with a scheduled one for the same physical run. Only live
+    // entries with a time count, vehicles on their way back too.
+    // A vehicle on its way back is timed at the soonest it can come, so
+    // the trip it runs is usually a few minutes after that: RETURN_PAD_S.
+    let minArriveAfter = 0;
+    for (const u of upcoming) {
+      if (u.is_live && u.arriving_time != null) {
+        minArriveAfter = Math.max(minArriveAfter, u.arriving_time + (u.returning ? RETURN_PAD_S : 30));
+      }
+    }
+
     for (const t of allTimes) {
       const at = t - nowUnix;
       if (at <= minArriveAfter) continue;
@@ -279,9 +297,141 @@ export async function computeUpcomingForLine(
 
   if (liveShape && liveVehicles) {
     await markWaitingAtTerminus(upcoming, liveShape, liveVehicles, liveProfile, stopPos, ctx);
+    markUnseen(upcoming, liveShape, liveProfile, stopPos);
   }
 
   return upcoming.slice(0, MAX_PER_LINE);
+}
+
+// Vehicles finishing the other direction, on lines that turn straight
+// round (627 at Dristorului, 2026-11-14: bus 6683 reached the end at
+// 13:16:21 and was listed in the other direction 20 s later, while the
+// stop showed only a timetable "3 min" no bus could make; info.stb timed
+// it 21 min once it had turned). Such a vehicle is still due here later:
+// the rest of its run plus this direction up to the stop, by OpenTB's
+// estimator. Only where the other direction ends at this one's start, and
+// not for vehicles already at that end (markWaitingAtTerminus has those).
+// The schedule block keeps them only when the timetable has a trip near
+// that time.
+const RETURN_JOIN_M = 400;
+const RETURN_MAX_M = 8_000;
+const RETURN_MATCH_BEFORE_S = 5 * 60;
+const RETURN_MATCH_AFTER_S = 25 * 60;
+const RETURN_PAD_S = 5 * 60;
+// A vehicle that has just reached the end of the other direction is turning
+// round for this short while; after that it is waiting out a layover and
+// markWaitingAtTerminus speaks for it (627 turns at once at Dristorului but
+// stands for minutes at Nicolae Teclu).
+const RETURN_TURN_MS = 2 * 60_000;
+const atJoinSince = new Map<string, { since: number; last: number }>();
+
+async function returningVehicles(
+  routeId: string,
+  vehicles: StbVehicle[],
+  shape: readonly LatLon[],
+  stopPos: LatLon,
+  stopId: string,
+  ctx: LineCtx,
+  options: UpcomingOptions,
+  nowUnix: number,
+  upcoming: UpcomingEntry[],
+  profile: etaEstimate.RunProfile | null,
+): Promise<UpcomingEntry[]> {
+  if (!options.wantsSchedule) return [];
+  const fromStart = distanceAlongShape(shape[0], stopPos, shape);
+  if (typeof fromStart !== 'number') return [];
+  const otherDir = ctx.direction === 0 ? 1 : 0;
+  let other: readonly LatLon[] | null = await getCachedPolyline(routeId, otherDir);
+  if (!other) {
+    const dirs = await getDirectionShapesForRoute(routeId);
+    const id = otherDir === 0 ? dirs.tour : dirs.retour;
+    other = id ? await getShape(id) : null;
+  }
+  if (!other || other.length < 2) return [];
+  const end = other[other.length - 1];
+  if (haversine(end, shape[0]) > RETURN_JOIN_M) return [];
+  const others = await fetchVehicles(ctx.infoStbId, otherDir).catch(() => null);
+  if (!others) return [];
+  const here = new Set(vehicles.map((v) => v.fleet));
+  const now = Date.now();
+  for (const [k, w] of atJoinSince) if (now - w.last > WAIT_FORGET_MS) atJoinSince.delete(k);
+  const found: Array<{ v: StbVehicle; toEnd: number; distance: number }> = [];
+  for (const v of others) {
+    if (!v.fleet || here.has(v.fleet)) continue;
+    if (haversine([v.lat, v.lon], shape[0]) <= WAIT_AT_START_M) {
+      const key = `${ctx.infoStbId}:${ctx.direction}:${v.fleet}`;
+      const at = atJoinSince.get(key) ?? { since: now, last: now };
+      atJoinSince.set(key, { since: at.since, last: now });
+      if (now - at.since <= RETURN_TURN_MS) found.push({ v, toEnd: 0, distance: fromStart });
+      continue;
+    }
+    const toEnd = distanceAlongShape([v.lat, v.lon], end, other);
+    if (typeof toEnd !== 'number' || toEnd > RETURN_MAX_M) continue;
+    found.push({ v, toEnd, distance: toEnd + fromStart });
+  }
+  if (found.length === 0) return [];
+  found.sort((a, b) => a.distance - b.distance);
+
+  const lineKey = etaEstimate.calibKey(ctx.infoStbId, ctx.direction);
+  const histKey = etaEstimate.stopKey(ctx.infoStbId, ctx.direction, stopId);
+  const horizonEnd = 'mode' in options && options.mode === 'window'
+    ? options.toUnix - nowUnix
+    : options.horizonSeconds;
+  // Never ahead of a vehicle already on this direction.
+  let floor = 0;
+  for (const u of upcoming) if (u.is_live && u.arriving_time != null) floor = Math.max(floor, u.arriving_time);
+  // The time from this direction's start to the stop, at the same pace for
+  // the rest of the other direction: the estimator alone switches from
+  // planned times to plain speed past the end of the run profile, and put
+  // a bus 1.6 km further back only 3 minutes later.
+  const fromStartEst = etaEstimate.estimate(lineKey, histKey, ctx.cls, fromStart, profile);
+  if (!fromStartEst || fromStart <= FIRST_STOP_M) return [];
+  const pace = fromStartEst.seconds / fromStart;
+  const out: UpcomingEntry[] = [];
+  for (const { v, toEnd, distance } of found) {
+    const t = Math.max(etaEstimate.roundLikeInfoStb(fromStartEst.seconds + toEnd * pace), floor);
+    if (t > horizonEnd) break;
+    floor = t;
+    const fleetNum = parseInt(v.fleet, 10);
+    const info = await lookupVehicle(Number.isFinite(fleetNum) ? fleetNum : null);
+    const ac = await resolveAc(Number.isFinite(fleetNum) ? fleetNum : null, info);
+    const ds = options.datasetByThId?.get(v.fleet);
+    const plate = getPlate(ds);
+    out.push({
+      arriving_time: t,
+      arriving_unix: nowUnix + t,
+      is_live: true,
+      eta_source: 'estimate',
+      returning: true,
+      fleet: v.fleet,
+      model: info.model,
+      passenger_sensor: resolvePassengerSensor(info),
+      on_board: getOnBoard(ds),
+      ac,
+      ...(plate ? { plate } : {}),
+      distance_m: Math.round(distance),
+      ...(options.wantsPositions ? { lat: v.lat, lon: v.lon } : {}),
+    });
+  }
+  return out;
+}
+
+// A timetable row sooner than the drive from the start of the route can
+// only be made by a vehicle already on its way. When the live lists (both
+// directions, see above) show none, the row is flagged, not dropped:
+// info.stb sometimes misses a vehicle that is running.
+function markUnseen(
+  upcoming: UpcomingEntry[],
+  shape: readonly LatLon[],
+  profile: etaEstimate.RunProfile | null,
+  stopPos: LatLon,
+): void {
+  const fromStart = distanceAlongShape(shape[0], stopPos, shape);
+  if (typeof fromStart !== 'number' || fromStart <= FIRST_STOP_M) return;
+  const run = (profile ? etaEstimate.plannedRun(profile, fromStart) : null) ?? fromStart / WAIT_FALLBACK_MS;
+  for (const u of upcoming) {
+    if (!u.is_live && !u.waiting_fleet && u.arriving_time != null && u.arriving_time < run - WAIT_RUN_SLACK_S) u.unseen = true;
+  }
 }
 
 // A vehicle standing at the start of the route with no time of its own is

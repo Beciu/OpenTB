@@ -959,6 +959,10 @@ const RO: Record<string, string> = {
   'estimated': 'estimat',
   'OpenTB’s estimate from where the vehicle is: info.stb gives no time for it.':
     'Estimarea OpenTB după poziția vehiculului: info.stb nu dă un timp pentru el.',
+  'on its way back': 'vine din sens opus',
+  'Still finishing the other direction. OpenTB’s estimate: the soonest it can be here.':
+    'Încă e pe sensul opus. Estimarea OpenTB: cel mai devreme când poate ajunge aici.',
+  'No vehicle on the way for this time right now': 'Acum nu e niciun vehicul pe drum pentru această oră',
 
   // --- Buying a ticket (TicketsPanel)
   'Back': 'Înapoi',

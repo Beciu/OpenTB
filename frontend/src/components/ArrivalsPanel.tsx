@@ -814,10 +814,12 @@ function VehicleCard({ entry, line, t }: { entry: UpcomingEntry; line: ArrivalLi
           </span>
           {entry.eta_source === 'estimate' && (
             <span
-              title={t('OpenTB’s estimate from where the vehicle is: info.stb gives no time for it.')}
+              title={t(entry.returning
+                ? 'Still finishing the other direction. OpenTB’s estimate: the soonest it can be here.'
+                : 'OpenTB’s estimate from where the vehicle is: info.stb gives no time for it.')}
               className="text-[11px] font-medium px-1.5 py-px rounded-md bg-[color:var(--color-surface-2)]"
             >
-              {t('estimated')}
+              {t(entry.returning ? 'on its way back' : 'estimated')}
             </span>
           )}
         </div>
@@ -864,11 +866,11 @@ const WAITING_TEXT: Record<string, string> = {
 
 function ScheduledRow({ entry, cls, t }: { entry: UpcomingEntry; cls: string; t: Translate }) {
   return (
-    <li className="
+    <li className={`
       flex flex-wrap items-center gap-x-2.5 gap-y-1 px-3.5 py-2 rounded-[12px]
       border border-dashed border-[color:var(--color-line)]
-      text-[color:var(--color-text-2)]
-    ">
+      text-[color:var(--color-text-2)] ${entry.unseen ? 'opacity-60' : ''}
+    `}>
       <ClockIcon />
       <span className="text-[14px] font-semibold tabular-nums text-[color:var(--color-text-1)]">
         {t(formatEta(entry.arriving_time, { compact: true }))}
@@ -878,6 +880,11 @@ function ScheduledRow({ entry, cls, t }: { entry: UpcomingEntry; cls: string; t:
       {entry.waiting_fleet && (
         <span className="basis-full pl-6 text-[12px] text-[color:var(--color-text-2)]">
           {t(WAITING_TEXT[cls] ?? 'A bus is waiting at the terminus')}
+        </span>
+      )}
+      {entry.unseen && (
+        <span className="basis-full pl-6 text-[12px]">
+          {t('No vehicle on the way for this time right now')}
         </span>
       )}
     </li>
