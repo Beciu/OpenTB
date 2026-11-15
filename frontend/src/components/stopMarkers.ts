@@ -3,7 +3,7 @@ import type { Stop, TicketOffice } from '../types';
 import {
   BIG_HIT_SCALE, bigHitsAt,
   METRO_LINE_COLOR, MODE_COLOR, PLACE_COLOR, REGIONAL_BUS_COLOR, STAR_GOLD, STAR_PATH, SURFACE_MODES,
-  isMetroLine, metroLineColors, type StopMode, type SurfaceMode,
+  isMetroLine, metroLineColors, metroSignLines, type StopMode, type SurfaceMode,
 } from './mapConfig';
 import { SYMBOLS } from '../lib/materialSymbols';
 
@@ -58,11 +58,20 @@ export function stopModes(s: Stop): SurfaceMode[] {
   return SURFACE_MODES.filter((m) => s.classes?.includes(m));
 }
 
-// What a stop's badges on the map offer (ModeBadges): a metro station
-// its lines in order (M1, M3), any other stop its surface modes.
+// What a stop's badges on the map offer (ModeBadges), one per spot of
+// segments(): a metro station its lines, any other stop its surface
+// modes. The spots never move; at a station each takes the line of the
+// sign band on its side: the spots from left to right get the bands from
+// left to right (Unirii: yellow left, blue on top, red right). The rule
+// for every station (the user's call, 2026-11-15).
 export function badgeModes(s: Stop): StopMode[] {
-  if (s.classes?.includes('metro')) return (s.metro_lines ?? []).filter(isMetroLine);
-  return stopModes(s);
+  if (!s.classes?.includes('metro')) return stopModes(s);
+  const lines = metroSignLines(s.metro_lines);
+  const spots = segments(lines.length);
+  const leftToRight = spots.map((_, i) => i).sort((a, b) => Math.cos(spots[a].centre) - Math.cos(spots[b].centre) || a - b);
+  const out: StopMode[] = [];
+  leftToRight.forEach((spot, k) => { out[spot] = lines[k]; });
+  return out;
 }
 
 // A mode's colour at this stop: buses are purple where only regional

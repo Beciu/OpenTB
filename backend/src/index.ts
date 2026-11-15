@@ -22,6 +22,7 @@ import { startTicketOfficeSync } from './services/ticketOffices.js';
 import { startAcVotes } from './services/acVotes.js';
 import { startAcSync } from './services/acSync.js';
 import { initDeviceLog } from './services/acDeviceLog.js';
+import { initAcBlocks } from './services/acBlocks.js';
 import { DEVICE_HEADER, cleanDeviceId, deviceContext, initDevices } from './services/devices.js';
 import { initDeviceSeen, noteSeen } from './services/deviceSeen.js';
 import { startDeviceCleanup } from './services/deviceCleanup.js';
@@ -315,6 +316,7 @@ async function bootstrap() {
   startAcVotes();
   // AC reports by device, in a file of their own.
   await initDeviceLog();
+  await initAcBlocks();
   await initPlateReports();
   // Weekly public files of this server's AC reports (one per finished week).
   startAcExport();

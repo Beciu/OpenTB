@@ -83,10 +83,20 @@ export function metroColorOf(name: string | null | undefined): string | null {
   return m ? METRO_LINE_COLOR[m] : null;
 }
 
-// In line order: the sign's bands left to right (Unirii: M1 yellow, M2
-// blue, M3 red).
+// A station's lines as its sign shows them, bands left to right: in line
+// order (Unirii: M1 yellow, M2 blue, M3 red), except where SIGN_ORDER
+// says otherwise. Keyed by the station's lines in line order; each set
+// belongs to one station. Eroilor: orange M5, yellow M1, red M3 (the
+// user's call, 2026-11-15).
+const SIGN_ORDER: Record<string, MetroLine[]> = { 'M1,M3,M5': ['M5', 'M1', 'M3'] };
+export function metroSignLines(lines: string[] | undefined): MetroLine[] {
+  const sorted = [...new Set((lines ?? []).filter(isMetroLine))].sort();
+  return SIGN_ORDER[sorted.join(',')] ?? sorted;
+}
+
+// The sign's band colours, left to right.
 export function metroLineColors(lines: string[] | undefined): string[] {
-  const colors = (lines ?? []).filter(isMetroLine).sort().map((l) => METRO_LINE_COLOR[l]);
+  const colors = metroSignLines(lines).map((l) => METRO_LINE_COLOR[l]);
   return colors.length > 0 ? colors : [METRO_SIGN_NAVY];
 }
 

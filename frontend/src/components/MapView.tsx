@@ -5,7 +5,7 @@ import type { Stop, TicketOffice } from '../types';
 import { BUCHAREST_CENTER, BUCHAREST_MAX_BOUNDS, CLUSTER_OFF_ZOOM, MAP_TILE, bigHitsAt, type StopMode } from './mapConfig';
 import { FAVOURITE_HIT_RADIUS, FAVOURITE_LOOK, drawFavouriteStar, isMapPlace, nearestHits, officeLook, placeMarker, placeOptions, sameLook, stopLook, type PlaceLook } from './stopMarkers';
 import { ClusterCanvasLayer } from './clusterCanvas';
-import { useSettings } from '../store';
+import { SELECTED_ONLY_NEVER, useSettings } from '../store';
 import { useFavourites } from '../lib/favourites';
 import { ModeBadges } from './ModeBadges';
 import { FocusVehicle } from './FocusVehicle';
@@ -147,6 +147,9 @@ function PlaceCluster({
   // as a zoom-out past it starts, so no stop is left under the bubbles,
   // and on once a zoom-in to it has ended, when the bubbles are gone.
   const [near, setNear] = useState(() => Math.round(map.getZoom()) >= CLUSTER_OFF_ZOOM);
+  // The zoom now, for the user's "only the selected stop below" setting.
+  const [zoomNow, setZoomNow] = useState(() => Math.round(map.getZoom()));
+  const selectedOnlyZoom = useSettings((s) => s.selectedOnlyZoom);
   // Places the bubbles leave on their own, drawn as themselves.
   const [singles, setSingles] = useState<Set<string>>(() => new Set());
   // The view plus IN_VIEW_PAD each side, re-read after every pan/zoom.
@@ -197,7 +200,7 @@ function PlaceCluster({
     // Vehicles take bigger taps at CLUSTER_OFF_ZOOM too (styles.css).
     const markBigHits = () => map.getContainer().classList.toggle('opentb-big-hits', bigHitsAt(map.getZoom()));
     markBigHits();
-    const onZoomEnd = () => { setNear(Math.round(map.getZoom()) >= CLUSTER_OFF_ZOOM); markBigHits(); };
+    const onZoomEnd = () => { setNear(Math.round(map.getZoom()) >= CLUSTER_OFF_ZOOM); setZoomNow(Math.round(map.getZoom())); markBigHits(); };
 
     // While the map is dragged, places come in as it moves instead of
     // once it's let go: each time the view has moved PAN_REDRAW_SHARE of
@@ -349,10 +352,12 @@ function PlaceCluster({
     lastSelected.current = selectedKey;
   }, [selectedKey, selectedKeys, map]);
 
-  // With a place selected, zoom levels that would cluster show only
-  // that place (and the other stops open with it): the bubbles and the
-  // lone offices come off the map and stand-in markers mark the
-  // selection. Zooming back in to CLUSTER_OFF_ZOOM restores every place.
+  // With a place selected, zoom levels below the user's setting
+  // (selectedOnlyZoom, Settings → On the map) show only that place (and
+  // the other stops open with it): the bubbles, the other stops and the
+  // offices come off the map and stand-in markers mark the selection.
+  // Zooming in to the setting restores every place; at
+  // SELECTED_ONLY_NEVER they stay away.
   // The stand-ins are built from the places themselves, not from their
   // drawn markers: a stop picked from the favourites or the search while
   // zoomed out has only ever been inside a bubble, so it has no marker
@@ -366,7 +371,8 @@ function PlaceCluster({
     const group = groupRef.current;
     const clusters = clustersRef.current;
     if (!group || !clusters) return;
-    const hideOthers = selectedPlaces.length > 0 && !near && !pickingMore;
+    const hideOthers = selectedPlaces.length > 0 && !pickingMore
+      && (selectedOnlyZoom >= SELECTED_ONLY_NEVER || zoomNow < selectedOnlyZoom);
     const solo = new Set(hideOthers ? selectedPlaces.map((p) => p.key) : []);
     for (const [key, m] of soloRef.current) {
       if (!solo.has(key)) { map.removeLayer(m); soloRef.current.delete(key); }
@@ -393,7 +399,7 @@ function PlaceCluster({
       }
       if (!map.hasLayer(clusters)) map.addLayer(clusters);
     }
-  }, [map, selectedPlaces, near, selectedKey, pickingMore]);
+  }, [map, selectedPlaces, zoomNow, selectedOnlyZoom, selectedKey, pickingMore]);
 
   useEffect(() => () => {
     for (const m of soloRef.current.values()) map.removeLayer(m);
@@ -724,7 +730,12 @@ export const MapView = memo(function MapView({
       {openTags && openTags.length >= 2 && <OpenStopTags tags={openTags} />}
       <UserMarker pos={userLocation ?? null} />
       <TrackSize />
-      <FlyToUser pos={userLocation ?? null} version={flyToUserVersion} />
+      <FlyToUser
+        pos={userLocation ?? null}
+        version={flyToUserVersion}
+        tapVersion={locateTapVersion}
+        busy={selectedId != null || focusVehicle != null || selectedOfficeId != null}
+      />
       <FocusOn target={focusTarget} />
       {focusVehicle && <FocusVehicle target={focusVehicle} sheetFolded={sheetFolded} />}
       {onPickMode && (

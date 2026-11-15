@@ -39,6 +39,7 @@ services:
       DATABASE_URL: postgresql://${POSTGRES_USER:-opentb}:${POSTGRES_PASSWORD:-change-me}@db:5432/${POSTGRES_DB:-opentb}
       TZ: ${TZ:-Europe/Bucharest}
       INFO_STB_WORKERS: ${INFO_STB_WORKERS:-1}
+      OPENTB_INSTALL: server   # the AC tab shows admins this install's commands
     ports:
       - "${BACKEND_PORT:-3000}:3000"
     volumes:

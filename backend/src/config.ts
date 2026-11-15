@@ -233,12 +233,12 @@ export const config = {
     subject: process.env.VAPID_SUBJECT || 'mailto:noreply@opentb.local',
   },
   // Sharing AC reports with other OpenTB servers over public Nostr relays
-  // (services/acSync). Off unless AC_SYNC=on. Any OpenTB server's summary
+  // (services/acSync). Off unless AC_SYNC=true ("on", the old value, too). Any OpenTB server's summary
   // counts, under the safeguards in services/syncPolicy; keys (npub… or
   // hex, comma-separated) in NOSTR_TRUSTED_KEYS always count, those in
   // NOSTR_BLOCKED_KEYS never do. NOSTR_TRUST=listed: only trusted keys.
   acSync: {
-    enabled: (process.env.AC_SYNC || '').toLowerCase() === 'on',
+    enabled: ['true', 'on'].includes((process.env.AC_SYNC || '').trim().toLowerCase()),
     trust: (process.env.NOSTR_TRUST || 'open').toLowerCase() === 'listed' ? 'listed' as const : 'open' as const,
     trustedKeys: (process.env.NOSTR_TRUSTED_KEYS || '').split(',').map((s) => s.trim()).filter(Boolean),
     blockedKeys: (process.env.NOSTR_BLOCKED_KEYS || '').split(',').map((s) => s.trim()).filter(Boolean),

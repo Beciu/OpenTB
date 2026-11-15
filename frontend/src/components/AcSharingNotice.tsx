@@ -4,7 +4,7 @@ import '../lib/appState';
 import { useEffect, useState } from 'react';
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
-import { fetchAcSharing, type AcSharing } from '../api';
+import { askForAcSharing, fetchAcSharing, type AcSharing } from '../api';
 import { useT } from '../lib/i18n';
 import { useIsAdmin } from '../lib/admin';
 
@@ -18,13 +18,17 @@ import { useIsAdmin } from '../lib/admin';
 // the box then stays away, since nothing needs doing), and on the local
 // network, once sharing is on, this server's key.
 
-export const SHARING_COMMAND = 'echo AC_SYNC=on >> .env && docker compose up -d';
+// AC_SYNC=true replaces whatever line .env had ("on" works too, older servers).
+export const SHARING_COMMAND = "sed -i '/^AC_SYNC=/d' .env && echo AC_SYNC=true >> .env && docker compose up -d";
+// Kubernetes (kustomization.yaml): .env becomes a secret whose name carries
+// a hash of it, so `apply -k` restarts the backend with the new value.
+export const KUBERNETES_SHARING_COMMAND = "sed -i '/^AC_SYNC=/d' .env && echo AC_SYNC=true >> .env && kubectl apply -k .";
 // The server install (server/install.sh): settings in opentb.env, root's.
 // Compose needs --env-file there for the ports and the database password
 // (without it the backend got port 3000 and the default password and never
 // started, 2026-11-14); `up -d` then restarts what the change touches.
 export const SERVER_SHARING_COMMAND =
-  "cd /srv/opentb && sudo sed -i '/^AC_SYNC=/d' opentb.env && echo AC_SYNC=on | sudo tee -a opentb.env >/dev/null && sudo docker compose -f docker-compose.yml --env-file opentb.env up -d";
+  "cd /srv/opentb && sudo sed -i '/^AC_SYNC=/d' opentb.env && echo AC_SYNC=true | sudo tee -a opentb.env >/dev/null && sudo docker compose -f docker-compose.yml --env-file opentb.env up -d";
 const SNOOZE_MS = 24 * 3_600_000;
 
 type NoticeState = { snoozeUntil: number; hidden: boolean };
@@ -49,14 +53,19 @@ export function AcSharingNotice() {
   const shared = sharing?.shared ?? null;
   const [confirming, setConfirming] = useState(false);
   const [copied, setCopied] = useState<string | null>(null);
+  // Times this device asked the admins; no cap on purpose (owner's call).
+  const [asked, setAsked] = useState<number | 'error'>(0);
   const { snoozeUntil, hidden } = useNotice();
   const admin = useIsAdmin();
   const local = isLocalHost(window.location.hostname) || admin;
 
   useEffect(() => {
+    // Asked again every 15 s, so the relay count stays live.
     const ac = new AbortController();
-    fetchAcSharing(ac.signal).then(setSharing).catch(() => undefined);
-    return () => ac.abort();
+    const load = (first = false) => { if (first || !document.hidden) fetchAcSharing(ac.signal).then(setSharing).catch(() => undefined); };
+    load(true);
+    const id = setInterval(load, 15_000);
+    return () => { ac.abort(); clearInterval(id); };
   }, []);
 
   if (shared === null) return null;
@@ -83,6 +92,9 @@ export function AcSharingNotice() {
                   {sharing.relays_reachable === false ? t('on, reconnecting to the relays…') : t('on, connecting…')}
                 </span>
               : <span className="font-semibold text-[#FF2D2D] [[data-theme=light]_&]:text-[#D90F0F]">{t('no')}</span>}
+          {sharing?.enabled && sharing.relays_known ? (
+            <span> · {t('{n}/{total} relays connected', { n: sharing.relays_connected ?? 0, total: sharing.relays_known })}</span>
+          ) : null}
         </p>
         {local && sharing?.enabled && sharing.public_key && (
           <p className="flex items-center gap-2 min-w-0">
@@ -122,12 +134,21 @@ export function AcSharingNotice() {
           {local ? (
             <>
               <p className="mt-1.5 text-[13px] leading-relaxed text-[color:var(--color-text-2)]">
-                {t('Only reports made here count. To also get other OpenTB servers’ reports, run one of these on the server:')}
+                {t('Only reports made here count. To also get other OpenTB servers’ reports, run this on the server:')}
               </p>
-              {[
-                { label: t('Server install (/srv/opentb):'), cmd: SERVER_SHARING_COMMAND },
-                { label: t('From the OpenTB folder (Docker):'), cmd: SHARING_COMMAND },
-              ].map(({ label, cmd }) => (
+              {/* The one command for where the server runs (backend detects it);
+                  an older server that doesn't say gets both Docker ones. */}
+              {(sharing?.runtime === 'kubernetes'
+                ? [{ label: t('From the OpenTB folder (Kubernetes):'), cmd: KUBERNETES_SHARING_COMMAND }]
+                : sharing?.runtime === 'server'
+                  ? [{ label: t('Server install (/srv/opentb):'), cmd: SERVER_SHARING_COMMAND }]
+                  : sharing?.runtime
+                    ? [{ label: t('From the OpenTB folder (Docker):'), cmd: SHARING_COMMAND }]
+                    : [
+                        { label: t('Server install (/srv/opentb):'), cmd: SERVER_SHARING_COMMAND },
+                        { label: t('From the OpenTB folder (Docker):'), cmd: SHARING_COMMAND },
+                      ]
+              ).map(({ label, cmd }) => (
                 <div key={cmd} className="mt-2">
                   <p className="text-[12px] text-[color:var(--color-text-3)]">{label}</p>
                   <div className="mt-1 flex items-center gap-2 rounded-[10px] bg-[color:var(--color-canvas-2)] border border-[color:var(--color-line)] pl-3 pr-1 py-1">
@@ -148,6 +169,22 @@ export function AcSharingNotice() {
             <p className="mt-1.5 text-[13px] leading-relaxed text-[color:var(--color-text-2)]">
               {t('Only reports made on this server show here. Ask whoever runs it to turn on sharing with other OpenTB servers.')}
             </p>
+          )}
+          {!local && (
+            <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1">
+              <button
+                type="button"
+                onClick={() => askForAcSharing()
+                  .then(() => setAsked((n) => (typeof n === 'number' ? n : 0) + 1))
+                  .catch(() => setAsked('error'))}
+                className="btn-primary btn-hover-brighter px-3 py-1.5 text-[12px]"
+              >
+                {t('Ask the admin to turn it on')}
+              </button>
+              {asked === 'error'
+                ? <span className="text-[12px] text-[#FF2D2D] [[data-theme=light]_&]:text-[#D90F0F]">{t('Not sent. Try again.')}</span>
+                : asked > 0 && <span className="text-[12px] font-semibold text-[color:var(--color-ok)]">✓ {t('Sent ×{n}', { n: asked })}</span>}
+            </div>
           )}
           <div className="mt-3 flex flex-wrap gap-2">
             <button

@@ -122,9 +122,14 @@ export type AcReportListItem = {
   device: string | null;
   class: VehicleClass | string;
   model: string | null;
+  // Admins only, on the server's list: the report, its device, and that
+  // device's reporting block (until null = for good).
+  id?: string;
+  device_id?: string | null;
+  block?: { until: string | null } | null;
 };
 
-export type AcReportList = { total: number; reports: AcReportListItem[] };
+export type AcReportList ={ total: number; reports: AcReportListItem[] };
 
 /* ---------- Stop arrivals ---------- */
 

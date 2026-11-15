@@ -25,7 +25,7 @@ import { and, desc, eq, gte, inArray, sql } from 'drizzle-orm';
 import { db } from '../db/client.js';
 import { acRemoteSummaries, acReportEvents, acReports, serverMeta } from '../db/schema.js';
 import { log } from '../log.js';
-import { reputations, selectCounted, type Reputation } from './syncPolicy.js';
+import { PROBATION_MS, blockedKeys, openMode, reputations, selectCounted, type Reputation } from './syncPolicy.js';
 
 export type AcReportStatus = 'functional' | 'broken';
 
@@ -140,7 +140,9 @@ let remoteSummaries: RemoteSummary[] = [];
 let remoteReputations: Reputation[] = [];
 // For the AC tab: servers whose summary is in the window, and the people's
 // votes those summaries hold (one per person per vehicle).
-let remoteActivity = { servers: 0, reports: 0 };
+// pending: servers heard from that don't count yet (new ones wait
+// PROBATION_MS); pendingFrom: when the first of them starts counting.
+let remoteActivity = { servers: 0, reports: 0, pending: 0, pendingFrom: null as string | null };
 
 async function loadRemoteSummaries(now = Date.now()): Promise<void> {
   const rows = await db.select({
@@ -164,7 +166,14 @@ async function loadRemoteSummaries(now = Date.now()): Promise<void> {
     }
     return [{ pubkey: r.pubkey, trusted: cap === Infinity, scores, newest, people }];
   });
-  remoteActivity = { servers: servers.length, reports: servers.reduce((n, s) => n + s.people, 0) };
+  const blocked = blockedKeys();
+  const waiting = openMode() ? rows.filter((r) => !counted.has(r.pubkey) && !blocked.has(r.pubkey)
+    && now / 1000 - r.at <= WINDOW_DAYS * 86_400 && now - r.firstSeenAt.getTime() < PROBATION_MS) : [];
+  const from = Math.min(...waiting.map((r) => r.firstSeenAt.getTime() + PROBATION_MS));
+  remoteActivity = {
+    servers: servers.length, reports: servers.reduce((n, s) => n + s.people, 0),
+    pending: waiting.length, pendingFrom: waiting.length ? new Date(from).toISOString() : null,
+  };
   const local = servers.length
     ? new Map((await localVoteTotals(now)).map((t) => [t.vehicleId, t.score]))
     : new Map<string, number>();
@@ -244,6 +253,16 @@ export async function recordReport(
     .returning({ id: acReportEvents.id, reportedAt: acReportEvents.reportedAt });
   await recompute([vehicleId]);
   return row!;
+}
+
+/** Deletes one report made on this server (an admin's call) and updates its vehicle's verdict. */
+export async function deleteLocalReport(id: string): Promise<boolean> {
+  const [row] = await db.delete(acReportEvents)
+    .where(and(eq(acReportEvents.id, id), eq(acReportEvents.origin, await serverId())))
+    .returning({ vehicleId: acReportEvents.vehicleId });
+  if (!row) return false;
+  await recompute([row.vehicleId]);
+  return true;
 }
 
 // Every report ever made on this server (the AC tab's server counter).

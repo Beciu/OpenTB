@@ -35,12 +35,35 @@ function takeFix(p: GeolocationPosition): boolean {
   // A clock running ahead could otherwise hold every later fix back.
   const at = Math.min(p.timestamp, Date.now());
   if (at < geo.lastTime) return false;
+  // GPS jitter (a few metres, no better accuracy) is not passed on: every
+  // fix redraws the pages showing the position. Still one every 15 s.
+  const prev = geo.last;
+  if (prev && at - geo.lastTime < 15_000 && p.coords.accuracy >= prev.coords.accuracy - 5
+    && metresBetween(prev.coords, p.coords) < 4) {
+    geo.seen = Date.now();
+    return true;
+  }
   geo.lastTime = at;
   geo.seen = Date.now();
   geo.last = p;
   for (const f of [...geo.users]) f(p);
   return true;
 }
+
+function metresBetween(a: GeolocationCoordinates, b: GeolocationCoordinates): number {
+  const k = 111_320;
+  const dx = (a.longitude - b.longitude) * k * Math.cos((a.latitude * Math.PI) / 180);
+  return Math.hypot(dx, (a.latitude - b.latitude) * k);
+}
+
+// A fix too rough to stay centred on: wider than this, or older (a
+// cached one). The precise one that follows centres the map again.
+const ROUGH_M = 100;
+const ROUGH_AGE_MS = 30_000;
+const isRough = (p: GeolocationPosition) =>
+  p.coords.accuracy > ROUGH_M || Date.now() - p.timestamp > ROUGH_AGE_MS;
+// How long after a rough centring a precise fix may still centre.
+const REFINE_MS = 20_000;
 
 // Whether a new request asks the rider nothing: the Android app (it has
 // its own permission), or the browser keeps the permission as given.
@@ -125,9 +148,14 @@ export function useMyLocation({ centreOnOpen }: { centreOnOpen: boolean }) {
   // after the very first grant. Only the first fix: later watchPosition
   // updates must not yank the map back while the user is panning.
   const autoCentredRef = useRef(false);
+  // When the centring on open used a rough fix: the first precise one
+  // within REFINE_MS centres again (FlyToUser still skips it once the
+  // rider has moved the map or opened something).
+  const roughAtRef = useRef(0);
   const centreOnFirstFix = useCallback(() => {
     if (!centreOnOpen || autoCentredRef.current) return;
     autoCentredRef.current = true;
+    if (geo.last && isRough(geo.last)) roughAtRef.current = Date.now();
     setUserVersion((v) => v + 1);
   }, [centreOnOpen]);
   const [locating, setLocating] = useState(false);
@@ -184,6 +212,10 @@ export function useMyLocation({ centreOnOpen }: { centreOnOpen: boolean }) {
     aliveRef.current = true;
     const hear = (p: GeolocationPosition) => {
       setUserLoc({ lat: p.coords.latitude, lon: p.coords.longitude });
+      if (roughAtRef.current && !isRough(p)) {
+        if (Date.now() - roughAtRef.current < REFINE_MS) setUserVersion((v) => v + 1);
+        roughAtRef.current = 0;
+      }
       const f = fixRef.current;
       if (f) { fixRef.current = null; f(p); }
     };
@@ -255,18 +287,21 @@ export function useMyLocation({ centreOnOpen }: { centreOnOpen: boolean }) {
     };
 
     // The first fix, from this attempt or the watch (`hear`).
+    let found = false;
     const onSuccess = () => {
       if (aliveRef.current) startWatch();
       if (!current()) return;
+      found = true;
       if (fixRef.current === onSuccess) fixRef.current = null;
       settle();
       if (auto) centreOnFirstFix();
-      else { autoCentredRef.current = true; setUserVersion((v) => v + 1); setTapVersion((v) => v + 1); }
+      else { autoCentredRef.current = true; roughAtRef.current = 0; setUserVersion((v) => v + 1); setTapVersion((v) => v + 1); }
     };
 
     let unavailable = false;
     const giveUp = (err: GeolocationPositionError) => {
-      if (!current()) return;
+      // The quick request found the rider already.
+      if (!current() || found) return;
       if (fixRef.current === onSuccess) fixRef.current = null;
       settle();
       if (!auto) showError(err.code === 1 ? 'denied' : 'failed');
@@ -297,6 +332,16 @@ export function useMyLocation({ centreOnOpen }: { centreOnOpen: boolean }) {
       },
       { enableHighAccuracy: true, timeout: 10_000, maximumAge: 30_000 },
     );
+    // Alongside, where it asks nothing more (`watchNow`: allowed already):
+    // the network or a recent cached position, usually there within a
+    // second while the GPS can take ten or more. Far off ones are dropped.
+    if (watchNow) {
+      navigator.geolocation.getCurrentPosition(
+        (p) => { if (p.coords.accuracy <= 1_500) got(p); },
+        () => {},
+        { enableHighAccuracy: false, timeout: 5_000, maximumAge: 120_000 },
+      );
+    }
   }
 
   // On open, locate right away, as the Android app does: the phone's
@@ -341,7 +386,7 @@ export function useMyLocation({ centreOnOpen }: { centreOnOpen: boolean }) {
    * isn't refreshed by itself (refresh), and a tap may ask.
    */
   const onLocateTap = () => {
-    if (userLoc && !locating && Date.now() - geo.seen <= STALE_MS) { setUserVersion((v) => v + 1); setTapVersion((v) => v + 1); }
+    if (userLoc && !locating && Date.now() - geo.seen <= STALE_MS) { roughAtRef.current = 0; setUserVersion((v) => v + 1); setTapVersion((v) => v + 1); }
     else locate();
   };
 
@@ -468,20 +513,42 @@ export function UserMarker({ pos }: { pos: LatLon | null | undefined }) {
 // fix fell outside the service area (useMyLocation drops those): the map
 // then shows the whole city, centred, one step in from the furthest zoom
 // out.
-export function FlyToUser({ pos, version }: { pos: LatLon | null | undefined; version: number }) {
+//
+// The centring on open (a bump without `tapVersion`) is skipped when the
+// fix came late: the rider has already moved the map, or has something
+// open (`busy`: a stop, a vehicle, a ticket office). The dot still shows.
+export function FlyToUser({ pos, version, tapVersion = 0, busy = false }: {
+  pos: LatLon | null | undefined; version: number; tapVersion?: number; busy?: boolean;
+}) {
   const map = useMap();
   const posRef = useRef(pos);
   posRef.current = pos;
+  const busyRef = useRef(busy);
+  busyRef.current = busy;
   const lastVersion = useRef(version);
+  const lastTap = useRef(tapVersion);
+  // Any touch, drag, wheel or key on the map before the first fix.
+  const touched = useRef(false);
+  useEffect(() => {
+    const el = map.getContainer();
+    const mark = () => { touched.current = true; };
+    const kinds = ['pointerdown', 'touchstart', 'wheel', 'keydown'] as const;
+    kinds.forEach((k) => el.addEventListener(k, mark, { passive: true }));
+    return () => kinds.forEach((k) => el.removeEventListener(k, mark));
+  }, [map]);
   useEffect(() => {
     if (version === lastVersion.current) return;
     lastVersion.current = version;
+    const tapped = tapVersion !== lastTap.current;
+    lastTap.current = tapVersion;
+    if (!tapped && (busyRef.current || touched.current)) return;
     const p = posRef.current;
     if (!p) {
       map.flyTo(BUCHAREST_CENTER, map.getMinZoom() + 1, { duration: 0.8 });
       return;
     }
     map.flyTo([p.lat, p.lon], 16, { duration: 0.8 });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [version, map]);
   return null;
 }

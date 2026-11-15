@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
-import { fetchAcReportList } from '../api';
-import type { AcReportList as List } from '../types';
+import { blockAcReporter, deleteAcReport, fetchAcReportList, unblockAcReporter } from '../api';
+import type { AcReportList as List, AcReportListItem } from '../types';
+import { useIsAdmin } from '../lib/admin';
 import { useBackCloses } from '../lib/backCloses';
 import { useLang, useT, vehicleClassLabel } from '../lib/i18n';
 
@@ -8,6 +9,9 @@ import { useLang, useT, vehicleClassLabel } from '../lib/i18n';
 // sent from this device ('device'), or every report made on this server
 // ('server'), each with the name of the device it came from. Anyone using
 // the server can open either; device names never leave the server.
+// On the server's list an admin can also delete a report, and stop the
+// device it came from reporting: for a while or for good (it still uses
+// the app; backend services/acBlocks).
 export function AcReportList({ which, title, onClose }: {
   which: 'device' | 'server';
   title: string;
@@ -17,6 +21,12 @@ export function AcReportList({ which, title, onClose }: {
   const lang = useLang();
   const [data, setData] = useState<List | null>(null);
   const [failed, setFailed] = useState(false);
+  const admin = useIsAdmin() && which === 'server';
+  // The report whose admin actions are open, and the one a delete waits to be confirmed on.
+  const [open, setOpen] = useState<string | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [actionFailed, setActionFailed] = useState(false);
+  const [reload, setReload] = useState(0);
   // The phone's back button closes the list, not the app.
   useBackCloses(true, onClose);
 
@@ -24,11 +34,59 @@ export function AcReportList({ which, title, onClose }: {
     const c = new AbortController();
     fetchAcReportList(which, c.signal).then(setData).catch(() => !c.signal.aborted && setFailed(true));
     return () => c.abort();
-  }, [which]);
+  }, [which, reload]);
+
+  const act = (p: Promise<unknown>, close = false) => {
+    setActionFailed(false);
+    p.then(() => { if (close) setOpen(null); setConfirmDelete(false); setReload((n) => n + 1); })
+      .catch(() => setActionFailed(true));
+  };
 
   const when = new Intl.DateTimeFormat(lang === 'ro' ? 'ro-RO' : 'en-GB', {
     day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit',
   });
+
+  const adminPanel = (r: AcReportListItem) => {
+    const dev = r.device_id;
+    return (
+      <div className="mt-2 pt-2 border-t border-[color:var(--color-line-soft)] space-y-2">
+        <div className="flex flex-wrap gap-2">
+          {confirmDelete ? (
+            <>
+              <button type="button" onClick={() => act(deleteAcReport(r.id!), true)} className="btn-primary btn-hover-brighter px-3 py-1.5 text-[12px] !bg-[color:var(--color-danger)]">
+                {t('Yes, delete it')}
+              </button>
+              <button type="button" onClick={() => setConfirmDelete(false)} className="btn-secondary px-3 py-1.5 text-[12px]">{t('Cancel')}</button>
+            </>
+          ) : (
+            <button type="button" onClick={() => setConfirmDelete(true)} className="btn-secondary btn-hover-danger px-3 py-1.5 text-[12px]">
+              {t('Delete report')}
+            </button>
+          )}
+        </div>
+        {dev && (r.block ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <p className="text-[12px] font-semibold text-[color:var(--color-danger)]">
+              {r.block.until ? t('Reports stopped until {when}', { when: when.format(new Date(r.block.until)) }) : t('Reports stopped for good')}
+            </p>
+            <button type="button" onClick={() => act(unblockAcReporter(dev))} className="btn-secondary px-3 py-1.5 text-[12px]">{t('Allow again')}</button>
+          </div>
+        ) : (
+          <div>
+            <p className="text-[12px] text-[color:var(--color-text-3)]">{t('Stop this device sending reports (the app still works):')}</p>
+            <div className="mt-1 flex flex-wrap gap-2">
+              {([[1, t('1 hour')], [24, t('1 day')], [24 * 7, t('7 days')], [null, t('For good')]] as const).map(([h, label]) => (
+                <button key={label} type="button" onClick={() => act(blockAcReporter(dev, h))} className="btn-secondary btn-hover-danger px-3 py-1.5 text-[12px]">
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+        ))}
+        {actionFailed && <p className="text-[12px] text-[color:var(--color-danger)]">{t('Couldn’t reach the server. Try again.')}</p>}
+      </div>
+    );
+  };
 
   return (
     <div
@@ -79,7 +137,8 @@ export function AcReportList({ which, title, onClose }: {
               const kind = [r.class !== 'unknown' ? vehicleClassLabel(lang, r.class) : null, r.model].filter(Boolean).join(' · ');
               const from = r.device == null || r.device === 'before-device-tracking' ? t('before device names') : r.device;
               return (
-                <li key={`${r.reported_at}-${r.vehicle}-${i}`} className="card px-3 py-2.5 flex items-center gap-3">
+                <li key={r.id ?? `${r.reported_at}-${r.vehicle}-${i}`} className="card px-3 py-2.5">
+                 <div className="flex items-center gap-3">
                   <div className="min-w-0 flex-1">
                     <p className="text-[14px] font-semibold text-[color:var(--color-text-1)] tabular-nums">
                       {t('Vehicle {fleet}', { fleet: r.vehicle })}
@@ -101,6 +160,21 @@ export function AcReportList({ which, title, onClose }: {
                   >
                     {broken ? t('AC broken') : t('AC working')}
                   </span>
+                 </div>
+                  {admin && r.id && (
+                    <>
+                      <button
+                        type="button"
+                        aria-expanded={open === r.id}
+                        onClick={() => { setOpen(open === r.id ? null : r.id!); setConfirmDelete(false); setActionFailed(false); }}
+                        className="mt-1 text-[12px] font-semibold text-[color:var(--color-primary)] hover:underline"
+                      >
+                        {open === r.id ? t('Close') : t('Admin actions')}
+                        {r.block && open !== r.id ? ` · ${t('reports stopped')}` : ''}
+                      </button>
+                      {open === r.id && adminPanel(r)}
+                    </>
+                  )}
                 </li>
               );
             })}

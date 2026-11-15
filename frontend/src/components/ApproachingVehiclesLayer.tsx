@@ -24,8 +24,14 @@ export type ApproachingVehicle = {
   // Drives both the per-class image fallback and the model lookup.
   class: VehicleClass;
   model: string;
-  // 1 = retour; flips the marker icon horizontally.
+  // 1 = retour; flips the marker icon horizontally. The direction it
+  // drives in now: for a returning vehicle, the other one.
   direction: 0 | 1;
+  // Still finishing the other direction; comes to the stop after turning
+  // round at its end (backend stopUpcoming returningVehicles).
+  returning?: true;
+  // Registration plate, when known (mo-bi or riders' reports).
+  plate?: string;
   // Optional /arrivals enrichment — rendered when present.
   passenger_sensor?: EquipmentStatus;
   on_board?: number | null;

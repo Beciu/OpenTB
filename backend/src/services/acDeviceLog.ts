@@ -113,6 +113,33 @@ export function deviceReports(deviceId: string, limit: number): { total: number;
 /** The device name a report on this server came from, if known. */
 export const deviceOfReport = (id: string): string | null => nameById.get(id) ?? null;
 
+/** The device (id) a report on this server came from, if known. */
+export function deviceIdOfReport(id: string): string | null {
+  const e = entries.find((x) => x.id === id);
+  return e?.deviceId ? canonicalDevice(e.deviceId) : null;
+}
+
+/** Takes a deleted report out of the lists, the daily caps and the file. */
+export async function forgetReport(id: string): Promise<void> {
+  const i = entries.findIndex((x) => x.id === id);
+  if (i < 0) return;
+  const [e] = entries.splice(i, 1);
+  nameById.delete(id);
+  if (e.deviceId) {
+    const list = byDevice.get(canonicalDevice(e.deviceId));
+    const j = list ? list.indexOf(e) : -1;
+    if (j >= 0) list!.splice(j, 1);
+  }
+  if (!writable) return;
+  queue = queue
+    .then(async () => {
+      await fs.promises.writeFile(`${file}.tmp`, HEADER + entries.map(line).join(''));
+      await fs.promises.rename(`${file}.tmp`, file);
+    })
+    .catch((err) => log.warn('ac device log rewrite failed', { err: String(err) }));
+  await queue;
+}
+
 // The calendar day in Bucharest, "2026-10-12".
 const dayOf = (d: Date) => d.toLocaleDateString('en-CA', { timeZone: 'Europe/Bucharest' });
 

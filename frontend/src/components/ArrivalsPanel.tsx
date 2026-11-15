@@ -1115,7 +1115,7 @@ function endedAt(ms: number, locale: string): string {
 }
 
 // A Romanian registration plate: white, the blue EU band with RO.
-function Plate({ text, t }: { text: string; t: Translate }) {
+export function Plate({ text, t }: { text: string; t: Translate }) {
   return (
     <span
       title={t('Registration plate')}

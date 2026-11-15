@@ -12,7 +12,7 @@
 //     every RERANK_GAP_MS while the outage lasts) instead of waiting for
 //     the 6-hourly check.
 // Riders never talk to Nostr; only this server does, so traffic grows
-// with the number of servers, not users. Off unless AC_SYNC=on.
+// with the number of servers, not users. Off unless AC_SYNC=true.
 
 import { finalizeEvent, generateSecretKey, getPublicKey, verifyEvent, type Event } from 'nostr-tools/pure';
 import { SimplePool } from 'nostr-tools/pool';
@@ -20,6 +20,7 @@ import * as nip19 from 'nostr-tools/nip19';
 import { eq, inArray } from 'drizzle-orm';
 import { db } from '../db/client.js';
 import { acRemoteSummaries, serverMeta } from '../db/schema.js';
+import fs from 'node:fs';
 import { config } from '../config.js';
 import { log } from '../log.js';
 import { applyRemoteChange, countedServers, serverReputations } from './acVotes.js';
@@ -162,7 +163,7 @@ export async function readTrustedSummaries(): Promise<void> {
 
 export async function startAcSync(): Promise<void> {
   if (!config.acSync.enabled) {
-    log.info('ac sync off (AC_SYNC is not "on"): no contact with Nostr relays');
+    log.info('ac sync off (AC_SYNC is not "true"): no contact with Nostr relays');
     return;
   }
   await loadKeys();
@@ -181,14 +182,36 @@ export async function startAcSync(): Promise<void> {
 }
 
 // For GET /ac-reports/sharing.
+// Where this server runs, so the AC tab shows admins the one command that
+// turns sharing on there: Kubernetes sets KUBERNETES_SERVICE_HOST in every
+// pod; the server install (server/install.sh) mounts /srv/opentb/local-data
+// (seen in mountinfo, or OPENTB_INSTALL=server); else Docker, or neither.
+export type Runtime = 'kubernetes' | 'server' | 'docker' | 'other';
+function detectRuntime(): Runtime {
+  if (process.env.KUBERNETES_SERVICE_HOST) return 'kubernetes';
+  if (process.env.OPENTB_INSTALL === 'server') return 'server';
+  try {
+    const mount = fs.readFileSync('/proc/self/mountinfo', 'utf8').split('\n')
+      .map((l) => l.split(' ')).find((f) => f[4] === '/app/local-data');
+    if (mount) return mount[3].endsWith('/srv/opentb/local-data') || mount[3] === '/opentb/local-data' ? 'server' : 'docker';
+  } catch { /* not Linux */ }
+  return fs.existsSync('/.dockerenv') ? 'docker' : 'other';
+}
+const runtime = detectRuntime();
+
 export function syncStatus() {
   const enabled = config.acSync.enabled;
   const recent = state.published && Date.now() - state.published.at < 2 * REFRESH_MS ? state.published : null;
   return {
     shared: enabled && state.reachable === true && !!recent,
     enabled,
+    runtime,
     // On, but no relay in use answered the last time: reconnecting.
     relays_reachable: enabled ? state.reachable : null,
+    // Right now: relays this server holds an open connection to, of all
+    // the relays it knows (the ranked list).
+    relays_connected: enabled ? [...pool.listConnectionStatus().values()].filter(Boolean).length : 0,
+    relays_known: enabled ? relayRanking().relays.length : 0,
     public_key: publicKey ? nip19.npubEncode(publicKey) : null,
     mode: openMode() ? 'open' : 'listed',
     servers_counted: enabled ? countedServers() : 0,

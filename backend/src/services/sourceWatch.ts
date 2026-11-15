@@ -381,6 +381,10 @@ export async function startSourceWatch(): Promise<void> {
   log.info('source watch on', { dir, probeLines: PROBE_LINES.join(' ') });
 }
 
+// For the admins' API status page: outages still going on, and the
+// ended ones kept (newest first).
+export const outageHistory = () => ({ ongoing: Object.values(open), outages: [...outages].reverse() });
+
 export function sourceWatchStatus() {
   return {
     last_check: last,

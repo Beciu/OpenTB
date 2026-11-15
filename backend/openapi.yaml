@@ -499,6 +499,8 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '403':
+          description: "`REPORTING_BLOCKED`: an admin stopped this device reporting; `until` is when it ends (null for good)."
         '429':
           description: "A daily cap reached: `VEHICLE_DAILY_LIMIT` (2 reports about this vehicle today) or `DAILY_LIMIT` (20 reports today); `limit` says which number."
           content:
@@ -555,9 +557,11 @@ paths:
                 properties:
                   device: { type: integer, nullable: true, description: "null without a valid device id" }
                   server: { type: integer }
-                  sharing: { type: boolean, description: "AC_SYNC is on: this server shares AC votes with other OpenTB servers" }
+                  sharing: { type: boolean, description: "AC_SYNC is true: this server shares AC votes with other OpenTB servers" }
                   other_servers: { type: integer, description: "Other OpenTB servers whose summary this server holds (last 14 days)" }
                   other_reports: { type: integer, description: "People's votes in those summaries (one per person per vehicle)" }
+                  other_pending: { type: integer, description: "Servers heard from that don't count yet (a new server waits 2 days)" }
+                  other_pending_from: { type: string, format: date-time, nullable: true, description: When the first of them starts counting }
 
   /api/v1/ac-reports/list:
     get:
@@ -568,6 +572,8 @@ paths:
         it, every report made on this server, each with the name of the
         device it came from (null for reports older than device tracking).
         Open to anyone using this server; device names still never leave it.
+        Admin devices also get, on the server's list, each report's `id`,
+        its `device_id` and that device's `block` ({until}, null when none).
       parameters:
         - { name: device, in: query, required: false, schema: { type: string }, description: Device id }
         - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 500, default: 200 } }
@@ -591,6 +597,46 @@ paths:
                         device: { type: string, nullable: true }
                         class: { $ref: '#/components/schemas/VehicleClass' }
                         model: { type: string, nullable: true }
+
+  /api/v1/admin/ac-reports/{id}:
+    delete:
+      tags: [ac-reports]
+      summary: Delete one report made on this server (admin devices only)
+      description: Takes it out of the vote, the counts and the device file; the vehicle's verdict is worked out again.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '204': { description: Deleted. }
+        '403': { description: Not an admin device. }
+        '404': { description: No such report made here. }
+
+  /api/v1/admin/ac-blocks/{deviceId}:
+    put:
+      tags: [ac-reports]
+      summary: Stop a device sending AC reports (admin devices only)
+      description: |
+        `{hours}` (up to a year) for a timeout, `{hours: null}` for good.
+        The device keeps using the app; its reports get 403 `REPORTING_BLOCKED`
+        with `until` (null for good).
+      parameters:
+        - { name: deviceId, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [hours], properties: { hours: { type: number, nullable: true } } }
+      responses:
+        '200': { description: "`{until, at}`" }
+        '400': { description: MALFORMED_REQUEST }
+        '403': { description: Not an admin device. }
+    delete:
+      tags: [ac-reports]
+      summary: Let a device report again (admin devices only)
+      parameters:
+        - { name: deviceId, in: path, required: true, schema: { type: string } }
+      responses:
+        '204': { description: Done. }
+        '403': { description: Not an admin device. }
 
   /api/v1/devices:
     post:
@@ -677,6 +723,21 @@ paths:
                   admin: { type: boolean }
                   own_network: { type: boolean }
 
+  /api/v1/feedback/ac-sharing:
+    post:
+      tags: [devices]
+      summary: Ask the admins to turn on AC report sharing
+      description: |
+        Adds a fixed message to the feedback list (page `ac-sharing-request`),
+        with the sending device (`X-OpenTB-Device`, required). No daily cap,
+        and not counted in the feedback one.
+      responses:
+        '201': { description: "`{ok: true}`" }
+        '400':
+          description: No device id.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
   /api/v1/admin/feedback:
     get:
       tags: [devices]
@@ -689,6 +750,23 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/ErrorResponse' }
 
+  /api/v1/admin/api-status:
+    get:
+      tags: [devices]
+      summary: Each upstream API right now, and the outages seen (admin devices only)
+      description: |
+        `now`: info_stb, mo_bi and gtfs ({healthy, last_success_at,
+        last_failure_at, consecutive_failures, last_error}). `ongoing` and
+        `outages` (newest first, the last 50): {feed, started, ended,
+        minutes, state (down | frozen), error, checks, verdict (how the
+        other feed did meanwhile)}, from the source watch.
+      responses:
+        '200': { description: "`{now, ongoing, outages}`" }
+        '403':
+          description: Not an admin device.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
   /api/v1/admin/info-stb-throttles:
     get:
       tags: [devices]
@@ -719,7 +797,7 @@ paths:
       tags: [ac-reports]
       summary: Whether AC votes are shared with other OpenTB servers (Nostr)
       description: |
-        With AC_SYNC=on the server publishes one signed, replaceable summary
+        With AC_SYNC=true the server publishes one signed, replaceable summary
         of its own AC votes per vehicle (kind 30078, d="opentb-ac") to the
         best-ranked public Nostr relays, and adds the summaries of the
         servers in NOSTR_TRUSTED_KEYS to its votes. A summary can never
@@ -727,7 +805,7 @@ paths:
         limit among the relays in use).
       responses:
         '200':
-          description: Sharing state, this server's public key and the relay ranking.
+          description: "Sharing state, this server's public key and the relay ranking. Also `runtime` (kubernetes, server, docker or other), and `relays_connected` / `relays_known`: relays with an open connection right now, of all ranked."
           content:
             application/json:
               schema:

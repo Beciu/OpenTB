@@ -10,6 +10,7 @@ import { VehicleGlyph } from './VehicleGlyph';
 import { RefreshProgressBar } from './RefreshProgressBar';
 import { AC_TONE_COLOR, AcIcon, acTone } from './AcBadge';
 import { Sheet, type SheetFold } from './Sheet';
+import { Plate } from './ArrivalsPanel';
 
 export type VehicleInfo = {
   fleet: string;
@@ -19,6 +20,7 @@ export type VehicleInfo = {
   passenger_sensor?: EquipmentStatus;
   on_board?: number | null;
   ac?: AcStatus;
+  plate?: string;
 };
 
 export function VehicleInfoPanel({
@@ -90,6 +92,7 @@ export function VehicleInfoPanel({
           {line && <Row label={t('Line')} value={line} />}
           <Row label={t('Model')} value={vehicle.model || t('Unknown')} />
           <Row label={t('Fleet number')} value={vehicle.fleet} mono />
+          {vehicle.plate && <Row label={t('Registration plate')} value={<Plate text={vehicle.plate} t={t} />} />}
           <Row label={t('Type')} value={vehicleClassLabel(lang, vehicle.class)} />
           {showDirection && vehicle.direction != null && (
             <Row label={t('Direction')} value={vehicle.direction === 0 ? t('Tour') : t('Retour')} />
@@ -224,7 +227,7 @@ function Row({
   label, value, mono, tone, color, icon,
 }: {
   label: string;
-  value: string;
+  value: React.ReactNode;
   mono?: boolean;
   tone?: 'ok' | 'danger';
   // An explicit colour for the value, over `tone`.

@@ -9,8 +9,8 @@
 #   --port N              FRONTEND_PORT, where the app is served (default 8080)
 #   --info-stb-id ID      INFO_STB_APP_ID   (info.stb.ro API credentials;
 #   --info-stb-key KEY    INFO_STB_APP_KEY   without them live data is limited)
-#   --sync on|off         AC_SYNC: share AC reports with other OpenTB servers
-#                         over public Nostr relays (default on)
+#   --sync true|false     AC_SYNC: share AC reports with other OpenTB servers
+#                         over public Nostr relays (default true)
 #   --email ADDRESS       contact for push notifications (VAPID_SUBJECT)
 #   --behind-proxy        OpenTB sits behind another reverse proxy (nginx,
 #                         Caddy…): TRUSTED_PROXY_HOPS=2
@@ -121,10 +121,10 @@ PORT="${PORT:-8080}"; set_env FRONTEND_PORT "$PORT"
 
 if [ -z "$SYNC" ]; then
   CUR_SYNC="$(get_env AC_SYNC)"
-  SYNC="$(ask "Share AC reports with other OpenTB servers over public Nostr relays? The relays see this server's IP (on/off)" "${CUR_SYNC:-on}")"
+  SYNC="$(ask "Share AC reports with other OpenTB servers over public Nostr relays? The relays see this server's IP (true/false)" "${CUR_SYNC:-true}")"
 fi
-case "$SYNC" in on|ON|yes|y|Y) SYNC=on ;; *) SYNC=off ;; esac
-set_env AC_SYNC "$([ "$SYNC" = on ] && echo on || echo)"
+case "$SYNC" in true|TRUE|True|on|ON|yes|y|Y) SYNC=true ;; *) SYNC=false ;; esac
+set_env AC_SYNC "$SYNC"
 if [ -z "$PROXY" ]; then
   CUR_HOPS="$(get_env TRUSTED_PROXY_HOPS)"
   PROXY="$(ask "Will OpenTB sit behind another reverse proxy, like nginx or Caddy? (yes/no)" "$([ "${CUR_HOPS:-1}" -ge 2 ] 2>/dev/null && echo yes || echo no)")"

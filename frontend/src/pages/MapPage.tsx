@@ -118,9 +118,12 @@ function approachingFor(lines: ArrivalLine[], perLine: number): ApproachingVehic
         line_color: lineColor,
         class: line.class,
         model: e.model || '',
-        direction: dir,
+        // A returning vehicle faces and is drawn along the direction it's in.
+        direction: e.returning ? (dir === 1 ? 0 : 1) : dir,
+        ...(e.returning ? { returning: true as const } : {}),
         passenger_sensor: e.passenger_sensor,
         on_board: e.on_board,
+        plate: e.plate,
         ac: e.ac,
       });
       taken++;

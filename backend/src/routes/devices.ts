@@ -27,13 +27,15 @@ import {
 } from '../services/deviceMessages.js';
 import { deviceSubscriptions, notifyDevice } from '../services/pushNotify.js';
 import {
-  MAX_FILES, MAX_FILES_BYTES, MAX_PER_DAY, MAX_TEXT,
+  MAX_FILES, MAX_FILES_BYTES, MAX_PER_DAY, MAX_TEXT, SHARING_REQUEST_PAGE, SHARING_REQUEST_TEXT,
   addFeedback, allFeedback, feedbackFile, newFeedbackId, saveFeedbackFiles, sentToday, type FeedbackFile,
 } from '../services/feedback.js';
 import { KEPT_DAYS, NO_DEVICE, SERVER, throttleEvents } from '../services/throttleLog.js';
 import { allSeen, noteSeen, serverDaysAfter, setKeep } from '../services/deviceSeen.js';
 import { cleanupState, recentRemovals, runCleanup } from '../services/deviceCleanup.js';
 import { deviceKind } from '../services/admins.js';
+import * as upstreamHealth from '../services/upstreamHealth.js';
+import { outageHistory } from '../services/sourceWatch.js';
 
 export const devicesRouter = new Hono();
 
@@ -92,6 +94,25 @@ devicesRouter.post('/feedback', async (c) => {
     text,
     id: feedbackId,
     ...(saved.length ? { files: saved } : {}),
+  });
+  return c.json({ ok: true }, 201);
+});
+
+// The AC tab's request to the admins to turn on sharing: fixed text, no cap.
+devicesRouter.post('/feedback/ac-sharing', (c) => {
+  const id = cleanDeviceId(c.req.header(DEVICE_HEADER));
+  if (!id) return c.json({ error: 'DEVICE_REQUIRED' }, 400);
+  const ua = c.req.header('user-agent') ?? '';
+  const appV = /OpenTBAndroid\/([\w.-]+)/.exec(ua)?.[1];
+  const webV = c.req.header('x-opentb-version') ?? null;
+  addFeedback({
+    at: new Date().toISOString(),
+    device_id: id,
+    device_name: deviceName(id),
+    app: appV ? `android ${appV}` : webV ? `web ${webV}` : null,
+    page: SHARING_REQUEST_PAGE,
+    text: SHARING_REQUEST_TEXT,
+    id: newFeedbackId(),
   });
   return c.json({ ok: true }, 201);
 });
@@ -219,6 +240,10 @@ async function sendMedia(c: Context, deviceId: string | null) {
 }
 
 const dayOf = (iso: string) => new Date(iso).toLocaleDateString('en-CA', { timeZone: 'Europe/Bucharest' });
+
+// Settings → API status: each API right now, and the outages the source
+// watch saw (services/sourceWatch).
+devicesRouter.get('/admin/api-status', (c) => c.json({ now: upstreamHealth.snapshotAll(), ...outageHistory() }));
 
 devicesRouter.get('/admin/info-stb-throttles', (c) => {
   const limit = Math.min(1000, Math.max(0, Number(c.req.query('limit') ?? 300) || 0));

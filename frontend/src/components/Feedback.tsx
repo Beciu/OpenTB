@@ -203,7 +203,7 @@ export function FeedbackList() {
             {f.app && <span>{f.app}</span>}
             {f.page && <span className="break-all">{f.page}</span>}
           </p>
-          <p className="text-[14px] leading-relaxed whitespace-pre-wrap break-words text-[color:var(--color-text-1)]">{f.text}</p>
+          <p className="text-[14px] leading-relaxed whitespace-pre-wrap break-words text-[color:var(--color-text-1)]">{f.page === 'ac-sharing-request' ? t(f.text) : f.text}</p>
           {f.id && f.files && f.files.length > 0 && (
             <ul className="flex flex-wrap gap-1.5 pt-0.5">
               {f.files.map((file) => <li key={file.id}><SentFile feedbackId={f.id!} file={file} /></li>)}

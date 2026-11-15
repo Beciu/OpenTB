@@ -238,6 +238,16 @@ export function FaultyPage() {
             <div className="card px-3 py-2.5">
               <p className="text-[20px] font-bold tabular-nums leading-tight text-[color:var(--color-text-1)]">{(counts.other_servers ?? 0).toLocaleString(lang)}</p>
               <p className="text-[11px] text-[color:var(--color-text-3)]">{t('Servers sharing with this one')}</p>
+              {!!counts.other_pending && counts.other_pending_from && (
+                <p className="mt-1 text-[11px] font-semibold text-[color:var(--color-warn,#E0A100)]">
+                  {t('{n} waiting, counts from {date}', {
+                    n: counts.other_pending,
+                    date: new Intl.DateTimeFormat(lang === 'ro' ? 'ro-RO' : 'en-GB', {
+                      day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Bucharest',
+                    }).format(new Date(counts.other_pending_from)),
+                  })}
+                </p>
+              )}
             </div>
             <div className="card px-3 py-2.5">
               <p className="text-[20px] font-bold tabular-nums leading-tight text-[color:var(--color-text-1)]">{(counts.other_reports ?? 0).toLocaleString(lang)}</p>
@@ -314,6 +324,8 @@ function friendlyError(code: string | null, t: Translate): string {
       return t('This device needs a name to send reports.');
     case 'VEHICLE_DAILY_LIMIT':
       return t('You’ve reported this vehicle twice today. Try again tomorrow.');
+    case 'REPORTING_BLOCKED':
+      return t('An admin stopped reports from this device. The rest of the app still works.');
     case 'DAILY_LIMIT':
       return t('You’ve sent 20 reports today, the daily limit. Try again tomorrow.');
     case 'PAYLOAD_TOO_LARGE':

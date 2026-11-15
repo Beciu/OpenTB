@@ -482,7 +482,8 @@ every node works too, also on clusters without a load balancer.
   `kubectl apply -n opentb -f deploy/kubernetes/opentb.yaml` run it with the
   defaults (ports 8080 / 3000, no info.stb keys).
 - **After changing `.env` or `git pull`:** `kubectl apply -k .` again. A
-  changed `.env` restarts the backend and the database by itself.
+  changed `.env` restarts the backend by itself; the database keeps
+  running (it reads `POSTGRES_*` only when it first creates its data).
 - **Ports:** plain numbers in `.env` (`FRONTEND_PORT=8080`). The
   `127.0.0.1:1112` form of the server install does not work here.
 - **Newer images:** `kubectl -n opentb rollout restart deployment/opentb-backend deployment/opentb-frontend`.

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { fetchServerVersion } from '../api';
 import { ANDROID_SERVER_SETTINGS, appVersion, canRestartApp, checkAppUpdate, installAppUpdate, isAndroidApp, restartApp, updatesFromServer, type AppUpdate } from '../lib/androidApp';
 import { phoneOs } from '../lib/device';
-import { MAX_ALERT_HOURS, MAX_WEATHER_HOURS, useSettings, type LanguagePref, type Theme } from '../store';
+import { MAX_ALERT_HOURS, MAX_WEATHER_HOURS, SELECTED_ONLY_MIN, SELECTED_ONLY_NEVER, useSettings, type LanguagePref, type Theme } from '../store';
 import { useWeatherFit } from '../lib/weatherFit';
 import type { StopArrivalsSource } from '../types';
 import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-router-dom';
@@ -12,6 +12,7 @@ import { LOGO_STYLES, homeIconUrl, logoUrl, type LogoStyle } from '../lib/brand'
 import { LANGUAGE_OPTIONS, useLang, useT } from '../lib/i18n';
 import { DeviceNameDialog } from '../components/DeviceNameDialog';
 import { ThrottleLog } from '../components/ThrottleLog';
+import { ApiStatusPage } from '../components/ApiStatus';
 import { FeedbackForm, FeedbackList } from '../components/Feedback';
 import { useAdminMe } from '../lib/admin';
 import { AdminPeople } from '../components/AdminPeople';
@@ -37,6 +38,7 @@ const PAGES = {
   // The admins' pages (lib/admin).
   admins: { title: 'Admins', icon: 'shield', tint: 'var(--color-warn)' },
   infostb: { title: 'info.stb limits', icon: 'gauge', tint: 'var(--color-warn)' },
+  apis: { title: 'API status', icon: 'pulse', tint: 'var(--color-danger)' },
   feedback: { title: 'Bug reports and feedback', icon: 'inbox', tint: 'var(--color-primary)' },
   messages: { title: 'Message a device', icon: 'send', tint: 'var(--color-info)' },
 } as const;
@@ -47,7 +49,7 @@ const isPage = (p: string | undefined): p is PageId => !!p && p in PAGES;
 // and which device this is, then talking to us and about OpenTB.
 const ROOT_GROUPS: PageId[][] = [['arrivals', 'notifications', 'map'], ['appearance', 'device'], ['report', 'changelog', 'about']];
 // Shown after them, to admins only (lib/admin), under a note saying how.
-const ADMIN_PAGES: PageId[] = ['admins', 'infostb', 'feedback', 'messages'];
+const ADMIN_PAGES: PageId[] = ['admins', 'apis', 'infostb', 'feedback', 'messages'];
 
 // What the search finds: each row's title (as the page shows it, through
 // t()) and extra words people may type, in both languages.
@@ -66,6 +68,7 @@ const SEARCH: Array<{ page: PageId; title: string; kw?: string }> = [
   { page: 'map', title: 'Map vehicles per line', kw: 'overlay harta' },
   { page: 'map', title: 'Smooth vehicle movement', kw: 'glide animation animatie' },
   { page: 'map', title: 'Animate stop groups', kw: 'clusters circles zoom bule' },
+  { page: 'map', title: 'Other stops while one is open', kw: 'hide selected zoom ascunde statii selectata' },
   { page: 'map', title: 'Weather hours', kw: 'weather forecast vremea meteo' },
   { page: 'appearance', title: 'Theme', kw: 'dark light amoled black mode tema intunecat' },
   { page: 'appearance', title: 'Language', kw: 'english romanian romana engleza limba auto automat system phone sistem device' },
@@ -80,6 +83,7 @@ const SEARCH: Array<{ page: PageId; title: string; kw?: string }> = [
   { page: 'about', title: 'Weather data', kw: 'open-meteo credits' },
   { page: 'about', title: 'Independent project', kw: 'stb tpbi official oficial' },
   { page: 'infostb', title: 'info.stb limits', kw: 'throttle 412 token limit limite blocat admin' },
+  { page: 'apis', title: 'API status', kw: 'down outage offline mo-bi info.stb gtfs cazut picat admin' },
   { page: 'feedback', title: 'Bug reports and feedback', kw: 'bug feedback report problema sugestie admin' },
   { page: 'messages', title: 'Message a device', kw: 'send gif picture notification friend mesaj trimite poza notificare prieten admin' },
   { page: 'map', title: 'Show data source overlay', kw: 'debug developer badge info.stb gtfs depanare' },
@@ -316,6 +320,7 @@ const ICON_PATHS: Record<string, string> = {
   message: 'M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2Z',
   search: 'M21 21l-4.3-4.3M17 11a6 6 0 1 1-12 0 6 6 0 0 1 12 0Z',
   send: 'M22 2 11 13M22 2l-7 20-4-9-9-4 20-7Z',
+  pulse: 'M3 12h4l3-8 4 16 3-8h4',
 };
 
 function PageIcon({ name, tint, bare = false }: { name: string; tint: string; bare?: boolean }) {
@@ -349,6 +354,7 @@ function SettingsSection({ page }: { page: PageId }) {
     logoStyle, setLogoStyle,
     vehicleGlide, setVehicleGlide,
     clusterAnimation, setClusterAnimation,
+    selectedOnlyZoom, setSelectedOnlyZoom,
     weatherHours, setWeatherHours,
     alertHours, setAlertHours,
     cardAllDetails, setCardAllDetails,
@@ -541,6 +547,19 @@ function SettingsSection({ page }: { page: PageId }) {
             <Toggle value={clusterAnimation} onChange={setClusterAnimation} />
           </Row>
           <Row
+            title={t('Other stops while one is open')}
+            description={t('With a stop open, the map shows only it until you zoom in to this level. The higher the number, the more you zoom in to see the rest.')}
+          >
+            <Slider
+              value={selectedOnlyZoom}
+              min={SELECTED_ONLY_MIN}
+              max={SELECTED_ONLY_NEVER}
+              onChange={setSelectedOnlyZoom}
+              label={t('Other stops while one is open')}
+              format={(n) => (n >= SELECTED_ONLY_NEVER ? t('Never') : String(n))}
+            />
+          </Row>
+          <Row
             title={t('Weather hours')}
             description={t('Hours of weather on the map, starting with the current one. 0 hides it.')}
             note={weatherFit != null && weatherFit < weatherHours
@@ -654,6 +673,7 @@ function SettingsSection({ page }: { page: PageId }) {
       {page === 'changelog' && <Changelog />}
       {page === 'admins' && <AdminPeople />}
       {page === 'infostb' && <ThrottleLog />}
+      {page === 'apis' && <ApiStatusPage />}
       {page === 'feedback' && <FeedbackList />}
       {page === 'messages' && <DeviceMessageAdmin />}
     </>

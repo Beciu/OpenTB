@@ -192,6 +192,23 @@ const RO: Record<string, string> = {
   'App logo: in the Android app, a Restart OpenTB button switches the home-screen icon right away. On the website, Settings explain how your phone changes the home-screen icon.':
     'Logo-ul aplicației: în aplicația Android, butonul Repornește OpenTB schimbă imediat pictograma de pe ecranul principal. Pe site, Setările explică cum schimbă telefonul pictograma.',
   'Just added': 'Adăugat acum',
+  'For administrators': 'Pentru administratori',
+  'The vehicle card now shows the vehicle’s registration plate, when it is known.':
+    'Fișa vehiculului afișează acum numărul de înmatriculare, atunci când este cunoscut.',
+  'Vehicles that will reach your stop after turning around at the end of the line are now marked on the map with a dashed line. The dashes adjust to the zoom level, so the route stays easy to follow.':
+    'Vehiculele care ajung în stația ta după ce întorc la capătul liniei sunt marcate pe hartă cu o linie întreruptă. Lungimea liniuțelor se potrivește cu nivelul de zoom, ca traseul să rămână ușor de urmărit.',
+  'The map finds your location faster when OpenTB opens. If you have already opened a stop or moved the map, it no longer jumps to your location when it is found.':
+    'Harta îți găsește locația mai repede când deschizi OpenTB. Dacă ai deschis deja o stație sau ai mutat harta, aceasta nu mai sare la locația ta când este găsită.',
+  'Metro station icons now show the line colours in the same order as the station signs.':
+    'Pictogramele stațiilor de metrou afișează culorile liniilor în aceeași ordine ca pe indicatoarele din stație.',
+  'A new setting in Settings › Map lets you choose how far you need to zoom in before other stops reappear while a stop is open.':
+    'O setare nouă, în Setări › Hartă, îți permite să alegi cât trebuie să mărești harta pentru ca celelalte stații să reapară când o stație este deschisă.',
+  'Administrators can remove incorrect AC reports and pause reporting from a device for a set time or permanently.':
+    'Administratorii pot șterge rapoartele AC greșite și pot opri raportările de pe un dispozitiv pentru o perioadă sau definitiv.',
+  'Administrators have a new page in Settings that shows whether each data source is responding.':
+    'Administratorii au o pagină nouă în Setări care arată dacă fiecare sursă de date răspunde.',
+  'Administrators can see how many servers share AC reports right now, and can ask the server owner to turn sharing on.':
+    'Administratorii văd câte servere împart acum rapoartele AC și pot cere proprietarului serverului să pornească partajarea.',
   'Admins: link codes last a month and stay listed in Settings → Admins, with the time left or who used each and on which device (APK or PWA); any code can be deleted.':
     'Administratori: codurile de legare durează o lună și rămân în Setări → Administratori. Fiecare cod arată cât timp mai are sau cine l-a folosit și pe ce dispozitiv (APK sau PWA). Orice cod se poate șterge.',
   'Admins sign in once on each of their devices and keep the admin pages anywhere, at home or on mobile data. The app and the phone’s browser link to each other by themselves, and every device says whether it uses the app (APK) or the browser (PWA).':
@@ -584,10 +601,11 @@ const RO: Record<string, string> = {
     'Ascunzi mesajul definitiv? Vei vedea doar rapoartele făcute pe acest server.',
   'Hide it': 'Ascunde-l',
   'Keep showing it': 'Lasă-l afișat',
-  'Only reports made here count. To also get other OpenTB servers’ reports, run one of these on the server:':
-    'Contează doar rapoartele făcute aici. Ca să le primești și pe ale altor servere OpenTB, rulează pe server una dintre comenzi:',
+  'Only reports made here count. To also get other OpenTB servers’ reports, run this on the server:':
+    'Contează doar rapoartele făcute aici. Ca să le primești și pe ale altor servere OpenTB, rulează pe server comanda:',
   'Server install (/srv/opentb):': 'Instalare pe server (/srv/opentb):',
   'From the OpenTB folder (Docker):': 'Din folderul OpenTB (Docker):',
+  'From the OpenTB folder (Kubernetes):': 'Din folderul OpenTB (Kubernetes):',
   'Copy': 'Copiază',
   'Copied': 'Copiat',
   'Sharing goes through public Nostr relays: this server sends a signed summary of its AC votes and reads the other servers’. Only vehicle numbers and vote totals go out, never who reported.':
@@ -638,8 +656,33 @@ const RO: Record<string, string> = {
   'Vehicle {fleet}': 'Vehiculul {fleet}',
   'on, reconnecting to the relays…': 'pornit, se reconectează la releuri…',
   'on, connecting…': 'pornit, se conectează…',
+  '{n}/{total} relays connected': '{n}/{total} releuri conectate',
+  'API status': 'Starea API-urilor',
+  'Right now': 'Acum',
+  'Works': 'Răspunde',
+  'Down': 'Nu răspunde',
+  'Last answer {time}': 'Ultimul răspuns: {time}',
+  'Not asked yet': 'Încă nu a fost întrebat',
+  'Outages': 'Căderi',
+  'No outages seen yet.': 'Nicio cădere până acum.',
+  'Going on': 'În desfășurare',
+  'Frozen (answers, nothing moves)': 'Blocat (răspunde, dar nimic nu se mișcă)',
+  '{n} min': '{n} min',
+  'mo-bi kept working': 'mo-bi a mers în continuare',
+  'mo-bi went down too': 'a căzut și mo-bi',
+  'mo-bi partly worked': 'mo-bi a mers doar uneori',
+  'info.stb kept working': 'info.stb a mers în continuare',
+  'info.stb went down too': 'a căzut și info.stb',
+  'info.stb partly worked': 'info.stb a mers doar uneori',
+  'Outages are checked once a minute, when nobody is using the app. The list keeps the last 50.':
+    'Căderile se verifică o dată pe minut, când nu folosește nimeni aplicația. Lista păstrează ultimele 50.',
+  '{n} waiting, counts from {date}': '{n} în așteptare, contează din {date}',
   'Only reports made on this server show here. Ask whoever runs it to turn on sharing with other OpenTB servers.':
     'Aici apar doar rapoartele făcute pe acest server. Cere-i celui care îl administrează să pornească partajarea cu alte servere OpenTB.',
+  'Ask the admin to turn it on': 'Cere-i administratorului să o pornească',
+  'Sent ×{n}': 'Trimis ×{n}',
+  'Please turn on AC report sharing with other OpenTB servers.':
+    'Te rog pornește partajarea rapoartelor AC cu alte servere OpenTB.',
   'Remind me in 24 hours': 'Amintește-mi peste 24 de ore',
   'Don’t show again': 'Nu mai arăta',
   'Where do I find this number?': 'Unde găsesc acest număr?',
@@ -997,6 +1040,19 @@ const RO: Record<string, string> = {
   'Change it ({n} min left)': 'Schimbă-l (mai ai {n} min)',
   'That doesn’t look like a plate. Write it like B-123-ABC.': 'Nu pare un număr de înmatriculare. Scrie-l așa: B-123-ABC.',
   'Not sent. Try again.': 'Nu s-a trimis. Încearcă din nou.',
+  'Admin actions': 'Acțiuni de administrator',
+  'reports stopped': 'raportări oprite',
+  'Delete report': 'Șterge raportul',
+  'Yes, delete it': 'Da, șterge-l',
+  'Stop this device sending reports (the app still works):': 'Oprește raportările de pe acest dispozitiv (aplicația merge în continuare):',
+  '1 hour': 'O oră',
+  '1 day': 'O zi',
+  '7 days': '7 zile',
+  'For good': 'Definitiv',
+  'Reports stopped until {when}': 'Raportări oprite până la {when}',
+  'Reports stopped for good': 'Raportări oprite definitiv',
+  'Allow again': 'Permite din nou',
+  'An admin stopped reports from this device. The rest of the app still works.': 'Un administrator a oprit raportările de pe acest dispozitiv. Restul aplicației merge în continuare.',
 
   // --- Buying a ticket (TicketsPanel)
   'Back': 'Înapoi',
@@ -1121,6 +1177,9 @@ const RO: Record<string, string> = {
 
   // --- Map settings
   'Animate stop groups': 'Animează grupurile de stații',
+  'Other stops while one is open': 'Alte stații când una e deschisă',
+  'With a stop open, the map shows only it until you zoom in to this level. The higher the number, the more you zoom in to see the rest.': 'Când o stație e deschisă, harta arată doar stația aceea până mărești la acest nivel. Cu cât numărul e mai mare, cu atât mărești mai mult ca să vezi restul.',
+  'Never': 'Niciodată',
   'The green circles fly apart as you zoom in and together as you zoom out. Turn off for the smoothest zooming on slower phones.':
     'Cercurile verzi se despart când mărești harta și se adună când o micșorezi. Oprește opțiunea pentru un zoom mai fluid pe telefoanele mai lente.',
 

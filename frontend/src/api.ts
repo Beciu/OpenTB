@@ -252,7 +252,12 @@ export async function postAcReport(
 }
 
 // Whether this server shares AC reports with other OpenTB servers.
-export type AcSharing = { shared: boolean; enabled: boolean; relays_reachable: boolean | null; public_key: string | null; servers_counted: number };
+export type AcSharing = {
+  shared: boolean; enabled: boolean; relays_reachable: boolean | null; public_key: string | null; servers_counted: number;
+  // Where the server runs (older servers don't say).
+  runtime?: 'kubernetes' | 'server' | 'docker' | 'other';
+  relays_connected?: number; relays_known?: number;
+};
 export function fetchAcSharing(signal?: AbortSignal): Promise<AcSharing> {
   return getJSON<AcSharing>('/api/v1/ac-reports/sharing', { signal });
 }
@@ -270,7 +275,8 @@ export function fetchFleetInfo(fleet: string, signal?: AbortSignal): Promise<Fle
 }
 
 // AC reports sent from this device, and from everyone on this server.
-export type AcCounts = { device: number | null; server: number; sharing?: boolean; other_servers?: number; other_reports?: number };
+export type AcCounts = { device: number | null; server: number; sharing?: boolean; other_servers?: number; other_reports?: number;
+  other_pending?: number; other_pending_from?: string | null };
 export function fetchAcCounts(signal?: AbortSignal): Promise<AcCounts> {
   return getJSON<AcCounts>(`/api/v1/ac-reports/counts?device=${encodeURIComponent(deviceId)}`, { signal });
 }
@@ -279,8 +285,15 @@ export function fetchAcCounts(signal?: AbortSignal): Promise<AcCounts> {
 // or every report made on this server ('server').
 export function fetchAcReportList(which: 'device' | 'server', signal?: AbortSignal): Promise<AcReportList> {
   const qs = which === 'device' ? `?device=${encodeURIComponent(deviceId)}` : '';
-  return getJSON<AcReportList>(`/api/v1/ac-reports/list${qs}`, { signal });
+  // The admin key, so an admin's server list carries report and device ids.
+  return getJSON<AcReportList>(`/api/v1/ac-reports/list${qs}`, { signal, headers: which === 'server' ? adminHeaders() : {} });
 }
+// Admins: delete a report made here; stop a device reporting for `hours`
+// (null = for good), or let it again.
+export const deleteAcReport = (id: string) => sendJSON<void>('DELETE', `/api/v1/admin/ac-reports/${encodeURIComponent(id)}`);
+export const blockAcReporter = (device: string, hours: number | null) =>
+  sendJSON<{ until: string | null }>('PUT', `/api/v1/admin/ac-blocks/${encodeURIComponent(device)}`, { hours });
+export const unblockAcReporter = (device: string) => sendJSON<void>('DELETE', `/api/v1/admin/ac-blocks/${encodeURIComponent(device)}`);
 
 // This device's name, kept on the server (backend services/devices).
 // `was`: the id this device had before (lib/deviceId), whose reports and
@@ -371,6 +384,9 @@ export async function postFeedback(text: string, page: string, files: File[] = [
   }
 }
 
+// The AC tab's request to the admins to turn on sharing (no daily cap).
+export const askForAcSharing = () => sendJSON<{ ok: boolean }>('POST', '/api/v1/feedback/ac-sharing', {});
+
 export type FeedbackFile = { id: string; name: string; size: number; type: string };
 export type FeedbackItem = {
   at: string; device_id: string; device_name: string | null; app: string | null; page: string | null; text: string;
@@ -452,6 +468,20 @@ export function fetchThrottleLog(limit: number, hide: string[] = [], only: strin
   const h = only ? `&only=${encodeURIComponent(only)}` : hide.length ? `&hide=${hide.map(encodeURIComponent).join(',')}` : '';
   const d = days.length ? `&days=${days.join(',')}` : '';
   return getJSON<ThrottleLog>(`/api/v1/admin/info-stb-throttles?limit=${limit}${h}${d}`, { signal });
+}
+
+// Settings → API status (admins).
+export type ApiHealth = {
+  name: 'info_stb' | 'mo_bi' | 'gtfs'; healthy: boolean; last_success_at: number | null; last_failure_at: number | null;
+  consecutive_failures: number; last_error: string | null;
+};
+export type ApiOutage = {
+  feed: 'info_stb' | 'mo_bi'; started: string; ended: string | null; minutes: number; state: 'down' | 'frozen'; error: string;
+  checks: number; verdict: 'kept working' | 'went down too' | 'partly' | null;
+};
+export type ApiStatus = { now: Record<ApiHealth['name'], ApiHealth>; ongoing: ApiOutage[]; outages: ApiOutage[] };
+export function fetchApiStatus(signal?: AbortSignal): Promise<ApiStatus> {
+  return getJSON<ApiStatus>('/api/v1/admin/api-status', { signal });
 }
 
 // The server's version, for Settings → About.

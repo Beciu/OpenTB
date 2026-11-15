@@ -58,9 +58,9 @@ spec:
           envFrom:
             - secretRef: { name: opentb-db-defaults }
           env:
-            - { name: POSTGRES_USER, valueFrom: { secretKeyRef: { name: opentb-env, key: POSTGRES_USER, optional: true } } }
-            - { name: POSTGRES_PASSWORD, valueFrom: { secretKeyRef: { name: opentb-env, key: POSTGRES_PASSWORD, optional: true } } }
-            - { name: POSTGRES_DB, valueFrom: { secretKeyRef: { name: opentb-env, key: POSTGRES_DB, optional: true } } }
+            - { name: POSTGRES_USER, valueFrom: { secretKeyRef: { name: opentb-db-env, key: POSTGRES_USER, optional: true } } }
+            - { name: POSTGRES_PASSWORD, valueFrom: { secretKeyRef: { name: opentb-db-env, key: POSTGRES_PASSWORD, optional: true } } }
+            - { name: POSTGRES_DB, valueFrom: { secretKeyRef: { name: opentb-db-env, key: POSTGRES_DB, optional: true } } }
             - { name: TZ, value: Europe/Bucharest }
             - { name: PGTZ, value: Europe/Bucharest }
           ports:

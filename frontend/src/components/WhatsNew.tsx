@@ -3,6 +3,7 @@ import { useSettings } from '../store';
 import { useBackCloses } from '../lib/backCloses';
 import { useLocale, useT } from '../lib/i18n';
 import { compareVersions } from '../lib/androidApp';
+import { useIsAdmin } from '../lib/admin';
 
 // What changed since the last version, shown once after an update, in
 // the app and in the browser alike. One tap on the button puts it away
@@ -15,9 +16,13 @@ import { compareVersions } from '../lib/androidApp';
 // the top, and stand out in their own colour wherever this device had seen
 // that version's earlier list. A device that missed several versions gets
 // all of them in one card, newest first, each under its version.
+//
+// `admin: true` marks a change only administrators notice: the card after
+// an update shows it to admin devices only; Settings > Changelog lists it
+// for everyone, tagged "For administrators".
 const SEEN_KEY = 'opentb-whats-new-seen';
 
-type Change = { icon: Icon; text: string; added?: number };
+type Change = { icon: Icon; text: string; added?: number; admin?: true };
 type Icon = 'stop' | 'clock' | 'snow' | 'bus' | 'pin' | 'phone' | 'bell';
 // `date`: the day the version came out. `before`: the work before the
 // first numbered version, headed "Before version x".
@@ -25,24 +30,34 @@ type Release = { version: string; date: string; before?: boolean; changes: Chang
 
 // English is the key; the Romanian is in lib/i18n.
 const RELEASES: Release[] = [
+{ version: '0.5.0', date: '2026-11-16', changes: [
+  { icon: 'bus', text: 'The vehicle card now shows the vehicle’s registration plate, when it is known.' },
+  { icon: 'bus', text: 'Vehicles that will reach your stop after turning around at the end of the line are now marked on the map with a dashed line. The dashes adjust to the zoom level, so the route stays easy to follow.' },
+  { icon: 'pin', text: 'The map finds your location faster when OpenTB opens. If you have already opened a stop or moved the map, it no longer jumps to your location when it is found.' },
+  { icon: 'stop', text: 'Metro station icons now show the line colours in the same order as the station signs.' },
+  { icon: 'pin', text: 'A new setting in Settings › Map lets you choose how far you need to zoom in before other stops reappear while a stop is open.' },
+  { icon: 'snow', admin: true, text: 'Administrators can remove incorrect AC reports and pause reporting from a device for a set time or permanently.' },
+  { icon: 'phone', admin: true, text: 'Administrators have a new page in Settings that shows whether each data source is responding.' },
+  { icon: 'snow', admin: true, text: 'Administrators can see how many servers share AC reports right now, and can ask the server owner to turn sharing on.' },
+] },
 { version: '0.4.11', date: '2026-11-14', changes: [
   { icon: 'bus', text: 'A vehicle still finishing the other direction now shows when it can reach your stop, marked “on its way back”. Timetable times that no vehicle on the road can make are greyed out.' },
   { icon: 'bus', text: 'We don’t know a vehicle’s plate? When it is about to reach your stop, you can type it in. Once two people send the same plate, everyone sees it.' },
   { icon: 'snow', text: 'AC tab: shorter texts, and two new counters: the other OpenTB servers sharing with this one, and the reports they sent.' },
   { icon: 'stop', text: 'The metro sign at Piața Unirii shows its lines in order: yellow M1, blue M2, red M3.' },
-  { icon: 'bell', text: 'For admins: in the info.stb log, follow one device with ✓ and pick the days you want to see. The box that turns on AC sharing shows on admin devices too.' },
+  { icon: 'bell', admin: true, text: 'For admins: in the info.stb log, follow one device with ✓ and pick the days you want to see. The box that turns on AC sharing shows on admin devices too.' },
 ] },
 { version: '0.4.10', date: '2026-11-13', changes: [
   { icon: 'stop', text: 'Stops on the map are a little smaller again, and they shrink as you zoom out. Stops with several colours no longer look like a “no entry” sign.' },
   { icon: 'pin', text: 'The light lines across the map are gone.' },
   { icon: 'phone', text: 'Simple mode: Back from a stop keeps what you typed and the stops near you. Searching Settings for “simple” finds it.' },
-  { icon: 'bell', text: 'For admins: when several devices share a name, you choose which of them get the message.' },
+  { icon: 'bell', admin: true, text: 'For admins: when several devices share a name, you choose which of them get the message.' },
 ] },
 { version: '0.4.9', date: '2026-11-12', changes: [
   { icon: 'phone', text: 'Simple mode: big buttons and large text, to see quickly when your bus comes. Turn it on at the top of Settings.' },
   { icon: 'stop', text: 'Stops on the map are twice as big, so they are easier to tap.' },
   { icon: 'pin', text: 'The thin lines that crossed the map on some phones are gone.' },
-  { icon: 'bell', text: 'For admins: the message list shows each name once and sends to all its devices. Devices nobody uses are removed by themselves after 90 days of use. The info.stb log can leave out the devices you pick.' },
+  { icon: 'bell', admin: true, text: 'For admins: the message list shows each name once and sends to all its devices. Devices nobody uses are removed by themselves after 90 days of use. The info.stb log can leave out the devices you pick.' },
 ] },
 { version: '0.4.8', date: '2026-11-06', changes: [
   { icon: 'clock', text: 'A stop’s Timetable scrolls on phones again, and picking a line in it no longer closes the stop.' },
@@ -50,7 +65,7 @@ const RELEASES: Release[] = [
   { icon: 'stop', text: 'At metro stations on several lines, the colours of the M sign sit in the same order as the line buttons around it.' },
   { icon: 'pin', text: 'With several stops open, the vehicle type buttons around them stay hidden.' },
   { icon: 'phone', text: 'The orange machine’s picture now shows where to hold the card: under the screen, just above the round reader.' },
-  { icon: 'bell', text: 'Send one device a message with a GIF or picture, by its name (Settings, for admins). It shows full screen the next time OpenTB opens there, with a notification if it has them on.' },
+  { icon: 'bell', admin: true, text: 'Send one device a message with a GIF or picture, by its name (Settings, for admins). It shows full screen the next time OpenTB opens there, with a notification if it has them on.' },
 ] },
 { version: '0.4.7', date: '2026-11-05', changes: [
   { icon: 'clock', text: 'A stop’s Timetable no longer closes by itself, and it looks like a line’s: the next departure first, then the day hour by hour. With several stops open, pick the stop at the top.' },
@@ -93,10 +108,10 @@ const RELEASES: Release[] = [
   { icon: 'clock', text: 'A Changelog in Settings lists every change since the first version.' },
   { icon: 'bus', text: 'After a power cut, the server checks OpenTB can reach STB and restarts it by itself if not, so live times come back on their own.' },
   { icon: 'phone', text: 'In the app: the home-screen icon is no longer cut off at the edges.' },
-  { icon: 'clock', text: 'Admins: link codes last a month and stay listed in Settings → Admins, with the time left or who used each and on which device (APK or PWA); any code can be deleted.' },
+  { icon: 'clock', admin: true, text: 'Admins: link codes last a month and stay listed in Settings → Admins, with the time left or who used each and on which device (APK or PWA); any code can be deleted.' },
 ] },
 { version: '0.3.0', date: '2026-10-26', changes: [
-  { icon: 'phone', text: 'Admins sign in once on each of their devices and keep the admin pages anywhere, at home or on mobile data. The app and the phone’s browser link to each other by themselves, and every device says whether it uses the app (APK) or the browser (PWA).' },
+  { icon: 'phone', admin: true, text: 'Admins sign in once on each of their devices and keep the admin pages anywhere, at home or on mobile data. The app and the phone’s browser link to each other by themselves, and every device says whether it uses the app (APK) or the browser (PWA).' },
   { icon: 'clock', text: 'What’s new lists everything you missed, version by version, when you skipped updates.' },
   { icon: 'pin', text: 'Fixed: stopping the map mid-flight (with a finger or the locate button) no longer leaves the vehicles’ routes drawn in the wrong place, folding the arrivals zooms in on the stop and its vehicles when there’s room, and the locate button keeps the map on you.' },
   { icon: 'phone', text: 'Fixed: on phones, Settings no longer squeeze a setting’s text into a narrow column next to a wide control such as the theme picker: the control goes under the text.' },
@@ -239,7 +254,12 @@ export function WhatsNew() {
   // Waits for the device-name question, so the two never stack.
   const nameDone = useSettings((s) => s.deviceNameConfirmed);
   const close = () => { markSeen(); decided = false; setOpen(false); };
-  const showing = open && nameDone;
+  const admin = useIsAdmin();
+  const shown = missed
+    .map((r) => ({ ...r, changes: r.changes.filter((c) => admin || !c.admin) }))
+    .filter((r) => r.changes.length > 0);
+  // Nothing left for this device (only admin changes): no card.
+  const showing = open && nameDone && shown.length > 0;
   useBackCloses(showing, close, true);
   if (!showing) return null;
 
@@ -261,15 +281,15 @@ export function WhatsNew() {
             {t('What’s new in OpenTB')} <span aria-hidden>🎉</span>
           </h2>
           <p className="relative mt-1 text-[13px] leading-snug opacity-95">
-            {missed.length > 1
-              ? t('You missed {n} updates. Here’s everything, newest first.', { n: missed.length })
+            {shown.length > 1
+              ? t('You missed {n} updates. Here’s everything, newest first.', { n: shown.length })
               : t('Here’s what got better since your last visit.')}
           </p>
         </div>
         <div className="opentb-scroll max-h-[46dvh] overflow-y-auto px-4 py-3 space-y-4">
-          {missed.map((r) => (
+          {shown.map((r) => (
             <section key={r.version} aria-label={t('Version {v}', { v: r.version })}>
-              {missed.length > 1 && (
+              {shown.length > 1 && (
                 <h3 className="mb-2 text-[11px] font-bold uppercase tracking-[0.1em] text-[color:var(--color-text-3)]">
                   {t('Version {v}', { v: r.version })}
                 </h3>
@@ -282,6 +302,7 @@ export function WhatsNew() {
                     </span>
                     <span className="pt-1 text-[13px] leading-snug text-[color:var(--color-text-1)]">
                       {isFresh(c) && <span className="mr-1.5 align-[1px] text-[10px] font-bold uppercase tracking-[0.08em] text-[color:var(--color-warn)]">{t('Just added')}</span>}
+                      {c.admin && <AdminTag />}
                       {t(c.text)}
                     </span>
                   </li>
@@ -332,7 +353,10 @@ export function Changelog() {
                   <span className="shrink-0 w-8 h-8 grid place-items-center rounded-full bg-[color:var(--color-primary-soft)] text-[color:var(--color-primary-text)]">
                     <ChangeIcon icon={c.icon} />
                   </span>
-                  <span className="pt-1 text-[13px] leading-snug text-[color:var(--color-text-1)]">{t(c.text)}</span>
+                  <span className="pt-1 text-[13px] leading-snug text-[color:var(--color-text-1)]">
+                    {c.admin && <AdminTag />}
+                    {t(c.text)}
+                  </span>
                 </li>
               ))}
             </ul>
@@ -340,6 +364,15 @@ export function Changelog() {
         );
       })}
     </div>
+  );
+}
+
+function AdminTag() {
+  const t = useT();
+  return (
+    <span className="mr-1.5 align-[1px] text-[10px] font-bold uppercase tracking-[0.08em] text-[color:var(--color-text-3)]">
+      {t('For administrators')}
+    </span>
   );
 }
 

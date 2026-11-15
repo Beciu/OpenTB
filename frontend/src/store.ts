@@ -75,6 +75,10 @@ type SettingsState = {
   // (ClusterCanvasLayer); off, they just swap at each zoom step.
   clusterAnimation: boolean;
   setClusterAnimation: (b: boolean) => void;
+  // While a stop is selected, the map shows only it (and the stops open
+  // with it) below this zoom; from it in, every place again. SELECTED_ONLY_NEVER: always only it.
+  selectedOnlyZoom: number;
+  setSelectedOnlyZoom: (z: number) => void;
   // Live vehicles glide to each new position instead of jumping.
   vehicleGlide: boolean;
   setVehicleGlide: (b: boolean) => void;
@@ -94,6 +98,9 @@ type SettingsState = {
 
 export const MAX_WEATHER_HOURS = 12;
 export const MAX_ALERT_HOURS = 24;
+// The zoom setting's range; at NEVER the other places never come back.
+export const SELECTED_ONLY_MIN = 13;
+export const SELECTED_ONLY_NEVER = 20;
 export type NotifyMode = 'all' | 'problems' | 'off';
 export type StopNotify = { mode: NotifyMode | 'default'; routeChanges: boolean | 'default' };
 export const STOP_NOTIFY_DEFAULT: StopNotify = { mode: 'default', routeChanges: 'default' };
@@ -163,6 +170,9 @@ export const useSettings = create<SettingsState>()(
       setAlertHours: (n) => set({ alertHours: Math.max(0, Math.min(MAX_ALERT_HOURS, Math.round(n))) }),
       clusterAnimation: true,
       setClusterAnimation: (b) => set({ clusterAnimation: !!b }),
+      // One step further in than the old fixed 16 (the user's call, 2026-11-15).
+      selectedOnlyZoom: 17,
+      setSelectedOnlyZoom: (z) => set({ selectedOnlyZoom: Math.max(SELECTED_ONLY_MIN, Math.min(SELECTED_ONLY_NEVER, Math.round(z))) }),
       vehicleGlide: true,
       setVehicleGlide: (b) => set({ vehicleGlide: !!b }),
       theme: 'dark',

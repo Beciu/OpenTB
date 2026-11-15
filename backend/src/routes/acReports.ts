@@ -9,6 +9,11 @@
 //   GET  /ac-reports/vehicle/:fleet  what a fleet number is, for the form
 //   GET  /ac-reports/counts?device=<id>  reports from this device / this server
 //   GET  /ac-reports/list[?device=<id>]  those reports themselves, newest first
+//                             (admins also get each report's device id and block)
+//   DELETE /admin/ac-reports/:id         admins: delete one report made here
+//   PUT    /admin/ac-blocks/:deviceId    admins: stop a device reporting
+//                             ({hours} for a timeout, {hours: null} for good)
+//   DELETE /admin/ac-blocks/:deviceId    admins: let it report again
 //
 // Fleet number rules (the numbers in data/vehicles.csv + ranges.csv):
 //   - digits only, leading zeros dropped, 1 to 4 digits (every known
@@ -20,8 +25,10 @@
 //     modele.csv: it may have been fitted with AC since.
 
 import { Hono } from 'hono';
-import { localReportCount, localReports, recordReport, remoteActivityCounts, type AcReportStatus } from '../services/acVotes.js';
-import { deviceOfReport, deviceReportCount, deviceReports, logReport, reportsToday } from '../services/acDeviceLog.js';
+import { deleteLocalReport, localReportCount, localReports, recordReport, remoteActivityCounts, type AcReportStatus } from '../services/acVotes.js';
+import { deviceIdOfReport, deviceOfReport, deviceReportCount, deviceReports, forgetReport, logReport, reportsToday } from '../services/acDeviceLog.js';
+import { blockOf, removeBlock, setBlock } from '../services/acBlocks.js';
+import { isAdmin } from '../services/admin.js';
 import { canonicalDevice, cleanDeviceId, cleanDeviceName, nameDevice } from '../services/devices.js';
 import { syncStatus } from '../services/acSync.js';
 import { config } from '../config.js';
@@ -90,6 +97,9 @@ acReportsRouter.post('/ac-reports', async (c) => {
   if (!sentId) return c.json({ error: 'DEVICE_REQUIRED' }, 400);
   // An id handed over to a newer one counts as that one (services/devices).
   const deviceId = canonicalDevice(sentId);
+  // An admin stopped this device from reporting (services/acBlocks).
+  const block = blockOf(deviceId);
+  if (block) return c.json({ error: 'REPORTING_BLOCKED', until: block.until }, 403);
   const name = cleanDeviceName(body?.device);
   if (!name) return c.json({ error: 'NAME_REQUIRED' }, 400);
   // One device's reports are taken one at a time, so two sent at once
@@ -135,6 +145,9 @@ acReportsRouter.get('/ac-reports/counts', async (c) => {
     sharing: config.acSync.enabled,
     other_servers: remote.servers,
     other_reports: remote.reports,
+    // Heard from but new, so not counted yet; the first counts from then.
+    other_pending: remote.pending,
+    other_pending_from: remote.pendingFrom,
   });
 });
 
@@ -164,12 +177,43 @@ acReportsRouter.get('/ac-reports/list', async (c) => {
     }
     return c.json({ total, reports: out });
   }
-  const [total, rows] = await Promise.all([localReportCount(), localReports(limit)]);
+  const [total, rows, admin] = await Promise.all([localReportCount(), localReports(limit), isAdmin(c)]);
   const out = [];
   for (const r of rows) {
-    out.push({ reported_at: r.at.toISOString(), vehicle: r.vehicle, status: r.status, device: deviceOfReport(r.id), ...(await vehicle(r.vehicle)) });
+    // Admins get what they need to delete it or block its device.
+    const id = admin ? deviceIdOfReport(r.id) : null;
+    const extra = admin ? { id: r.id, device_id: id, block: id ? blockOf(id) : null } : {};
+    out.push({ reported_at: r.at.toISOString(), vehicle: r.vehicle, status: r.status, device: deviceOfReport(r.id), ...extra, ...(await vehicle(r.vehicle)) });
   }
   return c.json({ total, reports: out });
+});
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+acReportsRouter.delete('/admin/ac-reports/:id', async (c) => {
+  if (!(await isAdmin(c))) return c.json({ error: 'ADMIN_ONLY' }, 403);
+  const id = c.req.param('id');
+  if (!UUID.test(id) || !(await deleteLocalReport(id))) return c.json({ error: 'NOT_FOUND' }, 404);
+  await forgetReport(id);
+  return c.body(null, 204);
+});
+
+acReportsRouter.put('/admin/ac-blocks/:deviceId', async (c) => {
+  if (!(await isAdmin(c))) return c.json({ error: 'ADMIN_ONLY' }, 403);
+  const id = cleanDeviceId(c.req.param('deviceId'));
+  const body = (await c.req.json().catch(() => null)) as { hours?: unknown } | null;
+  const hours = body?.hours;
+  if (!id || !body || !(hours === null || (typeof hours === 'number' && hours > 0 && hours <= 24 * 365))) {
+    return c.json({ error: 'MALFORMED_REQUEST' }, 400);
+  }
+  return c.json(setBlock(id, hours));
+});
+
+acReportsRouter.delete('/admin/ac-blocks/:deviceId', async (c) => {
+  if (!(await isAdmin(c))) return c.json({ error: 'ADMIN_ONLY' }, 403);
+  const id = cleanDeviceId(c.req.param('deviceId'));
+  if (!id) return c.json({ error: 'MALFORMED_REQUEST' }, 400);
+  removeBlock(id);
+  return c.body(null, 204);
 });
 
 // Whether this server shares AC votes with other OpenTB servers over

@@ -29,6 +29,11 @@ export const MAX_PER_DAY = 20;
 // Files sent with one message, all together.
 export const MAX_FILES = 10;
 export const MAX_FILES_BYTES = 10 * 1024 * 1024;
+// The AC tab's "ask the admin to turn on sharing" button: a fixed text,
+// no daily cap (the owner asked for none, 2026-11-15), not counted in
+// MAX_PER_DAY either.
+export const SHARING_REQUEST_PAGE = 'ac-sharing-request';
+export const SHARING_REQUEST_TEXT = 'Please turn on AC report sharing with other OpenTB servers.';
 
 const FILE = 'feedback.jsonl';
 const FILES_DIR = 'feedback-files';
@@ -61,7 +66,7 @@ export function sentToday(deviceId: string): number {
   const today = dayOf(new Date().toISOString());
   let n = 0;
   for (let i = items.length - 1; i >= 0 && dayOf(items[i].at) === today; i--) {
-    if (items[i].device_id === deviceId) n++;
+    if (items[i].device_id === deviceId && items[i].page !== SHARING_REQUEST_PAGE) n++;
   }
   return n;
 }
