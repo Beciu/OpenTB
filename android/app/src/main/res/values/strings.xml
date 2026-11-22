@@ -47,6 +47,7 @@
     <string name="offline_home_only">You\'re not on the server\'s home network. This app only knows the server\'s home address (%1$s), which works only on the same Wi-Fi as the server.\n\nConnect to that Wi-Fi, or, once the server can be reached from the internet, add its internet address with Change server.</string>
     <string name="offline_both">You\'re not on the server\'s home network, and its internet address (%1$s) doesn\'t answer. The server is probably not open to the internet yet (its port isn\'t forwarded), or it\'s switched off.\n\nConnect to the server\'s Wi-Fi to use the home address, or ask whoever runs the server.</string>
     <string name="offline_net_only">The server\'s internet address (%1$s) doesn\'t answer. The server is probably not open to the internet yet, or it\'s switched off.\n\nTry again later, ask whoever runs the server, or add a home address with Change server if you\'re on its Wi-Fi.</string>
+    <string name="offline_wrong_server">Something answers at the server\'s address, but it isn\'t your OpenTB server, so the app doesn\'t open it. This happens on another network that uses the same address.\n\nIf the server was reinstalled, tap Change server and save the addresses again.</string>
     <string name="offline_page">The server answers but the page didn\'t load. Tap Try again.</string>
     <string name="loading">Connecting to OpenTB…</string>
     <string name="no_app">No app on this phone can open this link.</string>

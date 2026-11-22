@@ -1321,7 +1321,11 @@ function RouteStops({
         riseOnHover: false,
         keyboard: false,
       });
-      m.bindTooltip(s.stop_name || '', {
+      // As text: the name comes from upstream data, and Leaflet puts a
+      // string tooltip in as HTML.
+      const tip = document.createElement('span');
+      tip.textContent = s.stop_name || '';
+      m.bindTooltip(tip, {
         direction: 'top',
         offset: [0, -11],
         opacity: 0.95,

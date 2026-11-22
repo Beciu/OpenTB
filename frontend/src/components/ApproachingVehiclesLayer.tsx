@@ -8,6 +8,8 @@ import { GLIDE_MS, useVehicleMarkers } from './useVehicleMarkers';
 import type { LineLabel } from './vehicleMarker';
 import type { AcStatus, EquipmentStatus, LatLon, RouteShapeResponse, VehicleClass } from '../types';
 
+import type { VehicleArrival } from './VehicleInfoPanel';
+
 export type ApproachingVehicle = {
   fleet: string;
   lat: number;
@@ -36,6 +38,9 @@ export type ApproachingVehicle = {
   passenger_sensor?: EquipmentStatus;
   on_board?: number | null;
   ac?: AcStatus;
+  // For the vehicle card: when and how far, as on the arrivals card.
+  arrival?: VehicleArrival;
+  wheelchair?: boolean | null;
 };
 
 // The line number badge above each sprite, in the line's colour.

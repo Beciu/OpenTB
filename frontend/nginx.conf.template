@@ -82,6 +82,12 @@ server {
     # SPA fallback: any unmatched path serves index.html so client-side routing
     # works (and PWA navigation works offline against the precached shell).
     location / {
+        # Scripts only from this site, no inline ones (public/theme.js), so
+        # HTML that slips into a page (an alert, a stop name) can't run.
+        # Styles stay inline-friendly (React and Leaflet set style=""); map
+        # tiles and pictures in alerts may come from any https site. Only
+        # the pages get it: /api (and its /api/docs) is left alone.
+        add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' https://api.github.com https://tile.openstreetmap.org https://a.tile.openstreetmap.org https://b.tile.openstreetmap.org https://c.tile.openstreetmap.org; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'" always;
         try_files $uri $uri/ /index.html;
     }
 }

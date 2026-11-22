@@ -29,6 +29,7 @@ import {
   fetchBusData,
   indexDatasetByThId,
   getOnBoard,
+  getPlate,
   isVehicleFresh,
   type MobiBusVehicle,
   type MobiDatasetEntry,
@@ -47,6 +48,7 @@ import {
   type AcStatus,
   type EquipmentStatus,
 } from '../services/vehicles.js';
+import { registryPlate } from '../services/fleetRegistry.js';
 import type { DeviationState } from '../services/alertClassifier.js';
 import { config } from '../config.js';
 import { log } from '../log.js';
@@ -429,6 +431,13 @@ type EnrichedVehicle = {
   on_board: number | null;
   // Five-state AC verdict — see vehicles.ts AcStatus comment.
   ac: AcStatus;
+  // Registration plate: mo-bi's, else the one on record (fleetRegistry).
+  plate?: string;
+};
+
+const plateOf = (ds: MobiDatasetEntry | undefined, fleet: string): { plate?: string } => {
+  const plate = getPlate(ds) ?? registryPlate(fleet);
+  return plate ? { plate } : {};
 };
 
 // Whether the vehicles are live: `ok`; `stale` — info.stb isn't
@@ -555,6 +564,7 @@ async function enrichedVehiclesFor(
         passenger_sensor,
         on_board: getOnBoard(ds),
         ac,
+        ...plateOf(ds, v.fleet),
       });
     }
   }
@@ -639,6 +649,7 @@ async function mobiVehiclesFor(
       passenger_sensor,
       on_board: getOnBoard(ds),
       ac,
+      ...plateOf(ds, fleet),
     });
   }
   return out;
@@ -761,8 +772,11 @@ routesRouter.get('/routes/:routeId/timetable', async (c) => {
   let degraded = false;
 
   // An old GTFS id stands for the info.stb stop that replaced it.
+  // An unknown stop is refused: its raw text would otherwise become a
+  // single-flight key that never expires and an info.stb call.
   const stop = await getStop(stopParam);
-  const stopId = stop?.stop_id ?? stopParam;
+  if (!stop) return c.json({ error: 'STOP_NOT_FOUND' }, 404);
+  const stopId = stop.stop_id;
   const onInfoStb = r.infoStbLineId != null && getPolicy(cls).stopArrivals === 'info_stb';
 
   if (onInfoStb) {

@@ -88,3 +88,41 @@ appUpdateRouter.get('/app/apk/:abi', async (c) => {
     'X-OpenTB-Apk-Version': apk.version,
   });
 });
+
+// The server's identity, for the Android app: it keeps the public key it
+// first saw (see android ServerPrefs.verify) and, before it hands a page its
+// settings, admin key and device id, asks the server to sign a fresh random
+// nonce. A different machine at the same home address (another network's
+// 192.168.x.y) can't sign, so the app never loads it. The private key lives
+// in local-data; losing it means the apps refuse this server until their
+// addresses are saved again.
+const IDENTITY_KEY_FILE = 'server-identity-key.pem';
+let identity: Promise<{ priv: crypto.KeyObject; pub: string }> | null = null;
+// One load for every caller (two first requests must not both make a key).
+const serverIdentity = () => (identity ??= loadIdentity().catch((err) => { identity = null; throw err; }));
+async function loadIdentity() {
+  const file = path.join(config.localDataDir, IDENTITY_KEY_FILE);
+  let priv: crypto.KeyObject;
+  try {
+    priv = crypto.createPrivateKey(await fs.promises.readFile(file, 'utf8'));
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;  // a broken key file is not replaced silently
+    priv = crypto.generateKeyPairSync('ec', { namedCurve: 'prime256v1' }).privateKey;
+    await fs.promises.mkdir(config.localDataDir, { recursive: true });
+    await fs.promises.writeFile(file, priv.export({ type: 'pkcs8', format: 'pem' }), { mode: 0o600, flag: 'wx' });
+  }
+  const pub = crypto.createPublicKey(priv).export({ type: 'spki', format: 'der' }).toString('base64');
+  return { priv, pub };
+}
+
+// GET /api/v1/server/identity?nonce=<32..128 hex>: { key, sig }. `key` is the
+// SPKI public key, `sig` an ECDSA P-256 / SHA-256 signature (DER) of
+// "opentb-server-identity:" + nonce, both base64.
+appUpdateRouter.get('/server/identity', async (c) => {
+  const nonce = c.req.query('nonce') ?? '';
+  if (!/^[0-9a-f]{32,128}$/.test(nonce)) return c.json({ error: 'BAD_NONCE' }, 400);
+  const id = await serverIdentity();
+  const sig = crypto.sign('sha256', Buffer.from(`opentb-server-identity:${nonce}`), id.priv).toString('base64');
+  c.header('Cache-Control', 'no-store');
+  return c.json({ key: id.pub, sig });
+});

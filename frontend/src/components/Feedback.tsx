@@ -202,6 +202,9 @@ export function FeedbackList() {
             <span>{when.format(new Date(f.at))}</span>
             {f.app && <span>{f.app}</span>}
             {f.page && <span className="break-all">{f.page}</span>}
+            {f.count != null && f.count > 1 && f.first_at && (
+              <span className="font-semibold text-[color:var(--color-text-1)]">{t('{n} requests since {time}', { n: f.count, time: when.format(new Date(f.first_at)) })}</span>
+            )}
           </p>
           <p className="text-[14px] leading-relaxed whitespace-pre-wrap break-words text-[color:var(--color-text-1)]">{f.page === 'ac-sharing-request' ? t(f.text) : f.text}</p>
           {f.id && f.files && f.files.length > 0 && (

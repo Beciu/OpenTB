@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { config } from '../config.js';
 import { log } from '../log.js';
-import { canonicalDevice } from './devices.js';
+import { canonicalDevice, onDeviceAlias } from './devices.js';
 
 export type AcBlock = { until: string | null; at: string };
 const FILE = 'ac-report-blocks.json';
@@ -19,11 +19,23 @@ let queue: Promise<void> = Promise.resolve();
 export async function initAcBlocks(): Promise<void> {
   try {
     const saved = JSON.parse(await fs.promises.readFile(path.join(config.localDataDir, FILE), 'utf8')) as Record<string, AcBlock>;
-    for (const [id, b] of Object.entries(saved)) blocks.set(id, b);
+    // Under the id each device goes by now (a block set before a handover).
+    for (const [id, b] of Object.entries(saved)) blocks.set(canonicalDevice(id), b);
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code !== 'ENOENT') log.warn('ac blocks unreadable, starting empty', { err: String(err) });
   }
 }
+
+// A device handing its browser id over to the app's keeps its block.
+onDeviceAlias((oldId, newId) => {
+  const b = blocks.get(oldId);
+  if (!b) return;
+  blocks.delete(oldId);
+  const cur = blocks.get(newId);
+  // The block that lasts longer wins (null: for good).
+  if (!cur || (cur.until != null && (b.until == null || b.until > cur.until))) blocks.set(newId, b);
+  save();
+});
 
 function save(): void {
   const file = path.join(config.localDataDir, FILE);

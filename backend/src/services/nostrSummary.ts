@@ -3,6 +3,8 @@
 // replaceable event per server (kind 30078, d = "opentb-ac"), holding the
 // server's own vote per vehicle (acVotes.localVoteTotals), replaced as it
 // changes. Relays keep only the latest one, so nothing accumulates.
+// Heating votes go in a second event of their own (d = "opentb-heat"),
+// in the same format; servers that don't know it never ask for it.
 //
 // Size, and why it can never pass 1 MB:
 //   content = {"v":1,"at":<unix>,"r":{"<fleet>":[<score×100>,<people>,<newest unix>],…}}
@@ -18,11 +20,12 @@
 // would pass the budget (1 MB, or less when a relay in use accepts less),
 // the weakest votes are left out first until it fits.
 
-import { localVoteTotals, type VoteTotal } from './acVotes.js';
+import { localVoteTotals, type ReportKind, type VoteTotal } from './acVotes.js';
 
 export const MAX_MESSAGE_BYTES = 1_000_000;
 export const SUMMARY_KIND = 30078;
 export const SUMMARY_D_TAG = 'opentb-ac';
+export const D_TAGS: Record<ReportKind, string> = { ac: SUMMARY_D_TAG, heat: 'opentb-heat' };
 // Relays drop a summary its server stopped refreshing (NIP-40).
 export const SUMMARY_EXPIRY_S = 30 * 86_400;
 const MAX_FLEET = 9_999;
@@ -43,13 +46,13 @@ function encode(entries: VoteTotal[], at: number): string {
 
 // Bytes of the whole relay message carrying this content, exactly: the
 // id, key and signature have fixed lengths, so placeholders measure right.
-export function messageBytes(content: string, at: number): number {
+export function messageBytes(content: string, at: number, dTag = SUMMARY_D_TAG): number {
   const event = {
     id: '0'.repeat(64),
     pubkey: '0'.repeat(64),
     created_at: at,
     kind: SUMMARY_KIND,
-    tags: [['d', SUMMARY_D_TAG], ['expiration', String(at + SUMMARY_EXPIRY_S)], ['t', 'opentb']],
+    tags: [['d', dTag], ['expiration', String(at + SUMMARY_EXPIRY_S)], ['t', 'opentb']],
     content,
     sig: '0'.repeat(128),
   };
@@ -57,12 +60,12 @@ export function messageBytes(content: string, at: number): number {
 }
 
 // The largest summary possible: every fleet number 1–9999, each written
-// at full width, every field at its widest.
+// at full width, every field at its widest, under the longer d tag.
 export const WORST_CASE_BYTES = (() => {
   const at = 9_999_999_999;
   const r: Record<string, Entry> = {};
   for (let i = 1; i <= MAX_FLEET; i++) r[String(i).padStart(4, '0')] = [-999_999, 99_999, at];
-  return messageBytes(JSON.stringify({ v: 1, at, r }), at);
+  return messageBytes(JSON.stringify({ v: 1, at, r }), at, D_TAGS.heat);
 })();
 if (WORST_CASE_BYTES >= MAX_MESSAGE_BYTES) {
   throw new Error(`AC summary worst case ${WORST_CASE_BYTES} B is over the ${MAX_MESSAGE_BYTES} B limit`);
@@ -79,24 +82,25 @@ export type Summary = {
 
 // This server's summary, fitted to `budget` bytes (never above 1 MB):
 // strongest votes first, the weakest left out if it doesn't fit.
-export async function buildSummary(budget = MAX_MESSAGE_BYTES, now = Date.now()): Promise<Summary> {
+export async function buildSummary(kind: ReportKind, budget = MAX_MESSAGE_BYTES, now = Date.now()): Promise<Summary> {
   const cap = Math.min(budget, MAX_MESSAGE_BYTES);
   const at = Math.floor(now / 1000);
-  const totals = (await localVoteTotals(now)).sort((a, b) => Math.abs(b.score) - Math.abs(a.score));
+  const d = D_TAGS[kind];
+  const totals = (await localVoteTotals(kind, now)).sort((a, b) => Math.abs(b.score) - Math.abs(a.score));
   let n = totals.length;
   let content = encode(totals, at);
-  if (messageBytes(content, at) > cap) {
+  if (messageBytes(content, at, d) > cap) {
     // Largest prefix that fits.
     let lo = 0, hi = totals.length;
     while (lo < hi) {
       const mid = Math.ceil((lo + hi) / 2);
-      if (messageBytes(encode(totals.slice(0, mid), at), at) <= cap) lo = mid;
+      if (messageBytes(encode(totals.slice(0, mid), at), at, d) <= cap) lo = mid;
       else hi = mid - 1;
     }
     n = lo;
     content = encode(totals.slice(0, n), at);
   }
-  return { content, createdAt: at, bytes: messageBytes(content, at), budget: cap, entries: n, left_out: totals.length - n };
+  return { content, createdAt: at, bytes: messageBytes(content, at, d), budget: cap, entries: n, left_out: totals.length - n };
 }
 
 export type RemoteTotals = { at: number; totals: Map<string, { score: number; people: number; newest: number }> };

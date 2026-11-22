@@ -45,6 +45,7 @@
     <string name="offline_home_only">Nu ești în rețeaua de acasă a serverului. Aplicația știe doar adresa de acasă a serverului (%1$s), care merge doar pe același Wi-Fi cu serverul.\n\nConectează-te la acel Wi-Fi sau, când serverul poate fi accesat din internet, adaugă adresa de internet cu Schimbă serverul.</string>
     <string name="offline_both">Nu ești în rețeaua de acasă a serverului, iar adresa lui de internet (%1$s) nu răspunde. Probabil serverul nu e încă deschis spre internet (portul nu e redirecționat) sau e oprit.\n\nConectează-te la Wi-Fi-ul serverului ca să folosești adresa de acasă sau întreabă-l pe cel care administrează serverul.</string>
     <string name="offline_net_only">Adresa de internet a serverului (%1$s) nu răspunde. Probabil serverul nu e încă deschis spre internet sau e oprit.\n\nÎncearcă mai târziu, întreabă-l pe cel care administrează serverul sau adaugă o adresă de acasă cu Schimbă serverul dacă ești pe Wi-Fi-ul lui.</string>
+    <string name="offline_wrong_server">La adresa serverului răspunde ceva, dar nu e serverul tău OpenTB, așa că aplicația nu îl deschide. Asta se întâmplă în altă rețea care folosește aceeași adresă.\n\nDacă serverul a fost reinstalat, apasă Schimbă serverul și salvează din nou adresele.</string>
     <string name="offline_page">Serverul răspunde, dar pagina nu s-a încărcat. Apasă Încearcă din nou.</string>
     <string name="loading">Se conectează la OpenTB…</string>
     <string name="no_app">Nicio aplicație de pe telefon nu poate deschide acest link.</string>

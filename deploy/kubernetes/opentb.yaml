@@ -99,8 +99,9 @@ kind: Service
 metadata:
   name: backend
 spec:
-  # Published on BACKEND_PORT from .env, as with Docker.
-  type: LoadBalancer
+  # Inside the cluster only: riders reach the API through the frontend's
+  # nginx (API_UPSTREAM below), which tells the backend who the visitor is.
+  type: ClusterIP
   selector: { app: opentb-backend }
   ports:
     - port: 3000

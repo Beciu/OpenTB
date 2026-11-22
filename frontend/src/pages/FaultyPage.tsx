@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Link } from 'react-router-dom';
 import { fetchAcCounts, postAcReport, type AcCounts } from '../api';
 import { useSettings } from '../store';
 import type { AcReportStatus } from '../types';
@@ -10,10 +11,16 @@ import { VehicleGlyph } from '../components/VehicleGlyph';
 import { useLang, useT, vehicleClassLabel, type Translate } from '../lib/i18n';
 import { guessFromWatch, guessNearby, type VehicleGuess } from '../lib/acGuess';
 import { cleanFleetInput, FLEET_MAX_DIGITS, useFleetInfo } from '../lib/fleetRules';
+import { useClimate } from '../lib/climate';
+
+// The AC tab. While it's cold (lib/climate) it's the heating tab: the
+// same form, counters and lists, for heating reports.
 
 export function FaultyPage() {
   const t = useT();
   const lang = useLang();
+  const kind = useClimate();
+  const heat = kind === 'heat';
   const [vehicle, setVehicle] = useState('');
   // The vehicle number filled in for you (lib/acGuess): first from the
   // stop you were watching or the line you were following, then, if location is allowed, confirmed or
@@ -38,11 +45,11 @@ export function FaultyPage() {
   // Reports sent from this device, and from everyone on this server.
   const deviceName = useSettings((s) => s.deviceName);
   const [counts, setCounts] = useState<AcCounts | null>(null);
-  const loadCounts = () => { fetchAcCounts().then(setCounts).catch(() => undefined); };
+  const loadCounts = () => { fetchAcCounts(kind).then(setCounts).catch(() => undefined); };
   const [renaming, setRenaming] = useState(false);
   // Which counter's reports are open: this device's, or the server's.
   const [listOpen, setListOpen] = useState<'device' | 'server' | null>(null);
-  useEffect(loadCounts, []);
+  useEffect(loadCounts, [kind]);
 
   const submit = async (status: AcReportStatus) => {
     const v = vehicle.trim();
@@ -52,7 +59,7 @@ export function FaultyPage() {
     }
     setBusy(status); setFeedback(null);
     try {
-      const res = await postAcReport(v, status);
+      const res = await postAcReport(v, status, kind);
       setFeedback({
         kind: res.ok ? 'success' : 'error',
         text: res.ok
@@ -72,14 +79,16 @@ export function FaultyPage() {
   return (
     <div className="opentb-scroll h-full overflow-y-auto pb-6">
       <PageHeader
-        title={t('Report AC status')}
-        subtitle={t('Tell others if the AC works')}
+        title={heat ? t('Report heating status') : t('Report AC status')}
+        subtitle={heat ? t('Tell others if the heating works') : t('Tell others if the AC works')}
       />
 
       <div className="max-w-md mx-auto px-4 pt-4 space-y-4">
         <div className="card p-4">
           <p className="text-[13px] text-[color:var(--color-text-2)] leading-relaxed">
-            {t('Is the AC broken, or working after all? Send the vehicle number. Each report is a vote, and the AC badge shows what most people said in the last few days.')}
+            {heat
+              ? t('Is the heating broken, or working after all? Send the vehicle number. Each report is a vote, and the heating badge shows what most people said in the last few days.')
+              : t('Is the AC broken, or working after all? Send the vehicle number. Each report is a vote, and the AC badge shows what most people said in the last few days.')}
           </p>
         </div>
 
@@ -210,7 +219,7 @@ export function FaultyPage() {
         </div>
 
         {counts && (
-          <div className="grid grid-cols-2 gap-2" aria-label={t('AC reports')}>
+          <div className="grid grid-cols-2 gap-2" aria-label={heat ? t('Heating reports') : t('AC reports')}>
             {/* Each counter opens the reports it counts. */}
             <button
               type="button"
@@ -232,9 +241,14 @@ export function FaultyPage() {
             </button>
           </div>
         )}
+        {/* Plates for any vehicle (pages/PlatesPage), next to the other reports about a vehicle. */}
+        <Link to="/plates" className="card px-4 py-3 flex items-center justify-between gap-3 hover:bg-[color:var(--color-surface-2)]">
+          <span className="text-[13px] text-[color:var(--color-text-2)]">{t('Know the plate of a vehicle with no plate in OpenTB?')}</span>
+          <span className="shrink-0 text-[13px] font-semibold text-[color:var(--color-primary)]">{t('Add it')}</span>
+        </Link>
         {/* Sharing with other OpenTB servers (backend services/acSync). */}
         {counts?.sharing && (
-          <div className="grid grid-cols-2 gap-2" aria-label={t('AC reports from other servers')}>
+          <div className="grid grid-cols-2 gap-2" aria-label={heat ? t('Heating reports from other servers') : t('AC reports from other servers')}>
             <div className="card px-3 py-2.5">
               <p className="text-[20px] font-bold tabular-nums leading-tight text-[color:var(--color-text-1)]">{(counts.other_servers ?? 0).toLocaleString(lang)}</p>
               <p className="text-[11px] text-[color:var(--color-text-3)]">{t('Servers sharing with this one')}</p>
@@ -258,6 +272,7 @@ export function FaultyPage() {
         {listOpen && (
           <AcReportList
             which={listOpen}
+            kind={kind}
             title={listOpen === 'device' ? t('Reports from {name}', { name: deviceName.trim() }) : t('All reports on this server')}
             onClose={() => setListOpen(null)}
           />

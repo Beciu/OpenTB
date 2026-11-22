@@ -423,7 +423,7 @@ docker compose up -d --build
 ```
 
 - **Frontend**: <http://localhost:8080> (or `FRONTEND_PORT`)
-- **Backend** (direct, optional): <http://localhost:3000/health>
+- **Backend** (direct, from the same machine only): <http://localhost:3000/health>
 
 The backend takes ~40 s on first boot — it applies the Drizzle schema,
 downloads the GTFS dataset (~9 MB, refreshed daily at 03:00 by default),
@@ -464,8 +464,8 @@ nerdctl compose up -d --build
 
 Everything is in files: `kustomization.yaml` (in the repository's folder)
 and `deploy/kubernetes/`. They create the namespace `opentb`, store your
-`.env` as a Secret, and publish the web app on `FRONTEND_PORT` and the API
-on `BACKEND_PORT`, as Docker does. From the repository's folder:
+`.env` as a Secret, and publish the web app on `FRONTEND_PORT`; the API
+stays inside the cluster, reached through the web app's nginx. From the repository's folder:
 
 ```bash
 cp .env.example .env    # then edit it
@@ -549,7 +549,7 @@ All knobs live in `.env`. The most commonly tuned variables:
 | Variable | Default | Notes |
 | --- | --- | --- |
 | `FRONTEND_PORT` | `8080` | Host port the PWA is published on (Docker and Kubernetes). |
-| `BACKEND_PORT` | `3000` | Host port the API is published on (Docker and Kubernetes). |
+| `BACKEND_PORT` | `3000` | Port the API listens on: on the host's 127.0.0.1 only with Docker, inside the cluster with Kubernetes. Riders reach it through the frontend. |
 | `POSTGRES_PASSWORD` | `change-me` | Set this to a strong value before exposing the stack. |
 | `GTFS_REFRESH_CRON` | `0 3 * * *` | Cron expression for the GTFS feed refresh (uses `TZ`). |
 | `CORS_ORIGIN` | `*` | Restrict to a specific origin in production. |

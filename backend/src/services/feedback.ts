@@ -29,6 +29,12 @@ export const MAX_PER_DAY = 20;
 // Files sent with one message, all together.
 export const MAX_FILES = 10;
 export const MAX_FILES_BYTES = 10 * 1024 * 1024;
+// The device id is whatever the caller sends, so it alone does not bound
+// what one sender stores: per network address per day too, and a ceiling
+// on all files kept (nothing deletes them).
+export const MAX_PER_DAY_PER_ADDRESS = 40;
+export const MAX_FILES_BYTES_PER_ADDRESS = 50 * 1024 * 1024;
+export const MAX_STORED_FILES_BYTES = 1024 * 1024 * 1024;
 // The AC tab's "ask the admin to turn on sharing" button: a fixed text,
 // no daily cap (the owner asked for none, 2026-11-15), not counted in
 // MAX_PER_DAY either.
@@ -70,6 +76,27 @@ export function sentToday(deviceId: string): number {
   }
   return n;
 }
+
+// shortcut: kept in memory, so a restart resets today's per-address counts; persist if that ever matters.
+const fromAddress = new Map<string, { day: string; n: number; bytes: number }>();
+
+/** What one network address sent today (Bucharest time): messages and file bytes. */
+export function sentTodayFrom(address: string | null): { n: number; bytes: number } {
+  const e = address ? fromAddress.get(address) : undefined;
+  return e && e.day === dayOf(new Date().toISOString()) ? { n: e.n, bytes: e.bytes } : { n: 0, bytes: 0 };
+}
+
+export function noteSentFrom(address: string | null, bytes: number): void {
+  if (!address) return;
+  const day = dayOf(new Date().toISOString());
+  const before = sentTodayFrom(address);
+  if (fromAddress.size > 10_000) for (const [k, v] of fromAddress) if (v.day !== day) fromAddress.delete(k);
+  fromAddress.set(address, { day, n: before.n + 1, bytes: before.bytes + bytes });
+}
+
+/** All feedback files kept, in bytes. */
+export const storedFilesBytes = (): number =>
+  items.reduce((n, f) => n + (f.files ?? []).reduce((m, x) => m + x.size, 0), 0);
 
 export function addFeedback(f: Feedback): void {
   items.push(f);

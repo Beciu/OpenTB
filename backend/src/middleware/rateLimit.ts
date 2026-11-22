@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import type { Context, MiddlewareHandler } from 'hono';
 import { config } from '../config.js';
 import { log } from '../log.js';
@@ -15,11 +16,28 @@ let anonWarned = false;
 //     written by the visitor and is ignored: taking the first entry let
 //     anyone count as as many "people" as they made up addresses.
 //   X-Real-IP                    (alternate proxy convention)
-//   underlying socket address    (when hitting the backend port directly)
+//   underlying socket address    (a caller talking to the backend directly)
 //   null                         (truly unknown — skip rate-limit so a
 //                                 single misconfigured proxy doesn't make
 //                                 every caller share one bucket)
+// The two headers only count when the connection comes from a private or
+// loopback address, where OpenTB's nginx (and a reverse proxy in front of it)
+// reach the backend from. A caller on a public address reached the backend
+// port directly and wrote those headers itself: believing them let anyone
+// pass as the server's own network (claim, ADMIN_LAN) and pick their own
+// rate-limit bucket.
+// The caller's address for the running API call (clientKey), so shared
+// upstream queues can give each caller only a fair share; undefined for the
+// server's own jobs.
+const currentClient = new AsyncLocalStorage<string>();
+export const clientContext: MiddlewareHandler = (c, next) => currentClient.run(clientKey(c) ?? '?', next);
+export const requestClient = (): string | undefined => currentClient.getStore();
+
 export function clientKey(c: Context): string | null {
+  // @hono/node-server stashes the underlying IncomingMessage on env.
+  const env = c.env as { incoming?: { socket?: { remoteAddress?: string } } } | undefined;
+  const sock = env?.incoming?.socket?.remoteAddress ?? null;
+  if (!isPrivateAddress(sock)) return sock;
   const xff = c.req.header('x-forwarded-for');
   if (xff) {
     const hops = xff.split(',').map((s) => s.trim()).filter(Boolean);
@@ -27,11 +45,17 @@ export function clientKey(c: Context): string | null {
   }
   const xri = c.req.header('x-real-ip');
   if (xri) return xri;
-  // @hono/node-server stashes the underlying IncomingMessage on env.
-  const env = c.env as { incoming?: { socket?: { remoteAddress?: string } } } | undefined;
-  const sock = env?.incoming?.socket?.remoteAddress;
-  if (sock) return sock;
-  return null;
+  return sock;
+}
+
+// A private, loopback or link-local address.
+export function isPrivateAddress(ip: string | null): boolean {
+  if (!ip) return false;
+  const a = ip.toLowerCase().replace(/^::ffff:/, '');
+  if (/^(127|10)\.\d+\.\d+\.\d+$/.test(a) || /^192\.168\.\d+\.\d+$/.test(a) || /^169\.254\.\d+\.\d+$/.test(a)) return true;
+  const m = /^172\.(\d+)\.\d+\.\d+$/.exec(a);
+  if (m && +m[1] >= 16 && +m[1] <= 31) return true;
+  return a === '::1' || /^f[cd][0-9a-f]{2}:/.test(a) || /^fe80:/.test(a);
 }
 
 export const rateLimit: MiddlewareHandler = async (c, next) => {
@@ -78,3 +102,18 @@ export const rateLimit: MiddlewareHandler = async (c, next) => {
 
   await next();
 };
+
+// Per-address counts for the day (Bucharest), for limits that must not
+// depend on the device id a caller sends (anyone can make up new ones).
+// shortcut: kept in memory, so a restart resets today's counts; persist if that ever matters.
+const daily = new Map<string, { day: string; n: number }>();
+const today = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Europe/Bucharest' });
+export function countToday(key: string): number {
+  const e = daily.get(key);
+  return e && e.day === today() ? e.n : 0;
+}
+export function addToday(key: string): void {
+  const day = today();
+  if (daily.size > 50_000) for (const [k, v] of daily) if (v.day !== day) daily.delete(k);
+  daily.set(key, { day, n: countToday(key) + 1 });
+}

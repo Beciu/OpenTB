@@ -14,6 +14,13 @@
 //   PUT    /admin/ac-blocks/:deviceId    admins: stop a device reporting
 //                             ({hours} for a timeout, {hours: null} for good)
 //   DELETE /admin/ac-blocks/:deviceId    admins: let it report again
+//   GET  /ac-reports/mode     'ac' or 'heat' (weather.climateMode) and today's median
+//
+// Heating reports use the same endpoints with kind=heat (in the POST body,
+// or ?kind= on the GETs): their own votes, caps and lists, kept apart from
+// the AC ones (services/acVotes). A GET without kind gets the season's
+// kind; a POST without one is an AC report (an app from before heating).
+// Every vehicle has heating until reports say otherwise.
 //
 // Fleet number rules (the numbers in data/vehicles.csv + ranges.csv):
 //   - digits only, leading zeros dropped, 1 to 4 digits (every known
@@ -25,16 +32,20 @@
 //     modele.csv: it may have been fitted with AC since.
 
 import { Hono } from 'hono';
-import { deleteLocalReport, localReportCount, localReports, recordReport, remoteActivityCounts, type AcReportStatus } from '../services/acVotes.js';
+import { deleteLocalReport, localReportCount, localReports, recordReport, remoteActivityCounts, type AcReportStatus, type ReportKind } from '../services/acVotes.js';
 import { deviceIdOfReport, deviceOfReport, deviceReportCount, deviceReports, forgetReport, logReport, reportsToday } from '../services/acDeviceLog.js';
 import { blockOf, removeBlock, setBlock } from '../services/acBlocks.js';
 import { isAdmin } from '../services/admin.js';
 import { canonicalDevice, cleanDeviceId, cleanDeviceName, nameDevice } from '../services/devices.js';
 import { syncStatus } from '../services/acSync.js';
+import { chargeNaming } from './devices.js';
 import { config } from '../config.js';
+import { addToday, clientKey, countToday } from '../middleware/rateLimit.js';
 import { lookupVehicle, modelHasAc } from '../services/vehicles.js';
 import { db } from '../db/client.js';
 import { acReports } from '../db/schema.js';
+import { eq } from 'drizzle-orm';
+import { HEAT_BELOW_C, climateMode, todayMedianC } from '../services/weather.js';
 
 export const acReportsRouter = new Hono();
 
@@ -47,8 +58,9 @@ function parseVehicleNumber(raw: unknown): string | null {
   return String(n);
 }
 
-// What the form needs to know about a fleet number.
-async function describe(fleet: string) {
+// What the form needs to know about a fleet number. hasAc: for heating,
+// always true.
+async function describe(fleet: string, kind: ReportKind) {
   const info = await lookupVehicle(Number(fleet));
   const known = info.model !== 'Unknown';
   return {
@@ -56,9 +68,15 @@ async function describe(fleet: string) {
     known,
     class: info.class,
     model: known ? info.model : null,
-    hasAc: known ? await modelHasAc(info.model) : null,
+    hasAc: kind === 'heat' ? true : known ? await modelHasAc(info.model) : null,
   };
 }
+
+function parseKind(raw: unknown): ReportKind | null {
+  return raw === 'ac' || raw === 'heat' ? raw : null;
+}
+// ?kind= on a GET; the season's kind when it's left out.
+const queryKind = (raw: string | undefined): ReportKind | null => (raw == null ? climateMode() : parseKind(raw));
 
 function parseStatus(raw: unknown): AcReportStatus | null {
   if (raw === 'functional' || raw === 'broken') return raw;
@@ -68,10 +86,12 @@ function parseStatus(raw: unknown): AcReportStatus | null {
 // List every vehicle with a verdict. Used by clients that want to
 // bulk-render without hitting the per-vehicle resolver path.
 acReportsRouter.get('/ac-reports', async (c) => {
+  const kind = queryKind(c.req.query('kind'));
+  if (!kind) return c.json({ error: 'MALFORMED_REQUEST' }, 400);
   const rows = await db.select({
     vehicleId: acReports.vehicleId,
     status: acReports.status,
-  }).from(acReports);
+  }).from(acReports).where(eq(acReports.kind, kind));
   const functional: string[] = [];
   const broken: string[] = [];
   for (const r of rows) {
@@ -83,14 +103,21 @@ acReportsRouter.get('/ac-reports', async (c) => {
 // Per device and calendar day (Bucharest).
 export const MAX_REPORTS_PER_VEHICLE_PER_DAY = 2;
 export const MAX_REPORTS_PER_DAY = 20;
+// Per network address and day too: a device id is whatever the caller
+// sends, so on their own the caps above let one sender make up devices and
+// set any vehicle's badge. Riders behind one mobile network address share
+// these, so they are well above one rider's.
+export const MAX_ADDRESS_REPORTS_PER_VEHICLE_PER_DAY = 6;
+export const MAX_ADDRESS_REPORTS_PER_DAY = 100;
 
 acReportsRouter.post('/ac-reports', async (c) => {
   const body = (await c.req.json().catch(() => null)) as
-    | { vehicleNumber?: unknown; status?: unknown; device?: unknown; deviceId?: unknown }
+    | { vehicleNumber?: unknown; status?: unknown; device?: unknown; deviceId?: unknown; kind?: unknown }
     | null;
   const num = parseVehicleNumber(body?.vehicleNumber);
   const status = parseStatus(body?.status);
-  if (!num || !status) return c.json({ error: 'MALFORMED_REQUEST' }, 400);
+  const kind = body?.kind == null ? 'ac' : parseKind(body.kind);
+  if (!num || !status || !kind) return c.json({ error: 'MALFORMED_REQUEST' }, 400);
   // Every report carries the device it came from (services/devices) and
   // the name that device goes by.
   const sentId = cleanDeviceId(body?.deviceId);
@@ -104,19 +131,30 @@ acReportsRouter.post('/ac-reports', async (c) => {
   if (!name) return c.json({ error: 'NAME_REQUIRED' }, 400);
   // One device's reports are taken one at a time, so two sent at once
   // can't both slip under a cap.
+  const address = clientKey(c) ?? '?';
   return oneAtATime(deviceId, async () => {
-    const today = reportsToday(deviceId, num);
+    const today = reportsToday(deviceId, kind, num);
+    if (countToday(`${kind}:${address}`) >= MAX_ADDRESS_REPORTS_PER_DAY) {
+      return c.json({ error: 'DAILY_LIMIT', limit: MAX_REPORTS_PER_DAY }, 429);
+    }
+    if (countToday(`${kind}:${address}:${num}`) >= MAX_ADDRESS_REPORTS_PER_VEHICLE_PER_DAY) {
+      return c.json({ error: 'VEHICLE_DAILY_LIMIT', limit: MAX_REPORTS_PER_VEHICLE_PER_DAY }, 429);
+    }
     if (today.total >= MAX_REPORTS_PER_DAY) {
       return c.json({ error: 'DAILY_LIMIT', limit: MAX_REPORTS_PER_DAY }, 429);
     }
     if (today.vehicle >= MAX_REPORTS_PER_VEHICLE_PER_DAY) {
       return c.json({ error: 'VEHICLE_DAILY_LIMIT', limit: MAX_REPORTS_PER_VEHICLE_PER_DAY }, 429);
     }
+    // Naming the device here obeys the same caps as POST /devices.
+    if (!chargeNaming(c, deviceId, name)) return c.json({ error: 'DAILY_LIMIT', limit: MAX_REPORTS_PER_DAY }, 429);
+    addToday(`${kind}:${address}`);
+    addToday(`${kind}:${address}:${num}`);
     nameDevice(deviceId, name);
-    const saved = await recordReport(num, status, deviceId);
+    const saved = await recordReport(kind, num, status, deviceId);
     // The device goes to its own file (services/acDeviceLog), not the database.
-    logReport(saved.id, saved.reportedAt, num, status, name, deviceId);
-    return c.json({ vehicleId: num, status, today: { total: today.total + 1, vehicle: today.vehicle + 1 } }, 201);
+    logReport(kind, saved.id, saved.reportedAt, num, status, name, deviceId);
+    return c.json({ vehicleId: num, kind, status, today: { total: today.total + 1, vehicle: today.vehicle + 1 } }, 201);
   });
 });
 
@@ -130,16 +168,25 @@ function oneAtATime<T>(key: string, fn: () => Promise<T>): Promise<T> {
 
 acReportsRouter.get('/ac-reports/vehicle/:fleet', async (c) => {
   const num = parseVehicleNumber(c.req.param('fleet'));
-  if (!num) return c.json({ error: 'MALFORMED_REQUEST' }, 400);
-  return c.json(await describe(num));
+  const kind = queryKind(c.req.query('kind'));
+  if (!num || !kind) return c.json({ error: 'MALFORMED_REQUEST' }, 400);
+  return c.json(await describe(num, kind));
+});
+
+acReportsRouter.get('/ac-reports/mode', (c) => {
+  const median = todayMedianC();
+  return c.json({ mode: climateMode(), median_c: median == null ? null : Math.round(median * 10) / 10, heat_below_c: HEAT_BELOW_C });
 });
 
 acReportsRouter.get('/ac-reports/counts', async (c) => {
   const device = cleanDeviceId(c.req.query('device'));
-  const remote = remoteActivityCounts();
+  const kind = queryKind(c.req.query('kind'));
+  if (!kind) return c.json({ error: 'MALFORMED_REQUEST' }, 400);
+  const remote = remoteActivityCounts(kind);
   return c.json({
-    device: device ? deviceReportCount(device) : null,
-    server: await localReportCount(),
+    kind,
+    device: device ? deviceReportCount(device, kind) : null,
+    server: await localReportCount(kind),
     // Sharing with other OpenTB servers (services/acSync): how many share
     // with this one, and the reports their summaries hold.
     sharing: config.acSync.enabled,
@@ -158,6 +205,8 @@ acReportsRouter.get('/ac-reports/counts', async (c) => {
 const LIST_MAX = 500;
 acReportsRouter.get('/ac-reports/list', async (c) => {
   const limit = Math.min(LIST_MAX, Math.max(1, Number(c.req.query('limit')) || 200));
+  const kind = queryKind(c.req.query('kind'));
+  if (!kind) return c.json({ error: 'MALFORMED_REQUEST' }, 400);
   const raw = c.req.query('device');
   const kinds = new Map<string, { class: string; model: string | null }>();
   const vehicle = async (fleet: string) => {
@@ -170,14 +219,14 @@ acReportsRouter.get('/ac-reports/list', async (c) => {
   if (raw != null) {
     const device = cleanDeviceId(raw);
     if (!device) return c.json({ total: 0, reports: [] });
-    const { total, reports } = deviceReports(device, limit);
+    const { total, reports } = deviceReports(device, kind, limit);
     const out = [];
     for (const r of reports) {
       out.push({ reported_at: r.at, vehicle: r.vehicle, status: r.status, device: r.device, ...(await vehicle(r.vehicle)) });
     }
     return c.json({ total, reports: out });
   }
-  const [total, rows, admin] = await Promise.all([localReportCount(), localReports(limit), isAdmin(c)]);
+  const [total, rows, admin] = await Promise.all([localReportCount(kind), localReports(kind, limit), isAdmin(c)]);
   const out = [];
   for (const r of rows) {
     // Admins get what they need to delete it or block its device.

@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react';
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { askForAcSharing, fetchAcSharing, type AcSharing } from '../api';
-import { useT } from '../lib/i18n';
+import { useLang, useT } from '../lib/i18n';
 import { useIsAdmin } from '../lib/admin';
 
 // AC tab: whether this server shares AC votes with other OpenTB servers
@@ -49,6 +49,7 @@ export function isLocalHost(hostname: string): boolean {
 
 export function AcSharingNotice() {
   const t = useT();
+  const lang = useLang();
   const [sharing, setSharing] = useState<AcSharing | null>(null);
   const shared = sharing?.shared ?? null;
   const [confirming, setConfirming] = useState(false);
@@ -60,7 +61,7 @@ export function AcSharingNotice() {
   const local = isLocalHost(window.location.hostname) || admin;
 
   useEffect(() => {
-    // Asked again every 15 s, so the relay count stays live.
+    // Asked again every 15 s, so the status stays current.
     const ac = new AbortController();
     const load = (first = false) => { if (first || !document.hidden) fetchAcSharing(ac.signal).then(setSharing).catch(() => undefined); };
     load(true);
@@ -92,8 +93,12 @@ export function AcSharingNotice() {
                   {sharing.relays_reachable === false ? t('on, reconnecting to the relays…') : t('on, connecting…')}
                 </span>
               : <span className="font-semibold text-[#FF2D2D] [[data-theme=light]_&]:text-[#D90F0F]">{t('no')}</span>}
-          {sharing?.enabled && sharing.relays_known ? (
-            <span> · {t('{n}/{total} relays connected', { n: sharing.relays_connected ?? 0, total: sharing.relays_known })}</span>
+          {sharing?.enabled && sharing.last_published ? (
+            <span> · {t('last sent at {time} to {n}/{total} relays', {
+              time: new Date(sharing.last_published.at).toLocaleTimeString(lang === 'ro' ? 'ro-RO' : 'en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Bucharest' }),
+              n: sharing.last_published.ok.length,
+              total: sharing.last_published.ok.length + sharing.last_published.failed.length,
+            })}</span>
           ) : null}
         </p>
         {local && sharing?.enabled && sharing.public_key && (
@@ -162,7 +167,7 @@ export function AcSharingNotice() {
                 </div>
               ))}
               <p className="mt-2 text-[12px] leading-relaxed text-[color:var(--color-text-3)]">
-                {t('Sharing goes through public Nostr relays: this server sends a signed summary of its AC votes and reads the other servers’. Only vehicle numbers and vote totals go out, never who reported.')}
+                {t('Sharing goes through public Nostr relays: this server sends a signed summary of its AC and heating votes and reads the other servers’. Only vehicle numbers and vote totals go out, never who reported.')}
               </p>
             </>
           ) : (

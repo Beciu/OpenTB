@@ -89,7 +89,7 @@ export async function buildFleetWorkbook(week: string, asOf?: Date): Promise<{ x
     db.execute<{ model: string; has_ac: boolean }>(sql`SELECT model, has_ac FROM model_attributes`),
     db.execute<Record<string, unknown>>(sql`SELECT * FROM fleet_seen WHERE first_seen <= ${cut}`),
     db.execute<Record<string, unknown>>(sql`SELECT * FROM fleet_week WHERE week = ${week}`),
-    db.execute<{ vehicle_id: string; status: string }>(sql`SELECT vehicle_id, status FROM ac_reports`),
+    db.execute<{ vehicle_id: string; status: string }>(sql`SELECT vehicle_id, status FROM ac_reports WHERE kind = 'ac'`),
   ]);
   const lineOps = await db.execute<{ name: string; operator: string | null }>(sql`SELECT route_short_name AS name, operator FROM routes`);
   const opsOfLine = new Map<string, Set<string>>();
@@ -110,7 +110,7 @@ export async function buildFleetWorkbook(week: string, asOf?: Date): Promise<{ x
   };
   const reports = await db.execute<{ id: string; vehicle_id: string; status: string; reported_at: Date; reporter: string | null }>(sql`
     SELECT id, vehicle_id, status, reported_at, reporter FROM ac_report_events
-    WHERE origin = ${origin} AND reported_at < ${cut} AND reported_at >= ${new Date(cut.getTime() - 14 * 86_400_000)}`);
+    WHERE origin = ${origin} AND kind = 'ac' AND reported_at < ${cut} AND reported_at >= ${new Date(cut.getTime() - 14 * 86_400_000)}`);
 
   const vm = new Map(models.rows.map((r) => [String(r.fleet_no), r]));
   const hasAc = new Map(attrs.rows.map((r) => [r.model, r.has_ac]));
@@ -268,7 +268,9 @@ export async function buildFleetWorkbook(week: string, asOf?: Date): Promise<{ x
   const xlsx = Buffer.from(await wb.xlsx.writeBuffer());
   const esc = (v: unknown) => {
     if (v == null) return '';
-    const s = v instanceof Date ? v.toISOString() : String(v);
+    // Spreadsheet formula guard: a text cell starting with = + - @ opens as text.
+    let s = v instanceof Date ? v.toISOString() : String(v);
+    if (/^[=+\-@\t\r]/.test(s) && !/^-?\d+(\.\d+)?$/.test(s)) s = `'${s}`;
     return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   };
   const csv = [COLUMNS.map((c) => c.key).join(','), ...rows.map((r) => COLUMNS.map((c) => esc(r[c.key])).join(','))].join('\n') + '\n';

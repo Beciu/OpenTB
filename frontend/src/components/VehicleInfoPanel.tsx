@@ -8,9 +8,22 @@ import type { AcStatus, EquipmentStatus, VehicleClass } from '../types';
 import { useLang, useT, vehicleClassLabel, type Translate } from '../lib/i18n';
 import { VehicleGlyph } from './VehicleGlyph';
 import { RefreshProgressBar } from './RefreshProgressBar';
-import { AC_TONE_COLOR, AcIcon, acTone } from './AcBadge';
+import { AcIcon, acTone, toneColor } from './AcBadge';
+import { useClimate, type ClimateKind } from '../lib/climate';
 import { Sheet, type SheetFold } from './Sheet';
 import { Plate } from './ArrivalsPanel';
+import { Link } from 'react-router-dom';
+import { formatDistance, formatEta } from '../format';
+
+// When and how far the vehicle is from the stop it was opened for: the
+// same details as its card in the arrivals. Absent on the Lines tab.
+export type VehicleArrival = {
+  arriving_time: number | null;
+  arriving_unix: number | null;
+  distance_m: number | null;
+  eta_source?: 'info_stb' | 'estimate';
+  returning: boolean;
+};
 
 export type VehicleInfo = {
   fleet: string;
@@ -21,6 +34,9 @@ export type VehicleInfo = {
   on_board?: number | null;
   ac?: AcStatus;
   plate?: string;
+  arrival?: VehicleArrival;
+  // The line's wheelchair flag (STB's, per line); null or absent when not known.
+  wheelchair?: boolean | null;
 };
 
 export function VehicleInfoPanel({
@@ -45,6 +61,7 @@ export function VehicleInfoPanel({
 }) {
   const t = useT();
   const lang = useLang();
+  const climate = useClimate();
   return (
     <Sheet
       {...fold}
@@ -93,7 +110,39 @@ export function VehicleInfoPanel({
           <Row label={t('Model')} value={vehicle.model || t('Unknown')} />
           <Row label={t('Fleet number')} value={vehicle.fleet} mono />
           {vehicle.plate && <Row label={t('Registration plate')} value={<Plate text={vehicle.plate} t={t} />} />}
+          {!vehicle.plate && (
+            <Row
+              label={t('Registration plate')}
+              value={vehicle.fleet ? (
+                <Link to={`/plates?fleet=${encodeURIComponent(vehicle.fleet)}`} className="font-semibold text-[color:var(--color-primary)] hover:underline">
+                  {t('Unknown plate')} · {t('Add it')}
+                </Link>
+              ) : t('Unknown plate')}
+            />
+          )}
           <Row label={t('Type')} value={vehicleClassLabel(lang, vehicle.class)} />
+          {(() => {
+            // Every card states the same things; '—' where this view has no stop.
+            const a = vehicle.arrival;
+            const clock = a?.arriving_unix != null
+              ? new Date(a.arriving_unix * 1000).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Bucharest' })
+              : null;
+            const tag = a?.eta_source === 'estimate' ? ` · ${t(a.returning ? 'on its way back' : 'estimated')}` : '';
+            const when = a && a.arriving_time != null ? `${t(formatEta(a.arriving_time, { compact: true }))}${clock ? ` (${clock})` : ''}${tag}` : '—';
+            const dist = a?.distance_m != null
+              ? (a.distance_m <= 30 ? t('At the stop') : t('{distance} away', { distance: lang === 'ro' ? formatDistance(a.distance_m).replace('.', ',') : formatDistance(a.distance_m) }))
+              : '—';
+            return (
+              <>
+                <Row label={t('Arrives')} value={when} />
+                <Row label={t('Distance')} value={dist} />
+              </>
+            );
+          })()}
+          <Row
+            label={t('Wheelchair accessible')}
+            value={vehicle.wheelchair == null ? t('Unknown') : vehicle.wheelchair ? t('yes') : t('no')}
+          />
           {showDirection && vehicle.direction != null && (
             <Row label={t('Direction')} value={vehicle.direction === 0 ? t('Tour') : t('Retour')} />
           )}
@@ -105,20 +154,21 @@ export function VehicleInfoPanel({
             const tone = acTone(vehicle.ac);
             return (
               <Row
-                label={t('Air conditioning')}
-                value={describeAc(vehicle.ac, t)}
-                color={AC_TONE_COLOR[tone]}
-                icon={<AcIcon tone={tone} size={15} />}
+                label={climate === 'heat' ? t('Heating') : t('Air conditioning')}
+                value={describeAc(vehicle.ac, climate, t)}
+                color={toneColor(tone, climate)}
+                icon={<AcIcon tone={tone} size={15} kind={climate} />}
               />
             );
           })()}
         </dl>
 
-        {/* Only offer AC reporting when the vehicle is supposed to have one. */}
+        {/* Only offer AC reporting when the vehicle is supposed to have one
+            (heating: every vehicle has it). */}
         {(vehicle.ac === 'equipped' ||
           vehicle.ac === 'reported_functional' ||
           vehicle.ac === 'reported_broken') && (
-          <AcReportControls vehicleNumber={vehicle.fleet} currentAc={vehicle.ac} />
+          <AcReportControls vehicleNumber={vehicle.fleet} currentAc={vehicle.ac} kind={climate} />
         )}
       </div>
     </Sheet>
@@ -127,12 +177,12 @@ export function VehicleInfoPanel({
 
 // Distinct labels per state so community-confirmed reports read
 // differently from spec-only ones. Colour and icon come from AcBadge.
-function describeAc(ac: AcStatus | undefined, t: Translate): string {
+function describeAc(ac: AcStatus | undefined, kind: ClimateKind, t: Translate): string {
   switch (ac) {
-    case 'equipped':            return t('Has AC');
+    case 'equipped':            return kind === 'heat' ? t('Has heating') : t('Has AC');
     case 'reported_functional': return t('Confirmed working');
     case 'reported_broken':     return t('Reported broken');
-    case 'not_equipped':        return t('No AC');
+    case 'not_equipped':        return kind === 'heat' ? t('No heating') : t('No AC');
     case 'unknown':
     case undefined:
     default:                    return t('Unknown');
@@ -161,10 +211,11 @@ function describePassengers(
 // Server keeps "latest report wins", so users can flip a previously-
 // reported state from here.
 function AcReportControls({
-  vehicleNumber, currentAc,
+  vehicleNumber, currentAc, kind,
 }: {
   vehicleNumber: string;
   currentAc: AcStatus;
+  kind: ClimateKind;
 }) {
   const t = useT();
   const [busy, setBusy] = useState<'broken' | 'functional' | null>(null);
@@ -173,7 +224,7 @@ function AcReportControls({
   const submit = async (status: 'broken' | 'functional') => {
     setBusy(status);
     setFeedback(null);
-    const res = await postAcReport(vehicleNumber, status);
+    const res = await postAcReport(vehicleNumber, status, kind);
     setFeedback({
       kind: res.ok ? 'success' : 'error',
       text: res.ok
@@ -186,9 +237,13 @@ function AcReportControls({
   return (
     <div className="card p-3">
       <p className="text-[12px] text-[color:var(--color-text-2)]">
-        {currentAc === 'reported_broken'
-          ? t('Was the AC actually broken on this trip?')
-          : t('Was the AC actually working on this trip?')}
+        {kind === 'heat'
+          ? (currentAc === 'reported_broken'
+              ? t('Was the heating actually broken on this trip?')
+              : t('Was the heating actually working on this trip?'))
+          : (currentAc === 'reported_broken'
+              ? t('Was the AC actually broken on this trip?')
+              : t('Was the AC actually working on this trip?'))}
       </p>
       <div className="grid grid-cols-2 gap-2 mt-2">
         <button

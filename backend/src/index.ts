@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { serve } from '@hono/node-server';
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
 import { cors } from 'hono/cors';
 import { bodyLimit } from 'hono/body-limit';
 import { sql } from 'drizzle-orm';
@@ -10,7 +10,7 @@ import { config } from './config.js';
 import { log } from './log.js';
 import { db } from './db/client.js';
 import { runMigrations } from './db/migrate.js';
-import { rateLimit } from './middleware/rateLimit.js';
+import { clientContext, rateLimit } from './middleware/rateLimit.js';
 import { ensureGtfs, startGtfsSync } from './services/gtfs.js';
 import { seedAll } from './services/seeds.js';
 import { warmStbAuth } from './services/stbAuth.js';
@@ -72,11 +72,25 @@ app.use(
   '*',
   cors({
     origin: config.corsOrigin,
-    allowMethods: ['GET', 'POST', 'DELETE', 'OPTIONS'],
+    allowMethods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
     allowHeaders: ['Content-Type', DEVICE_HEADER, ADMIN_HEADER, 'X-OpenTB-Version'],
     maxAge: 600,
   }),
 );
+
+// Admin calls only from OpenTB's own pages. With ADMIN_LAN on, being on
+// the home network is enough to be an admin, so any website opened there
+// could otherwise call these and, with CORS open to every origin, read the
+// answers. Browsers mark a call made by another site's page with
+// Sec-Fetch-Site: cross-site; the app and OpenTB's own pages never are.
+const ADMIN_PATH = /^\/api\/v1\/admins?\//;
+app.use('/api/v1/*', async (c, next) => {
+  if (ADMIN_PATH.test(c.req.path) && c.req.method !== 'OPTIONS'
+    && c.req.header('sec-fetch-site') === 'cross-site') {
+    return c.json({ error: 'ADMIN_ONLY' }, 403);
+  }
+  await next();
+});
 
 // Healthcheck — open, no rate limit (Docker probes hit it constantly).
 // Verifies the DB round-trip too: a Postgres outage would otherwise leave
@@ -128,20 +142,22 @@ app.use('/api/*', async (c, next) => {
 // Which device each call is for (services/devices): the info.stb
 // throttle log says which devices the calls before a throttle were for.
 app.use('/api/*', deviceContext);
+// And which address (middleware/rateLimit): the info.stb queue gives each one a fair share.
+app.use('/api/*', clientContext);
 
 // Cap request bodies on mutating endpoints. An AC report is
 // `{vehicleNumber: "1234", status: "broken"}`, so 4 KiB is generous;
 // feedback can carry 10 MB of files (services/feedback), plus the form
 // around them.
+const tooLarge = (c: Context) => c.json({ error: 'PAYLOAD_TOO_LARGE' }, 413);
 for (const [path, kib] of [['/api/v1/ac-reports*', 4], ['/api/v1/devices', 4], ['/api/v1/feedback', 10 * 1024 + 64], ['/api/v1/admin/device-messages', 10 * 1024 + 64]] as const) {
-  app.use(
-    path,
-    bodyLimit({
-      maxSize: kib * 1024,
-      onError: (c) => c.json({ error: 'PAYLOAD_TOO_LARGE' }, 413),
-    }),
-  );
+  app.use(path, bodyLimit({ maxSize: kib * 1024, onError: tooLarge }));
 }
+// Every other call (plates, notifications, admin settings) is a small
+// JSON object: 16 KiB at most.
+const BIG_BODIES = new Set(['/api/v1/feedback', '/api/v1/admin/device-messages']);
+const smallBody = bodyLimit({ maxSize: 16 * 1024, onError: tooLarge });
+app.use('/api/*', (c, next) => (BIG_BODIES.has(c.req.path) ? next() : smallBody(c, next)));
 
 // Mount every public router under /api/v1. The version prefix gives us
 // room to ship breaking changes later without breaking existing API
@@ -212,12 +228,12 @@ const SWAGGER_HTML = `<!doctype html>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>OpenTB API</title>
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/swagger-ui-dist@5/swagger-ui.css" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/swagger-ui-dist@5.17.14/swagger-ui.css" />
   <style>body { margin: 0; }</style>
 </head>
 <body>
   <div id="ui"></div>
-  <script src="https://cdn.jsdelivr.net/npm/swagger-ui-dist@5/swagger-ui-bundle.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/swagger-ui-dist@5.17.14/swagger-ui-bundle.js"></script>
   <script>
     window.ui = SwaggerUIBundle({
       url: '/api/docs/openapi.yaml',
@@ -228,10 +244,18 @@ const SWAGGER_HTML = `<!doctype html>
   </script>
 </body>
 </html>`;
-app.get('/api/docs', (c) => c.html(SWAGGER_HTML));
+// The page loads its viewer from a CDN, so it runs sandboxed: as no site
+// at all, it can't read OpenTB's storage (an admin's key) whatever the CDN
+// serves. The spec it fetches is public anyway.
+app.get('/api/docs', (c) => {
+  c.header('Content-Security-Policy', 'sandbox allow-scripts');
+  return c.html(SWAGGER_HTML);
+});
 app.get('/api/docs/openapi.yaml', (c) => {
   if (!OPENAPI_YAML) return c.json({ error: 'SPEC_UNAVAILABLE' }, 500);
-  return c.body(OPENAPI_YAML, 200, { 'Content-Type': 'application/yaml; charset=utf-8' });
+  // Read by the sandboxed docs page, which counts as no site: open to all
+  // even where CORS_ORIGIN limits the rest of the API.
+  return c.body(OPENAPI_YAML, 200, { 'Content-Type': 'application/yaml; charset=utf-8', 'Access-Control-Allow-Origin': '*' });
 });
 
 app.notFound((c) => c.json({ error: 'NOT_FOUND' }, 404));
@@ -286,6 +310,14 @@ async function bootstrap() {
     log.error('GTFS load + routes mapping failed (server will keep running)', { err: String(err) });
   });
 
+  // AC reports by device, the reporting blocks and riders' plates: read
+  // before the API opens, or the first calls after a restart would skip
+  // the blocks and the daily caps, and their reports would never reach
+  // the file.
+  await initDeviceLog();
+  await initAcBlocks();
+  await initPlateReports();
+
   // Open the API. The polyline comparator runs in the background after
   // this — routes serve GTFS shapes until the comparator persists a
   // fresh info.stb polyline for them.
@@ -314,10 +346,6 @@ async function bootstrap() {
   startTicketOfficeSync();
   // AC verdicts fade with time: recomputed now and hourly.
   startAcVotes();
-  // AC reports by device, in a file of their own.
-  await initDeviceLog();
-  await initAcBlocks();
-  await initPlateReports();
   // Weekly public files of this server's AC reports (one per finished week).
   startAcExport();
   // Register of every vehicle seen live, and the weekly fleet workbook.

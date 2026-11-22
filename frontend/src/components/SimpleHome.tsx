@@ -14,6 +14,7 @@ import { stopGroupTitle } from './FavouriteStops';
 import { useT, type Translate } from '../lib/i18n';
 import { inkOn } from '../lib/ink';
 import type { ArrivalLine, Stop } from '../types';
+import { etaMinutes } from '../format';
 
 // A place picked on the home screen: one or more stops shown together.
 type Place = { title: string; stopIds: string[] };
@@ -383,9 +384,8 @@ function Message({ text, muted }: { text: string; muted?: boolean }) {
 
 function minutes(sec: number | null, t: Translate): string {
   if (sec == null) return '';
-  const m = Math.round(sec / 60);
-  if (m < 1) return t('now');
-  return t('{n} min', { n: m });
+  if (Math.round(sec / 60) < 1) return t('now');
+  return t('{n} min', { n: etaMinutes(sec) });
 }
 
 const firstEta = (L: ArrivalLine) => L.vehicles_upcoming.find(hasEta)?.arriving_time ?? Infinity;

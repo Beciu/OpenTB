@@ -214,10 +214,23 @@ export function fetchAcReports(signal?: AbortSignal): Promise<AcReportsResponse>
   return getJSON<AcReportsResponse>('/api/v1/ac-reports', { signal });
 }
 
+// AC or heating season (lib/climate).
+export type ReportKind = 'ac' | 'heat';
+export function fetchClimateMode(signal?: AbortSignal): Promise<{ mode: ReportKind; median_c: number | null; heat_below_c: number }> {
+  return getJSON('/api/v1/ac-reports/mode', { signal });
+}
+
 // A rider's reading of a vehicle's registration plate, for a vehicle
 // OpenTB has none for (backend routes/plates).
 // The plate comes back as the server wrote it, with until when this device
 // can still change it (ms).
+// Every vehicle seen under a fleet number (backend GET /vehicles/catalog),
+// for the plates page.
+export type CatalogVehicle = { fleet: string; model: string | null; class: VehicleClass; line: string | null; live: boolean; plate: string | null };
+export async function fetchVehicleCatalog(signal?: AbortSignal): Promise<CatalogVehicle[]> {
+  return (await getJSON<{ vehicles: CatalogVehicle[] }>('/api/v1/vehicles/catalog', { signal })).vehicles;
+}
+
 export async function postPlate(fleet: string, plate: string): Promise<{ ok: boolean; code: string | null; plate?: string; until?: number }> {
   try {
     const r = await getJSON<{ fleet: string; plate: string; editable_until: string }>(`/api/v1/vehicles/${encodeURIComponent(fleet)}/plate`, {
@@ -231,18 +244,19 @@ export async function postPlate(fleet: string, plate: string): Promise<{ ok: boo
   }
 }
 
-// Report a vehicle's AC as 'functional' (works) or 'broken' (doesn't).
-// The server counts it as one vote; the vehicle's AC badge follows the
-// recent majority (backend services/acVotes).
+// Report a vehicle's AC (or heating, kind 'heat') as 'functional' (works)
+// or 'broken' (doesn't). The server counts it as one vote; the vehicle's
+// badge follows the recent majority (backend services/acVotes).
 export async function postAcReport(
   vehicleNumber: string,
   status: AcReportStatus,
+  kind: ReportKind,
 ): Promise<{ ok: boolean; code: string | null; message: string }> {
   try {
     await getJSON<{ vehicleId: string; status: AcReportStatus }>('/api/v1/ac-reports', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ vehicleNumber, status, deviceId, device: useSettings.getState().deviceName.trim() || undefined }),
+      body: JSON.stringify({ vehicleNumber, status, kind, deviceId, device: useSettings.getState().deviceName.trim() || undefined }),
     });
     return { ok: true, code: null, message: 'Vehicle reported' };
   } catch (err) {
@@ -257,6 +271,8 @@ export type AcSharing = {
   // Where the server runs (older servers don't say).
   runtime?: 'kubernetes' | 'server' | 'docker' | 'other';
   relays_connected?: number; relays_known?: number;
+  // The last time this server sent its summary, and which relays took it.
+  last_published?: { at: number; ok: string[]; failed: string[] } | null;
 };
 export function fetchAcSharing(signal?: AbortSignal): Promise<AcSharing> {
   return getJSON<AcSharing>('/api/v1/ac-reports/sharing', { signal });
@@ -277,14 +293,14 @@ export function fetchFleetInfo(fleet: string, signal?: AbortSignal): Promise<Fle
 // AC reports sent from this device, and from everyone on this server.
 export type AcCounts = { device: number | null; server: number; sharing?: boolean; other_servers?: number; other_reports?: number;
   other_pending?: number; other_pending_from?: string | null };
-export function fetchAcCounts(signal?: AbortSignal): Promise<AcCounts> {
-  return getJSON<AcCounts>(`/api/v1/ac-reports/counts?device=${encodeURIComponent(deviceId)}`, { signal });
+export function fetchAcCounts(kind: ReportKind, signal?: AbortSignal): Promise<AcCounts> {
+  return getJSON<AcCounts>(`/api/v1/ac-reports/counts?device=${encodeURIComponent(deviceId)}&kind=${kind}`, { signal });
 }
 
 // The reports behind those counts, newest first: this device's ('device'),
 // or every report made on this server ('server').
-export function fetchAcReportList(which: 'device' | 'server', signal?: AbortSignal): Promise<AcReportList> {
-  const qs = which === 'device' ? `?device=${encodeURIComponent(deviceId)}` : '';
+export function fetchAcReportList(which: 'device' | 'server', kind: ReportKind, signal?: AbortSignal): Promise<AcReportList> {
+  const qs = `?kind=${kind}${which === 'device' ? `&device=${encodeURIComponent(deviceId)}` : ''}`;
   // The admin key, so an admin's server list carries report and device ids.
   return getJSON<AcReportList>(`/api/v1/ac-reports/list${qs}`, { signal, headers: which === 'server' ? adminHeaders() : {} });
 }
@@ -388,7 +404,10 @@ export async function postFeedback(text: string, page: string, files: File[] = [
 export const askForAcSharing = () => sendJSON<{ ok: boolean }>('POST', '/api/v1/feedback/ac-sharing', {});
 
 export type FeedbackFile = { id: string; name: string; size: number; type: string };
+// count / first_at: a device's sharing requests come as one item, at its
+// newest, with how many it sent and when the first was.
 export type FeedbackItem = {
+  count?: number; first_at?: string;
   at: string; device_id: string; device_name: string | null; app: string | null; page: string | null; text: string;
   id?: string; files?: FeedbackFile[];
 };
@@ -482,6 +501,12 @@ export type ApiOutage = {
 export type ApiStatus = { now: Record<ApiHealth['name'], ApiHealth>; ongoing: ApiOutage[]; outages: ApiOutage[] };
 export function fetchApiStatus(signal?: AbortSignal): Promise<ApiStatus> {
   return getJSON<ApiStatus>('/api/v1/admin/api-status', { signal });
+}
+
+// Settings → Vehicles with no model (admins).
+export type UnknownRun = { from: number; to: number; count: number; lines: string[]; first_seen: string; last_seen: string };
+export function fetchUnknownVehicles(signal?: AbortSignal): Promise<{ runs: UnknownRun[] }> {
+  return getJSON<{ runs: UnknownRun[] }>('/api/v1/admin/unknown-vehicles', { signal });
 }
 
 // The server's version, for Settings → About.

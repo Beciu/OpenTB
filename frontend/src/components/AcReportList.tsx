@@ -4,6 +4,7 @@ import type { AcReportList as List, AcReportListItem } from '../types';
 import { useIsAdmin } from '../lib/admin';
 import { useBackCloses } from '../lib/backCloses';
 import { useLang, useT, vehicleClassLabel } from '../lib/i18n';
+import type { ClimateKind } from '../lib/climate';
 
 // The reports behind one of the AC tab's counters, newest first: those
 // sent from this device ('device'), or every report made on this server
@@ -12,8 +13,10 @@ import { useLang, useT, vehicleClassLabel } from '../lib/i18n';
 // On the server's list an admin can also delete a report, and stop the
 // device it came from reporting: for a while or for good (it still uses
 // the app; backend services/acBlocks).
-export function AcReportList({ which, title, onClose }: {
+// kind: AC or heating reports (lib/climate).
+export function AcReportList({ which, kind, title, onClose }: {
   which: 'device' | 'server';
+  kind: ClimateKind;
   title: string;
   onClose: () => void;
 }) {
@@ -32,9 +35,9 @@ export function AcReportList({ which, title, onClose }: {
 
   useEffect(() => {
     const c = new AbortController();
-    fetchAcReportList(which, c.signal).then(setData).catch(() => !c.signal.aborted && setFailed(true));
+    fetchAcReportList(which, kind, c.signal).then(setData).catch(() => !c.signal.aborted && setFailed(true));
     return () => c.abort();
-  }, [which, reload]);
+  }, [which, kind, reload]);
 
   const act = (p: Promise<unknown>, close = false) => {
     setActionFailed(false);
@@ -134,7 +137,7 @@ export function AcReportList({ which, title, onClose }: {
           <ul className="max-w-xl mx-auto flex flex-col gap-2">
             {data.reports.map((r, i) => {
               const broken = r.status === 'broken';
-              const kind = [r.class !== 'unknown' ? vehicleClassLabel(lang, r.class) : null, r.model].filter(Boolean).join(' · ');
+              const what = [r.class !== 'unknown' ? vehicleClassLabel(lang, r.class) : null, r.model].filter(Boolean).join(' · ');
               const from = r.device == null || r.device === 'before-device-tracking' ? t('before device names') : r.device;
               return (
                 <li key={r.id ?? `${r.reported_at}-${r.vehicle}-${i}`} className="card px-3 py-2.5">
@@ -144,7 +147,7 @@ export function AcReportList({ which, title, onClose }: {
                       {t('Vehicle {fleet}', { fleet: r.vehicle })}
                     </p>
                     <p className="text-[12px] text-[color:var(--color-text-3)]">
-                      {[kind, when.format(new Date(r.reported_at))].filter(Boolean).join(' · ')}
+                      {[what, when.format(new Date(r.reported_at))].filter(Boolean).join(' · ')}
                     </p>
                     {/* The server's list says who: the device it came from. */}
                     {which === 'server' && (
@@ -158,7 +161,9 @@ export function AcReportList({ which, title, onClose }: {
                       background: `color-mix(in srgb, ${broken ? 'var(--color-danger)' : 'var(--color-ok)'} 14%, transparent)`,
                     }}
                   >
-                    {broken ? t('AC broken') : t('AC working')}
+                    {kind === 'heat'
+                      ? (broken ? t('Heating broken') : t('Heating working'))
+                      : (broken ? t('AC broken') : t('AC working'))}
                   </span>
                  </div>
                   {admin && r.id && (

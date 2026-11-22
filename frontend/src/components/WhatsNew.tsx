@@ -30,6 +30,14 @@ type Release = { version: string; date: string; before?: boolean; changes: Chang
 
 // English is the key; the Romanian is in lib/i18n.
 const RELEASES: Release[] = [
+{ version: '0.5.1', date: '2026-11-22', changes: [
+  { icon: 'snow', text: 'When it is cold outside, the AC tab becomes the Heating tab. Report whether a vehicle’s heating works, the same way as the AC. Heating and AC reports are kept apart.' },
+  { icon: 'bus', text: 'You can now add the registration plate of any vehicle, not only one coming to your stop. Search by vehicle number, line, type or model: the other fields fill themselves in when only one answer fits. Open it from a vehicle card with no plate (“Add it”) or from the Heating tab.' },
+  { icon: 'bus', text: 'A new plate shows for everyone once two people in different places send it.' },
+  { icon: 'clock', text: 'Arrival times now show one minute less, so a vehicle about a minute away shows 0 min. “Now” still means it is at the stop.' },
+  { icon: 'phone', text: 'Fixed 18 vulnerabilities, added 12 improvements and 3 bug fixes.' },
+  { icon: 'bell', admin: true, text: 'OpenTB now asks before it replaces an admin key already on this device.' },
+] },
 { version: '0.5.0', date: '2026-11-16', changes: [
   { icon: 'bus', text: 'The vehicle card now shows the vehicle’s registration plate, when it is known.' },
   { icon: 'bus', text: 'Vehicles that will reach your stop after turning around at the end of the line are now marked on the map with a dashed line. The dashes adjust to the zoom level, so the route stays easy to follow.' },

@@ -128,6 +128,9 @@ export function ModeBadges({ stops, selectedId, selectedMode, onPickMode, drawn 
 
     const discOf = (m: L.Marker) => m.getElement()?.firstElementChild as HTMLElement | null | undefined;
 
+    // Stop ids come from upstream data and go into HTML (L.divIcon).
+    const attr = (v: string) => v.replace(/[&"<>]/g, (ch) => ({ '&': '&amp;', '"': '&quot;', '<': '&lt;', '>': '&gt;' })[ch]!);
+
     const build = (stop: Stop): BadgeSet => {
       const modes = badgeModes(stop);
       const at = spots(stop, modes.length);
@@ -136,7 +139,7 @@ export function ModeBadges({ stops, selectedId, selectedMode, onPickMode, drawn 
         const icon = L.divIcon({
           className: 'opentb-mode-badge',
           iconSize: [0, 0],
-          html: `<div class="opentb-mode-badge-disc" data-stop="${stop.stop_id}" data-mode="${mode}" style="background:${color};--mode:${color};`
+          html: `<div class="opentb-mode-badge-disc" data-stop="${attr(stop.stop_id)}" data-mode="${mode}" style="background:${color};--mode:${color};`
             + `transition-delay:${i * STAGGER_MS}ms">`
             + `${modeIconSvg(isMetroLine(mode) ? 'metro' : mode, color, Math.round(BADGE * 0.64))}</div>`,
         });

@@ -56,6 +56,9 @@ function sections(t: Translate): Section[] {
         t('Type the vehicle’s number: it is on the vehicle, and on its card in the arrivals.'),
         t('Tap whether the AC works or is broken. Everyone sees it on that vehicle.'),
       ],
+      tips: [
+        { icon: 'info', text: t('On cold days, when the day’s typical temperature in Bucharest is below 18 °C, the AC tab becomes the Heating tab and the snowflake becomes heat waves. Heating reports work the same way.') },
+      ],
     },
     {
       id: 'times',

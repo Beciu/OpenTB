@@ -66,6 +66,7 @@
   --color-danger:      #EF6B5A;
   --color-info:        #5DD3FA;
   --color-ac:          #4D9BFF;     /* has AC: the blue snowflake */
+  --color-heat:        #FF9A3C;     /* has heating: the orange heat waves */
 
   --shadow-card: 0 1px 0 rgb(255 255 255 / 0.04) inset, 0 4px 12px -2px rgb(0 0 0 / 0.45);
   --shadow-pop:  0 8px 24px -4px rgb(0 0 0 / 0.55);
@@ -143,6 +144,7 @@
   --color-danger:      #C9382A;
   --color-info:        #1E7FA8;
   --color-ac:          #1D6FD8;
+  --color-heat:        #C4530A;
 
   --shadow-card: 0 1px 2px rgb(16 24 40 / 0.06), 0 4px 12px -4px rgb(16 24 40 / 0.10);
   --shadow-pop:  0 8px 24px -6px rgb(16 24 40 / 0.18);

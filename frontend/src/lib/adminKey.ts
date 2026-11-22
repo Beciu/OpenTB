@@ -71,6 +71,16 @@ function takeLinkFromAddress() {
   let code = '';
   try { code = decodeURIComponent(mine.slice(PARAM.length)); } catch { /* bad encoding */ }
   if (!code) return;
+  // This browser already has an admin key: ask before replacing it (a
+  // link someone else made would sign this browser in as them).
+  if (adminKey()) {
+    let ro = true;
+    try { ro = !/"language":"en"/.test(localStorage.getItem('opentb-settings') ?? ''); } catch { /* default */ }
+    const ask = ro
+      ? 'Acest browser are deja acces de administrator. Îl înlocuiești cu cel din link?'
+      : 'This browser already has admin access. Replace it with the one from this link?';
+    if (!window.confirm(ask)) return;
+  }
   fromLink = redeemAdminLink(code);
   window.dispatchEvent(new Event(ADMIN_LINKED));
 }

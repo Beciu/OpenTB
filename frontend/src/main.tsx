@@ -7,6 +7,7 @@ import './lib/appState';
 import './lib/deviceId';
 // A link carrying an admin link code is redeemed as the page opens.
 import './lib/adminKey';
+import './lib/purifyLinks';
 // No page zoom in the installed app; the map still zooms.
 import './lib/noPageZoom';
 // Leaflet flights cut short end properly (lines redrawn at the new zoom).
@@ -70,6 +71,7 @@ const LineDetailPage = lazy(loadPage(() => import('./pages/LineDetailPage').then
 const AlertsPage = lazy(loadPage(() => import('./pages/AlertsPage').then((m) => ({ default: m.AlertsPage }))));
 const FaultyPage = lazy(loadPage(() => import('./pages/FaultyPage').then((m) => ({ default: m.FaultyPage }))));
 const SettingsPage = lazy(loadPage(() => import('./pages/SettingsPage').then((m) => ({ default: m.SettingsPage }))));
+const PlatesPage = lazy(loadPage(() => import('./pages/PlatesPage').then((m) => ({ default: m.PlatesPage }))));
 const GuidePage = lazy(loadPage(() => import('./pages/GuidePage').then((m) => ({ default: m.GuidePage }))));
 const NotFoundPage = lazy(loadPage(() => import('./pages/NotFoundPage').then((m) => ({ default: m.NotFoundPage }))));
 
@@ -114,6 +116,7 @@ createRoot(document.getElementById('root')!).render(
             <Route path="/settings" element={<SettingsPage />} />
             <Route path="/settings/:page" element={<SettingsPage />} />
             <Route path="/guide" element={<GuidePage />} />
+            <Route path="/plates" element={<PlatesPage />} />
             <Route path="*" element={<NotFoundPage />} />
           </Route>
         </Routes>

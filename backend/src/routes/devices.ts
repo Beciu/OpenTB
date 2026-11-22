@@ -9,6 +9,7 @@
 //   GET  /admin/feedback               every bug report and feedback sent
 //   GET  /admin/feedback/:id/files/:file one file sent with one
 //   GET  /admin/devices                 the named devices, to message one
+//   GET  /admin/unknown-vehicles        fleet numbers seen live with no model, in runs
 //   GET|POST /admin/device-messages     the messages sent / send one (services/deviceMessages)
 //   DELETE /admin/device-messages/:id   take one back
 //   GET  /device-messages               what waits for this device; …/:id/media its picture;
@@ -19,7 +20,7 @@
 
 import fs from 'node:fs';
 import { Hono, type Context } from 'hono';
-import { DEVICE_HEADER, aliasDevice, cleanDeviceId, cleanDeviceName, deviceName, namedDevices, nameDevice } from '../services/devices.js';
+import { DEVICE_HEADER, aliasDevice, canAlias, cleanDeviceId, cleanDeviceName, deviceName, namedDevices, nameDevice } from '../services/devices.js';
 import { adminAccess, isAdmin } from '../services/admin.js';
 import {
   MAX_MEDIA_BYTES, MAX_TEXT as MAX_MESSAGE_TEXT, MEDIA_TYPES,
@@ -27,17 +28,48 @@ import {
 } from '../services/deviceMessages.js';
 import { deviceSubscriptions, notifyDevice } from '../services/pushNotify.js';
 import {
-  MAX_FILES, MAX_FILES_BYTES, MAX_PER_DAY, MAX_TEXT, SHARING_REQUEST_PAGE, SHARING_REQUEST_TEXT,
-  addFeedback, allFeedback, feedbackFile, newFeedbackId, saveFeedbackFiles, sentToday, type FeedbackFile,
+  MAX_FILES, MAX_FILES_BYTES, MAX_FILES_BYTES_PER_ADDRESS, MAX_PER_DAY, MAX_PER_DAY_PER_ADDRESS, MAX_STORED_FILES_BYTES,
+  MAX_TEXT, SHARING_REQUEST_PAGE, SHARING_REQUEST_TEXT,
+  addFeedback, allFeedback, feedbackFile, newFeedbackId, noteSentFrom, saveFeedbackFiles, sentToday, sentTodayFrom,
+  storedFilesBytes, type Feedback, type FeedbackFile,
 } from '../services/feedback.js';
+import { addToday, clientKey, countToday } from '../middleware/rateLimit.js';
 import { KEPT_DAYS, NO_DEVICE, SERVER, throttleEvents } from '../services/throttleLog.js';
 import { allSeen, noteSeen, serverDaysAfter, setKeep } from '../services/deviceSeen.js';
 import { cleanupState, recentRemovals, runCleanup } from '../services/deviceCleanup.js';
 import { deviceKind } from '../services/admins.js';
 import * as upstreamHealth from '../services/upstreamHealth.js';
 import { outageHistory } from '../services/sourceWatch.js';
+import { unknownModelRuns } from '../services/fleetRegistry.js';
 
 export const devicesRouter = new Hono();
+
+// Name changes (a new device, or a new name) per address and per device per
+// day: each one is a line in devices.csv, kept for good.
+export const MAX_NAMINGS_PER_ADDRESS = 30;
+export const MAX_RENAMES_PER_DEVICE = 5;
+
+/**
+ * Charge a naming of `id` as `name` to the caller's address; false over
+ * the daily caps. Every route that names a device goes through here, so
+ * no path names devices outside the caps. A name the device already has
+ * costs nothing.
+ */
+export function chargeNaming(c: Context, id: string, name: string): boolean {
+  if (deviceName(id) === name) return true;
+  const address = `name:${clientKey(c) ?? '?'}`;
+  if (countToday(address) >= MAX_NAMINGS_PER_ADDRESS || countToday(`rename:${id}`) >= MAX_RENAMES_PER_DEVICE) return false;
+  addToday(address);
+  addToday(`rename:${id}`);
+  return true;
+}
+
+// The app and version a call came from, as the feedback list shows it.
+function appOf(c: Context): string | null {
+  const appV = /OpenTBAndroid\/([\w.-]{1,20})/.exec(c.req.header('user-agent') ?? '')?.[1];
+  const webV = c.req.header('x-opentb-version');
+  return appV ? `android ${appV}` : webV && /^[\w.+-]{1,20}$/.test(webV) ? `web ${webV}` : null;
+}
 
 devicesRouter.post('/devices', async (c) => {
   const body = (await c.req.json().catch(() => null)) as { id?: unknown; name?: unknown; was?: unknown } | null;
@@ -45,10 +77,24 @@ devicesRouter.post('/devices', async (c) => {
   const name = cleanDeviceName(body?.name);
   if (!id) return c.json({ error: 'DEVICE_REQUIRED' }, 400);
   if (!name) return c.json({ error: 'NAME_REQUIRED' }, 400);
-  nameDevice(id, name);
   // The id this device had before (a browser id, now the Android app's).
+  // A handover writes a line to device-aliases.csv, so it counts against
+  // the address's naming cap too, and a new id takes one handover a day.
   const was = cleanDeviceId(body?.was);
-  if (was) aliasDevice(was, id);
+  const handover = !!was && canAlias(was, id);
+  if (handover) {
+    const address = `name:${clientKey(c) ?? '?'}`;
+    if (countToday(address) >= MAX_NAMINGS_PER_ADDRESS || countToday(`handover:${id}`) >= 1) {
+      return c.json({ error: 'DAILY_LIMIT' }, 429);
+    }
+  }
+  if (!chargeNaming(c, id, name)) return c.json({ error: 'DAILY_LIMIT' }, 429);
+  nameDevice(id, name);
+  if (handover && was) {
+    addToday(`name:${clientKey(c) ?? '?'}`);
+    addToday(`handover:${id}`);
+    aliasDevice(was, id);
+  }
   noteSeen(id);
   return c.body(null, 204);
 });
@@ -69,10 +115,20 @@ devicesRouter.post('/feedback', async (c) => {
   }
   const text = typeof body?.text === 'string' ? body.text.trim() : '';
   if (!text || text.length > MAX_TEXT) return c.json({ error: 'MALFORMED_REQUEST', max: MAX_TEXT }, 400);
-  if (files.length > MAX_FILES || files.reduce((n, f) => n + f.size, 0) > MAX_FILES_BYTES) {
+  const bytes = files.reduce((n, f) => n + f.size, 0);
+  if (files.length > MAX_FILES || bytes > MAX_FILES_BYTES) {
     return c.json({ error: 'FILES_TOO_LARGE', max_files: MAX_FILES, max_bytes: MAX_FILES_BYTES }, 413);
   }
-  if (sentToday(id) >= MAX_PER_DAY) return c.json({ error: 'DAILY_LIMIT', limit: MAX_PER_DAY }, 429);
+  const address = clientKey(c);
+  const fromHere = sentTodayFrom(address);
+  if (sentToday(id) >= MAX_PER_DAY || fromHere.n >= MAX_PER_DAY_PER_ADDRESS) {
+    return c.json({ error: 'DAILY_LIMIT', limit: MAX_PER_DAY }, 429);
+  }
+  if (bytes && fromHere.bytes + bytes > MAX_FILES_BYTES_PER_ADDRESS) {
+    return c.json({ error: 'DAILY_LIMIT', limit: MAX_PER_DAY }, 429);
+  }
+  if (bytes && storedFilesBytes() + bytes > MAX_STORED_FILES_BYTES) return c.json({ error: 'STORAGE_FULL' }, 507);
+  noteSentFrom(address, bytes);
   const feedbackId = newFeedbackId();
   let saved: FeedbackFile[] = [];
   if (files.length) {
@@ -82,14 +138,11 @@ devicesRouter.post('/feedback', async (c) => {
       return c.json({ error: 'FILES_NOT_SAVED' }, 500);
     }
   }
-  const ua = c.req.header('user-agent') ?? '';
-  const appV = /OpenTBAndroid\/([\w.-]+)/.exec(ua)?.[1];
-  const webV = typeof c.req.header('x-opentb-version') === 'string' ? c.req.header('x-opentb-version') : null;
   addFeedback({
     at: new Date().toISOString(),
     device_id: id,
     device_name: deviceName(id),
-    app: appV ? `android ${appV}` : webV ? `web ${webV}` : null,
+    app: appOf(c),
     page: typeof body?.page === 'string' ? body.page.slice(0, 200) : null,
     text,
     id: feedbackId,
@@ -98,18 +151,16 @@ devicesRouter.post('/feedback', async (c) => {
   return c.json({ ok: true }, 201);
 });
 
-// The AC tab's request to the admins to turn on sharing: fixed text, no cap.
+// The AC tab's request to the admins to turn on sharing: fixed text, no cap
+// on purpose (the owner wants every tap to reach the admins).
 devicesRouter.post('/feedback/ac-sharing', (c) => {
   const id = cleanDeviceId(c.req.header(DEVICE_HEADER));
   if (!id) return c.json({ error: 'DEVICE_REQUIRED' }, 400);
-  const ua = c.req.header('user-agent') ?? '';
-  const appV = /OpenTBAndroid\/([\w.-]+)/.exec(ua)?.[1];
-  const webV = c.req.header('x-opentb-version') ?? null;
   addFeedback({
     at: new Date().toISOString(),
     device_id: id,
     device_name: deviceName(id),
-    app: appV ? `android ${appV}` : webV ? `web ${webV}` : null,
+    app: appOf(c),
     page: SHARING_REQUEST_PAGE,
     text: SHARING_REQUEST_TEXT,
     id: newFeedbackId(),
@@ -124,8 +175,21 @@ devicesRouter.use('/admin/*', async (c, next) => {
 });
 
 devicesRouter.get('/admin/feedback', (c) => {
-  const items = allFeedback();
-  return c.json({ total: items.length, items: items.map((f) => ({ ...f, device_name: deviceName(f.device_id) ?? f.device_name })) });
+  const all = allFeedback();
+  // A device's sharing requests are one item (at its newest), with how many
+  // it sent and when the first was: the spam stays, but is easy to follow.
+  const items: Array<Feedback & { count?: number; first_at?: string }> = [];
+  const requests = new Map<string, (typeof items)[number]>();
+  for (const f of all) {
+    const item = { ...f, device_name: deviceName(f.device_id) ?? f.device_name };
+    if (f.page !== SHARING_REQUEST_PAGE) { items.push(item); continue; }
+    const seen = requests.get(f.device_id);
+    if (seen) { seen.count! += 1; seen.first_at = f.at; continue; }
+    const first = { ...item, count: 1, first_at: f.at };
+    requests.set(f.device_id, first);
+    items.push(first);
+  }
+  return c.json({ total: all.length, items });
 });
 
 // A file sent with feedback. Shown in the browser only when it is a
@@ -244,6 +308,10 @@ const dayOf = (iso: string) => new Date(iso).toLocaleDateString('en-CA', { timeZ
 // Settings → API status: each API right now, and the outages the source
 // watch saw (services/sourceWatch).
 devicesRouter.get('/admin/api-status', (c) => c.json({ now: upstreamHealth.snapshotAll(), ...outageHistory() }));
+
+// Settings → Vehicles with no model: fleet numbers seen live that no model
+// covers, in runs of nearby numbers (services/fleetRegistry).
+devicesRouter.get('/admin/unknown-vehicles', async (c) => c.json({ runs: await unknownModelRuns() }));
 
 devicesRouter.get('/admin/info-stb-throttles', (c) => {
   const limit = Math.min(1000, Math.max(0, Number(c.req.query('limit') ?? 300) || 0));

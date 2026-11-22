@@ -5,7 +5,9 @@ import { WhatsNew } from './WhatsNew';
 import { DeviceMessageShow } from './DeviceMessages';
 import { PageLoad } from './PageLoad';
 import { SimpleHome } from './SimpleHome';
+import { HEAT_PATH } from './AcBadge';
 import { useSettings } from '../store';
+import { useClimate } from '../lib/climate';
 
 type TabDef = {
   to: string;
@@ -23,6 +25,8 @@ const tabs: TabDef[] = [
 
 export function Layout() {
   const t = useT();
+  // The AC tab is the heating tab while it's cold (lib/climate).
+  const heat = useClimate() === 'heat';
   const simpleMode = useSettings((s) => s.simpleMode);
   if (simpleMode) {
     return (
@@ -75,7 +79,7 @@ export function Layout() {
                   <>
                     <tab.Icon active={isActive} />
                     <span className={`text-[11px] desktop:text-[12px] font-semibold whitespace-nowrap ${isActive ? '' : 'opacity-90'}`}>
-                      {t(tab.label)}
+                      {t(heat && tab.to === '/ac-report' ? 'Heating' : tab.label)}
                     </span>
                   </>
                 )}
@@ -156,12 +160,18 @@ function AcIcon({ active }: IconProps) {
   // tab. Three spokes through the centre with a chevron near each tip,
   // symmetric around (12, 12) like the other tab icons; heavier stroke
   // when active, as there's no fill to switch on.
+  // While it's cold: heat waves, the heating pictogram (AcBadge's).
   const c = iconColor(active);
+  const heat = useClimate() === 'heat';
   return (
     <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden>
       <g stroke={c} strokeWidth={active ? 2.2 : 1.8} strokeLinecap="round" strokeLinejoin="round">
-        <path d="M12 21V3M4.21 16.5l15.58-9M4.21 7.5l15.58 9" />
-        <path d="M14.3 3.9 12 5.8 9.7 3.9M20.16 9.94l-2.79-1.04.49-2.94M17.86 18.04l-.49-2.94 2.79-1.04M9.7 20.1l2.3-1.9 2.3 1.9M3.84 14.06l2.79 1.04-.49 2.94M6.14 5.96l.49 2.94-2.79 1.04" />
+        {heat ? <path d={HEAT_PATH} /> : (
+          <>
+            <path d="M12 21V3M4.21 16.5l15.58-9M4.21 7.5l15.58 9" />
+            <path d="M14.3 3.9 12 5.8 9.7 3.9M20.16 9.94l-2.79-1.04.49-2.94M17.86 18.04l-.49-2.94 2.79-1.04M9.7 20.1l2.3-1.9 2.3 1.9M3.84 14.06l2.79 1.04-.49 2.94M6.14 5.96l.49 2.94-2.79 1.04" />
+          </>
+        )}
       </g>
     </svg>
   );

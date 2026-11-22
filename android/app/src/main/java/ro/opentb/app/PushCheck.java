@@ -78,6 +78,7 @@ final class PushCheck {
         String id = prefs(c).getString("id", null);
         if (id == null || !ServerPrefs.configured(c)) return;
         String base = ServerPrefs.pick(c);
+        if (base == null) return;      // no address proves to be this app's server
         HttpURLConnection conn = null;
         try {
             String endpoint = URLEncoder.encode("opentb-app:" + id, "UTF-8");

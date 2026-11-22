@@ -3,8 +3,10 @@
 // in the database: the database's reports feed the vote and the summary
 // shared with other servers, and this stays out of both.
 //
-//   report_id,reported_at,vehicle,status,device,device_id
+//   report_id,reported_at,vehicle,status,device,device_id,kind
 //
+// `kind` is 'ac' or 'heat' (heating reports); files from before it get
+// 'ac' on every line, once, with a copy kept.
 // `device` is the name the device goes by ("Andrei's phone"), `device_id`
 // the device itself (services/devices): reports count per device id, so
 // renaming a device keeps its reports and two devices with one name stay
@@ -22,16 +24,17 @@ import { config } from '../config.js';
 import { db } from '../db/client.js';
 import { acReportEvents } from '../db/schema.js';
 import { log } from '../log.js';
-import { serverId } from './acVotes.js';
+import { serverId, type ReportKind } from './acVotes.js';
 import { canonicalDevice, onDeviceAlias } from './devices.js';
 
 export const DEVICE_LOG_FILE = 'ac-reports-by-device.csv';
-const HEADER = 'report_id,reported_at,vehicle,status,device,device_id\n';
+const HEADER = 'report_id,reported_at,vehicle,status,device,device_id,kind\n';
+const NO_KIND_HEADER = 'report_id,reported_at,vehicle,status,device,device_id\n';
 const OLD_HEADER = 'report_id,reported_at,vehicle,status,device\n';
 
 // Every report in the file, oldest first, for the lists the AC tab's
 // counters open and the daily caps; and the device name of each report.
-type Entry = { id: string; at: string; vehicle: string; status: string; device: string; deviceId: string | null };
+type Entry = { id: string; at: string; vehicle: string; status: string; device: string; deviceId: string | null; kind: ReportKind };
 const entries: Entry[] = [];
 const byDevice = new Map<string, Entry[]>();
 const nameById = new Map<string, string>();
@@ -40,7 +43,7 @@ let writable = false;
 // Appends run one after another, so lines never interleave.
 let queue: Promise<void> = Promise.resolve();
 
-const line = (e: Entry) => `${e.id},${e.at},${e.vehicle},${e.status},${e.device},${e.deviceId ?? ''}\n`;
+const line = (e: Entry) => `${e.id},${e.at},${e.vehicle},${e.status},${e.device},${e.deviceId ?? ''},${e.kind}\n`;
 
 function remember(e: Entry): void {
   entries.push(e);
@@ -66,25 +69,35 @@ export async function initDeviceLog(): Promise<void> {
     await fs.promises.mkdir(config.localDataDir, { recursive: true });
     if (!fs.existsSync(file)) {
       // First run: list the reports made so far, without a device.
-      const rows = await db.select({ id: acReportEvents.id, at: acReportEvents.reportedAt, v: acReportEvents.vehicleId, s: acReportEvents.status })
+      const rows = await db.select({ id: acReportEvents.id, at: acReportEvents.reportedAt, v: acReportEvents.vehicleId, s: acReportEvents.status, k: acReportEvents.kind })
         .from(acReportEvents).where(eq(acReportEvents.origin, await serverId())).orderBy(asc(acReportEvents.reportedAt));
       await fs.promises.writeFile(file, HEADER + rows.map((r) => line({
-        id: r.id, at: r.at.toISOString(), vehicle: r.v, status: r.s, device: 'before-device-tracking', deviceId: null,
+        id: r.id, at: r.at.toISOString(), vehicle: r.v, status: r.s, device: 'before-device-tracking', deviceId: null, kind: r.k as ReportKind,
       })).join(''));
     }
     let text = await fs.promises.readFile(file, 'utf8');
     if (text.startsWith(OLD_HEADER)) {
       // The format before device ids: add the empty column, keeping a copy.
       await fs.promises.copyFile(file, `${file.replace(/\.csv$/, '')}.before-device-ids.csv`);
-      text = HEADER + text.slice(OLD_HEADER.length).split('\n').filter(Boolean).map((l) => `${l},\n`).join('');
+      // The kind column is added just below, as for any file from before heating.
+      text = NO_KIND_HEADER + text.slice(OLD_HEADER.length).split('\n').filter(Boolean).map((l) => `${l},\n`).join('');
       await fs.promises.writeFile(`${file}.tmp`, text);
       await fs.promises.rename(`${file}.tmp`, file);
       log.info('ac device log: added the device_id column', { file });
     }
+    if (text.startsWith(NO_KIND_HEADER)) {
+      // The format before heating reports: every report so far was an AC one.
+      // Written, not copied: copyFile is refused on some mounted folders.
+      await fs.promises.writeFile(`${file.replace(/\.csv$/, '')}.before-heating.csv`, text);
+      text = HEADER + text.slice(NO_KIND_HEADER.length).split('\n').filter(Boolean).map((l) => `${l},ac\n`).join('');
+      await fs.promises.writeFile(`${file}.tmp`, text);
+      await fs.promises.rename(`${file}.tmp`, file);
+      log.info('ac device log: added the kind column', { file });
+    }
     for (const l of text.split('\n').slice(1)) {
-      const [id, at, vehicle, status, device, deviceId] = l.split(',');
+      const [id, at, vehicle, status, device, deviceId, kind] = l.split(',');
       if (!device) continue;
-      remember({ id, at, vehicle, status, device, deviceId: deviceId || null });
+      remember({ id, at, vehicle, status, device, deviceId: deviceId || null, kind: kind === 'heat' ? 'heat' : 'ac' });
     }
     writable = true;
     log.info('ac device log ready', { file, devices: byDevice.size });
@@ -93,8 +106,8 @@ export async function initDeviceLog(): Promise<void> {
   }
 }
 
-export function logReport(id: string, at: Date, vehicle: string, status: string, device: string, deviceId: string): void {
-  const e: Entry = { id, at: at.toISOString(), vehicle, status, device, deviceId };
+export function logReport(kind: ReportKind, id: string, at: Date, vehicle: string, status: string, device: string, deviceId: string): void {
+  const e: Entry = { id, at: at.toISOString(), vehicle, status, device, deviceId, kind };
   remember(e);
   if (!writable) return;
   queue = queue
@@ -102,11 +115,14 @@ export function logReport(id: string, at: Date, vehicle: string, status: string,
     .catch((err) => log.warn('ac device log write failed', { err: String(err) }));
 }
 
-export const deviceReportCount = (deviceId: string): number => byDevice.get(canonicalDevice(deviceId))?.length ?? 0;
+const mineOf = (deviceId: string, kind: ReportKind): Entry[] =>
+  (byDevice.get(canonicalDevice(deviceId)) ?? []).filter((e) => e.kind === kind);
 
-/** The newest `limit` reports from a device, and how many in all. */
-export function deviceReports(deviceId: string, limit: number): { total: number; reports: Entry[] } {
-  const mine = byDevice.get(canonicalDevice(deviceId)) ?? [];
+export const deviceReportCount = (deviceId: string, kind: ReportKind): number => mineOf(deviceId, kind).length;
+
+/** The newest `limit` reports of one kind from a device, and how many in all. */
+export function deviceReports(deviceId: string, kind: ReportKind, limit: number): { total: number; reports: Entry[] } {
+  const mine = mineOf(deviceId, kind);
   return { total: mine.length, reports: mine.slice(-limit).reverse() };
 }
 
@@ -143,11 +159,11 @@ export async function forgetReport(id: string): Promise<void> {
 // The calendar day in Bucharest, "2026-10-12".
 const dayOf = (d: Date) => d.toLocaleDateString('en-CA', { timeZone: 'Europe/Bucharest' });
 
-/** What a device has reported today (Bucharest time): in all, and about one vehicle. */
-export function reportsToday(deviceId: string, vehicle: string, now = new Date()): { total: number; vehicle: number } {
+/** What a device has reported today (Bucharest time) of one kind: in all, and about one vehicle. */
+export function reportsToday(deviceId: string, kind: ReportKind, vehicle: string, now = new Date()): { total: number; vehicle: number } {
   const today = dayOf(now);
   let total = 0, same = 0;
-  const mine = byDevice.get(canonicalDevice(deviceId)) ?? [];
+  const mine = mineOf(deviceId, kind);
   // Newest last: walk back until yesterday.
   for (let i = mine.length - 1; i >= 0; i--) {
     if (dayOf(new Date(mine[i].at)) !== today) break;

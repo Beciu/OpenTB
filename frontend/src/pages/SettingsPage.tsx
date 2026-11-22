@@ -17,6 +17,7 @@ import { FeedbackForm, FeedbackList } from '../components/Feedback';
 import { useAdminMe } from '../lib/admin';
 import { AdminPeople } from '../components/AdminPeople';
 import { DeviceMessageAdmin } from '../components/DeviceMessages';
+import { UnknownVehicles } from '../components/UnknownVehicles';
 import { Changelog } from '../components/WhatsNew';
 
 type HorizonOpt = '1800' | '3600' | '7200' | '14400' | '28800';
@@ -41,6 +42,7 @@ const PAGES = {
   apis: { title: 'API status', icon: 'pulse', tint: 'var(--color-danger)' },
   feedback: { title: 'Bug reports and feedback', icon: 'inbox', tint: 'var(--color-primary)' },
   messages: { title: 'Message a device', icon: 'send', tint: 'var(--color-info)' },
+  vehicles: { title: 'Vehicles with no model', icon: 'bus', tint: 'var(--color-gold)' },
 } as const;
 type PageId = keyof typeof PAGES;
 const isPage = (p: string | undefined): p is PageId => !!p && p in PAGES;
@@ -49,7 +51,7 @@ const isPage = (p: string | undefined): p is PageId => !!p && p in PAGES;
 // and which device this is, then talking to us and about OpenTB.
 const ROOT_GROUPS: PageId[][] = [['arrivals', 'notifications', 'map'], ['appearance', 'device'], ['report', 'changelog', 'about']];
 // Shown after them, to admins only (lib/admin), under a note saying how.
-const ADMIN_PAGES: PageId[] = ['admins', 'apis', 'infostb', 'feedback', 'messages'];
+const ADMIN_PAGES: PageId[] = ['admins', 'apis', 'infostb', 'feedback', 'messages', 'vehicles'];
 
 // What the search finds: each row's title (as the page shows it, through
 // t()) and extra words people may type, in both languages.
@@ -85,6 +87,7 @@ const SEARCH: Array<{ page: PageId; title: string; kw?: string }> = [
   { page: 'infostb', title: 'info.stb limits', kw: 'throttle 412 token limit limite blocat admin' },
   { page: 'apis', title: 'API status', kw: 'down outage offline mo-bi info.stb gtfs cazut picat admin' },
   { page: 'feedback', title: 'Bug reports and feedback', kw: 'bug feedback report problema sugestie admin' },
+  { page: 'vehicles', title: 'Vehicles with no model', kw: 'fleet number range ranges.csv new vehicle model parc numar interval vehicul nou admin' },
   { page: 'messages', title: 'Message a device', kw: 'send gif picture notification friend mesaj trimite poza notificare prieten admin' },
   { page: 'map', title: 'Show data source overlay', kw: 'debug developer badge info.stb gtfs depanare' },
 ];
@@ -314,6 +317,7 @@ const ICON_PATHS: Record<string, string> = {
   gauge: 'M12 14l4-5M3.5 18a9 9 0 1 1 17 0M12 14h.01',
   inbox: 'M22 12h-6l-2 3h-4l-2-3H2M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11Z',
   shield: 'M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z',
+  bus: 'M8 6v6M15 6v6M2 12h19.6M18 18h3s.5-1.7.8-2.8c.1-.4.2-.8.2-1.2 0-.4-.1-.8-.2-1.2l-1.4-5C20.1 6.8 19.1 6 18 6H4a2 2 0 0 0-2 2v10h3M9 18h5M9 18a2 2 0 1 1-4 0a2 2 0 1 1 4 0M18 18a2 2 0 1 1-4 0a2 2 0 1 1 4 0',
   wrench: 'M14.7 6.3a4 4 0 0 0 5 5L21 13l-8 8-3-3 8-8M14.7 6.3 13 4.6a4 4 0 0 0-5.6 5.6L3 14.6 6.4 18l4.4-4.4',
   list: 'M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01',
   phone: 'M8 2h8a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2ZM11 18h2',
@@ -676,6 +680,7 @@ function SettingsSection({ page }: { page: PageId }) {
       {page === 'apis' && <ApiStatusPage />}
       {page === 'feedback' && <FeedbackList />}
       {page === 'messages' && <DeviceMessageAdmin />}
+      {page === 'vehicles' && <UnknownVehicles />}
     </>
   );
 }

@@ -3,7 +3,7 @@
 // AC `'unknown'` short-circuits the UI badge, so unclassifiable vehicles
 // and metros (acTracking disabled) both render cleanly without lying.
 
-import { eq, and, lte, gte } from 'drizzle-orm';
+import { eq, and, lte, gte, sql } from 'drizzle-orm';
 import { db } from '../db/client.js';
 import {
   vehicleModels,
@@ -15,6 +15,8 @@ import {
   type VehicleClass,
   getPolicy,
 } from './dataPolicy.js';
+import { climateMode } from './weather.js';
+import { registryPlate } from './fleetRegistry.js';
 
 // Per-vehicle AC verdict. Distinguishes three orthogonal facts that the
 // old `available | unavailable | unknown` collapsed into one:
@@ -50,6 +52,39 @@ export type VehicleInfo = {
   model: string;
   class: VehicleClass;
 };
+
+// Every vehicle the register has seen under a fleet number, for finding
+// one by number, line, type or model (the plates page). `live`: seen in the
+// last LIVE_MS, so `line` is the line it runs now; else its last line.
+export type CatalogVehicle = { fleet: string; model: string | null; class: VehicleClass; line: string | null; live: boolean; plate: string | null };
+const LIVE_MS = 10 * 60_000;
+let catalog: { at: number; rows: CatalogVehicle[] } | null = null;
+export async function vehicleCatalog(): Promise<CatalogVehicle[]> {
+  if (catalog && Date.now() - catalog.at < 60_000) return catalog.rows;
+  const r = await db.execute<{ fleet: string; model: string | null; tt: string | null; line: string | null; last: Date }>(sql`
+    SELECT f.fleet, COALESCE(m.model, r.model) AS model, COALESCE(m.transport_type, r.transport_type) AS tt,
+           f.last_line AS line, f.last_seen AS last
+    FROM fleet_seen f
+    LEFT JOIN vehicle_models m ON m.fleet_no = (f.fleet::int)::text
+    LEFT JOIN LATERAL (SELECT model, transport_type FROM vehicle_ranges
+                       WHERE f.fleet::int BETWEEN min_fleet AND max_fleet LIMIT 1) r ON true
+    WHERE f.fleet ~ '^[0-9]{1,5}$' AND f.fleet::int > 0`);
+  const now = Date.now();
+  const rows = r.rows.map((x) => {
+    const fleet = String(Number(x.fleet));
+    const tt = x.tt;
+    return {
+      fleet,
+      model: x.model,
+      class: tt ? transportToClass(tt) : 'unknown' as VehicleClass,
+      line: x.line,
+      live: now - new Date(x.last).getTime() < LIVE_MS,
+      plate: registryPlate(x.fleet) ?? registryPlate(fleet),
+    };
+  });
+  catalog = { at: now, rows };
+  return rows;
+}
 
 function transportToClass(t: string | null | undefined): VehicleClass {
   switch ((t ?? '').toLowerCase()) {
@@ -102,10 +137,15 @@ export async function lookupVehicle(fleetNo: number | null | undefined): Promise
 //
 // Reports beat model spec — a user-confirmed state is the most recent
 // real-world signal we have for the specific vehicle.
+//
+// While it's cold (weather.climateMode() is 'heat') the same five states
+// describe heating instead, from the heating reports: every vehicle has
+// heating ('equipped') unless the reports say otherwise.
 export async function resolveAc(
   fleetNo: number | null | undefined,
   info: VehicleInfo,
 ): Promise<AcStatus> {
+  if (climateMode() === 'heat') return resolveHeat(fleetNo);
   if (getPolicy(info.class).acTracking === 'disabled') return 'unknown';
   if (info.model === 'Unknown') return 'unknown';
 
@@ -113,7 +153,7 @@ export async function resolveAc(
     const reports = await db
       .select({ status: acReports.status })
       .from(acReports)
-      .where(eq(acReports.vehicleId, String(fleetNo)))
+      .where(and(eq(acReports.vehicleId, String(fleetNo)), eq(acReports.kind, 'ac')))
       .limit(1);
     if (reports[0]) {
       return reports[0].status === 'functional' ? 'reported_functional' : 'reported_broken';
@@ -126,6 +166,18 @@ export async function resolveAc(
   // Model exists in vehicle_models/ranges but isn't in model_attributes —
   // we don't actually know whether it has AC.
   return 'unknown';
+}
+
+async function resolveHeat(fleetNo: number | null | undefined): Promise<AcStatus> {
+  if (fleetNo != null) {
+    const reports = await db
+      .select({ status: acReports.status })
+      .from(acReports)
+      .where(and(eq(acReports.vehicleId, String(fleetNo)), eq(acReports.kind, 'heat')))
+      .limit(1);
+    if (reports[0]) return reports[0].status === 'functional' ? 'reported_functional' : 'reported_broken';
+  }
+  return 'equipped';
 }
 
 // Whether a model carries AC per modele.csv; null when it isn't listed.

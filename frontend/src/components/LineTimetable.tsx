@@ -319,7 +319,7 @@ export function TimetableSheet({ ariaLabel, accent, badge, title, onClose, contr
                 <p className="leading-tight flex items-center flex-wrap gap-x-2">
                   {next.tag && <LineTag tag={next.tag} big />}
                   <span className="text-[24px] font-extrabold tabular-nums text-[color:var(--color-text-1)]">
-                    {wait <= 0 ? t('now') : wait < 60 ? t('in {n} min', { n: wait }) : clock(next)}
+                    {wait <= 0 ? t('now') : wait < 60 ? t('in {n} min', { n: wait - 1 }) : clock(next)}
                   </span>
                   {wait > 0 && wait < 60 && (
                     <span className="text-[14px] font-semibold tabular-nums text-[color:var(--color-text-2)]">{t('at {time}', { time: clock(next) })}</span>

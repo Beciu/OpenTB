@@ -50,7 +50,8 @@ function snapshot(): Snapshot {
 
 function valid(snap: unknown): snap is Snapshot {
   const s = snap as Snapshot | null;
-  return !!s && typeof s.at === 'number' && !!s.data && typeof s.data === 'object';
+  // A copy from the future would win over every later change for good.
+  return !!s && typeof s.at === 'number' && s.at <= Date.now() + 5 * 60_000 && !!s.data && typeof s.data === 'object';
 }
 
 /** Puts a newer copy in place of this one: keys it lacks go too. */

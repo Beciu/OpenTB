@@ -59,7 +59,9 @@ services:
       # cooldown. Single-worker → cooldown release is sequential, no burst.
       INFO_STB_WORKERS: ${INFO_STB_WORKERS:-1}
     ports:
-      - "${BACKEND_PORT:-3000}:3000"
+      # 127.0.0.1 only: riders reach the API through the frontend's nginx,
+      # which tells the backend who the visitor is (TRUSTED_PROXY_HOPS).
+      - "127.0.0.1:${BACKEND_PORT:-3000}:3000"
     volumes:
       # Files for the server's owner, kept outside the database: the AC
       # reports by device (local-data/ac-reports-by-device.csv).

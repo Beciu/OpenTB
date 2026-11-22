@@ -229,6 +229,7 @@ export type RouteVehicle = {
   passenger_sensor: EquipmentStatus;
   on_board: number | null;
   ac: AcStatus;
+  plate?: string;
 };
 
 // `vehicles: null` ⇔ the route's class doesn't support live vehicles

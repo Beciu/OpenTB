@@ -68,7 +68,17 @@ public class MainActivity extends Activity {
     };
     private String base;          // the server address in use
     private String currentUrl;    // the page showing now
+    private boolean blanked;      // showing about:blank: no address proved to be the server (connect)
     private String openPath;      // a page to open next (from a notification)
+
+    // A path from an intent, without any #fragment: the page reads its own
+    // commands (#opentb-state=, #opentb-id=) from there, and only the app
+    // may add them.
+    private static String pathOnly(String p) {
+        if (p == null || !p.startsWith("/")) return null;
+        int i = p.indexOf('#');
+        return i >= 0 ? p.substring(0, i) : p;
+    }
     private String adminLink;     // an admin link code to hand the page (opentb://admin-link)
     private boolean sentName;     // the phone's name went to the page
     private boolean canGoBack;
@@ -108,7 +118,7 @@ public class MainActivity extends Activity {
         ConnectivityManager cm = getSystemService(ConnectivityManager.class);
         if (cm != null) cm.registerDefaultNetworkCallback(netCallback);
 
-        openPath = getIntent().getStringExtra(PushCheck.EXTRA_PATH);
+        openPath = pathOnly(getIntent().getStringExtra(PushCheck.EXTRA_PATH));
         adminLink = adminLinkCode(getIntent());
         if (adminLink != null) openPath = ADMIN_PAGE;
         if (ServerPrefs.configured(this)) { startBrowser(); connect(true); }
@@ -175,7 +185,7 @@ public class MainActivity extends Activity {
             else { adminLink = code; openPath = ADMIN_PAGE; }
             return;
         }
-        String path = intent.getStringExtra(PushCheck.EXTRA_PATH);
+        String path = pathOnly(intent.getStringExtra(PushCheck.EXTRA_PATH));
         if (path != null && path.startsWith("/") && session != null && base != null) session.loadUri(base + path);
     }
 
@@ -303,11 +313,24 @@ public class MainActivity extends Activity {
         io.execute(() -> {
             String picked = ServerPrefs.pick(this);
             main.post(() -> {
+                if (picked == null) {
+                    // No address proves to be this app's server: leave the
+                    // page (its calls would go to whatever answers) and say why.
+                    if (offline.getVisibility() != View.VISIBLE) {
+                        if (openPath == null && base != null) openPath = pathOf(currentUrl, base);
+                        base = null;    // nothing (an admin link, a notification) goes to it now
+                        blanked = true;
+                        session.loadUri("about:blank");
+                        showOffline();
+                    }
+                    return;
+                }
                 boolean changed = !picked.equals(base);
                 if (!force && !changed && offline.getVisibility() != View.VISIBLE) return;
                 String path = openPath != null && openPath.startsWith("/") ? openPath : pathOf(currentUrl, base);
                 openPath = null;
                 base = picked;
+                blanked = false;
                 offline.setVisibility(View.GONE);
                 showLoading();
                 // The #fragment never reaches the server. The first page of
@@ -358,10 +381,12 @@ public class MainActivity extends Activity {
         String home = ServerPrefs.home(this), net = ServerPrefs.net(this);
         io.execute(() -> {
             boolean online = hasConnection();
+            boolean wrong = online && (ServerPrefs.wrongServer(this, home, 2000) || ServerPrefs.wrongServer(this, net, 5000));
             boolean homeOk = online && ServerPrefs.reachable(home, 2000);
             boolean netOk = online && !homeOk && ServerPrefs.reachable(net, 5000);
             String msg;
             if (!online) msg = getString(R.string.offline_no_network);
+            else if (wrong) msg = getString(R.string.offline_wrong_server);
             else if (homeOk || netOk) msg = getString(R.string.offline_page);
             else if (!home.isEmpty() && net.isEmpty()) msg = getString(R.string.offline_home_only, home);
             else if (!home.isEmpty()) msg = getString(R.string.offline_both, net);
@@ -612,7 +637,8 @@ public class MainActivity extends Activity {
     private class Progress implements GeckoSession.ProgressDelegate {
         @Override
         public void onPageStop(GeckoSession s, boolean success) {
-            if (success) { offline.setVisibility(View.GONE); hideLoading(); }
+            // The blank page left behind by connect() keeps the offline screen up.
+            if (success && !blanked) { offline.setVisibility(View.GONE); hideLoading(); }
         }
     }
 

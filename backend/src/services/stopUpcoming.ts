@@ -320,6 +320,12 @@ const RETURN_MAX_M = 8_000;
 const RETURN_MATCH_BEFORE_S = 5 * 60;
 const RETURN_MATCH_AFTER_S = 25 * 60;
 const RETURN_PAD_S = 5 * 60;
+// The least a vehicle on its way back may be kept behind the one in front of
+// it. Every estimate is snapped to a whole minute by roundLikeInfoStb, so a
+// floor that only forbids arriving *earlier* lets the two land on the same
+// minute, and a stop list that prints minutes then shows two buses arriving
+// together. One minute apart is the least that still reads as two buses.
+const RETURN_MIN_GAP_S = 60;
 // A vehicle that has just reached the end of the other direction is turning
 // round for this short while; after that it is waiting out a layover and
 // markWaitingAtTerminus speaks for it (627 turns at once at Dristorului but
@@ -379,9 +385,15 @@ async function returningVehicles(
   const horizonEnd = 'mode' in options && options.mode === 'window'
     ? options.toUnix - nowUnix
     : options.horizonSeconds;
-  // Never ahead of a vehicle already on this direction.
+  // Never ahead of a vehicle already on this direction, and never level with
+  // one either: this vehicle has not turned round yet, so it cannot reach the
+  // stop in the same minute as one already on the road towards it.
+  // (19.11.2026: 627 towards Dristorului listed 4747 at 5 min, timed by
+  // info.stb, and 4853 at 5 min as well - still on the other direction, timed
+  // by our own estimate and clamped up onto the same minute by this floor.)
   let floor = 0;
   for (const u of upcoming) if (u.is_live && u.arriving_time != null) floor = Math.max(floor, u.arriving_time);
+  if (floor > 0) floor += RETURN_MIN_GAP_S;
   // The time from this direction's start to the stop, at the same pace for
   // the rest of the other direction: the estimator alone switches from
   // planned times to plain speed past the end of the run profile, and put
@@ -393,7 +405,7 @@ async function returningVehicles(
   for (const { v, toEnd, distance } of found) {
     const t = Math.max(etaEstimate.roundLikeInfoStb(fromStartEst.seconds + toEnd * pace), floor);
     if (t > horizonEnd) break;
-    floor = t;
+    floor = t + RETURN_MIN_GAP_S;      // and two of them may not share a minute either
     const fleetNum = parseInt(v.fleet, 10);
     const info = await lookupVehicle(Number.isFinite(fleetNum) ? fleetNum : null);
     const ac = await resolveAc(Number.isFinite(fleetNum) ? fleetNum : null, info);
@@ -770,6 +782,8 @@ async function addLiveEntries(
     const fleetNum = parseInt(grace, 10);
     const info = await lookupVehicle(Number.isFinite(fleetNum) ? fleetNum : null);
     const ac = await resolveAc(Number.isFinite(fleetNum) ? fleetNum : null, info);
+    // The plate too, or the card would ask riders for one it already has.
+    const plate = getPlate(options.datasetByThId?.get(grace)) ?? knownPlate(grace);
     upcoming.unshift({
       arriving_time: 0,
       arriving_unix: nowUnix,
@@ -779,6 +793,7 @@ async function addLiveEntries(
       passenger_sensor: resolvePassengerSensor(info),
       on_board: null,
       ac,
+      ...(plate ? { plate } : {}),
     });
   }
 }

@@ -417,6 +417,35 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/ErrorResponse' }
 
+  /api/v1/vehicles/catalog:
+    get:
+      tags: [ac-reports]
+      summary: Every vehicle seen under a fleet number
+      description: |
+        For finding a vehicle by number, line, type or model (the plates
+        page). `live` is true when the vehicle was seen in the last 10
+        minutes, so `line` is the line it runs now; otherwise `line` is
+        the last line it was seen on. Cached for 60 seconds.
+      responses:
+        '200':
+          description: The vehicles.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  vehicles:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        fleet: { type: string, example: '4728' }
+                        model: { type: string, nullable: true, example: M-Benz Citaro EURO 4 }
+                        class: { type: string, enum: [tram, trolleybus, bus, metro, rail, unknown] }
+                        line: { type: string, nullable: true, example: '385' }
+                        live: { type: boolean }
+                        plate: { type: string, nullable: true, example: B-123-ABC }
+
   /api/v1/vehicles/{fleet}/plate:
     post:
       tags: [ac-reports]
@@ -426,9 +455,12 @@ paths:
         such a vehicle is about to reach the stop). Needs the
         X-OpenTB-Device header. The same device can send again within 10
         minutes to change it; then the plate goes into
-        local-data/plate-reports.csv, and once 2 devices sent the same
-        plate it goes into the fleet register (cards, weekly workbook,
-        daily parc file). At most 20 a day per device.
+        local-data/plate-reports.csv. It goes into the fleet register
+        (cards, weekly workbook, daily parc file) once 2 devices sent the
+        same plate from 2 different places (addresses, kept only as a
+        keyed hash), each device seen on at least 2 days and first seen
+        48 hours ago or more. At most 20 a day per device and 40 a day
+        per address.
       parameters:
         - { name: fleet, in: path, required: true, schema: { type: string, pattern: '^[0-9]{1,5}$' } }
       requestBody:
@@ -466,8 +498,13 @@ paths:
         time-weighted majority of the last 14 days (weight halves every
         3 days, one vote per device per vehicle); too weak a majority is
         no verdict. Per device (`deviceId`) and calendar day in Bucharest:
-        at most 2 reports about one vehicle and 20 in all. Body is capped
-        at 4 KiB.
+        at most 2 reports about one vehicle and 20 in all; per address, 100
+        a day. Body is capped at 4 KiB.
+
+        Heating reports use this endpoint with `kind: heat` (see
+        GET /ac-reports/mode). They have their own votes, caps and lists.
+        A report without `kind` is an AC report. The GETs below take
+        `?kind=ac|heat`; without it they answer for the season's kind.
       requestBody:
         required: true
         content:
@@ -535,6 +572,26 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ErrorResponse' }
+
+  /api/v1/ac-reports/mode:
+    get:
+      tags: [ac-reports]
+      summary: Whether reports are about the AC or the heating today
+      description: |
+        `heat` while the median of today's 24 hourly temperatures in
+        Bucharest is below `heat_below_c`, otherwise `ac`. The app shows
+        the Heating tab in `heat` mode.
+      responses:
+        '200':
+          description: Today's mode.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  mode: { type: string, enum: [ac, heat] }
+                  median_c: { type: number, nullable: true, example: 8.4 }
+                  heat_below_c: { type: number, example: 18 }
 
   /api/v1/ac-reports/counts:
     get:
@@ -820,6 +877,30 @@ paths:
                   last_read: { type: object, nullable: true }
                   worst_case_bytes: { type: integer }
                   relays: { type: object }
+
+  /api/v1/server/identity:
+    get:
+      summary: Prove which server this is (for the Android app)
+      description: |
+        Signs `"opentb-server-identity:" + nonce` with the server's own key
+        (ECDSA P-256, SHA-256; kept in local-data/server-identity-key.pem).
+        The Android app keeps the key it saw first and opens an address
+        only when the server there proves that key. A lost key file means
+        a new key: the apps refuse this server until their addresses are
+        saved again.
+      parameters:
+        - { name: nonce, in: query, required: true, schema: { type: string, pattern: '^[0-9a-f]{32,128}$' } }
+      responses:
+        '200':
+          description: The public key and the signature.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  key: { type: string, description: 'Public key, SPKI DER, base64.' }
+                  sig: { type: string, description: 'Signature, DER, base64.' }
+        '400': { description: 'BAD_NONCE.' }
 
   /api/v1/app/latest:
     get:
@@ -1510,3 +1591,8 @@ components:
         status:
           type: string
           enum: [functional, broken]
+        kind:
+          type: string
+          enum: [ac, heat]
+          default: ac
+          description: Whether the report is about the AC or the heating.

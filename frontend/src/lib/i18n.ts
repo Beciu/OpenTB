@@ -193,6 +193,18 @@ const RO: Record<string, string> = {
     'Logo-ul aplicației: în aplicația Android, butonul Repornește OpenTB schimbă imediat pictograma de pe ecranul principal. Pe site, Setările explică cum schimbă telefonul pictograma.',
   'Just added': 'Adăugat acum',
   'For administrators': 'Pentru administratori',
+  'When it is cold outside, the AC tab becomes the Heating tab. Report whether a vehicle’s heating works, the same way as the AC. Heating and AC reports are kept apart.':
+    'Când e frig afară, fila AC devine fila Încălzire. Spune dacă merge încălzirea într-un vehicul, la fel ca la AC. Rapoartele de încălzire și cele de AC sunt separate.',
+  'You can now add the registration plate of any vehicle, not only one coming to your stop. Search by vehicle number, line, type or model: the other fields fill themselves in when only one answer fits. Open it from a vehicle card with no plate (“Add it”) or from the Heating tab.':
+    'Acum poți adăuga numărul de înmatriculare al oricărui vehicul, nu doar al celui care vine în stație. Caută după numărul vehiculului, linie, tip sau model: celelalte câmpuri se completează singure când se potrivește un singur răspuns. Deschide pagina din fișa unui vehicul fără număr („Adaugă-l”) sau din fila Încălzire.',
+  'A new plate shows for everyone once two people in different places send it.':
+    'Un număr nou apare pentru toți după ce îl trimit două persoane din locuri diferite.',
+  'Arrival times now show one minute less, so a vehicle about a minute away shows 0 min. “Now” still means it is at the stop.':
+    'Timpii de sosire arată acum cu un minut mai puțin, așa că un vehicul aflat la aproximativ un minut distanță arată 0 min. „Acum” înseamnă în continuare că vehiculul e în stație.',
+  'Fixed 18 vulnerabilities, added 12 improvements and 3 bug fixes.':
+    'Am reparat 18 vulnerabilități și am adăugat 12 îmbunătățiri și 3 remedieri de erori.',
+  'OpenTB now asks before it replaces an admin key already on this device.':
+    'OpenTB întreabă acum înainte să înlocuiască o cheie de administrator existentă pe acest dispozitiv.',
   'The vehicle card now shows the vehicle’s registration plate, when it is known.':
     'Fișa vehiculului afișează acum numărul de înmatriculare, atunci când este cunoscut.',
   'Vehicles that will reach your stop after turning around at the end of the line are now marked on the map with a dashed line. The dashes adjust to the zoom level, so the route stays easy to follow.':
@@ -608,10 +620,31 @@ const RO: Record<string, string> = {
   'From the OpenTB folder (Kubernetes):': 'Din folderul OpenTB (Kubernetes):',
   'Copy': 'Copiază',
   'Copied': 'Copiat',
-  'Sharing goes through public Nostr relays: this server sends a signed summary of its AC votes and reads the other servers’. Only vehicle numbers and vote totals go out, never who reported.':
-    'Partajarea merge prin releuri Nostr publice: serverul trimite un rezumat semnat al voturilor de AC și le citește pe ale celorlalte. Se trimit doar numerele vehiculelor și totalurile, niciodată cine a raportat.',
+  'Sharing goes through public Nostr relays: this server sends a signed summary of its AC and heating votes and reads the other servers’. Only vehicle numbers and vote totals go out, never who reported.':
+    'Partajarea merge prin releuri Nostr publice: serverul trimite un rezumat semnat al voturilor de AC și de încălzire și le citește pe ale celorlalte. Se trimit doar numerele vehiculelor și totalurile, niciodată cine a raportat.',
   'This server’s key:': 'Cheia acestui server:',
   'AC reports': 'Rapoarte AC',
+  // --- Heating (lib/climate: while today's median is below 18 °C)
+  'Heating': 'Încălzire',
+  'Heating confirmed': 'Încălzire confirmată',
+  'Heating broken': 'Încălzire defectă',
+  'Heating working': 'Încălzire funcțională',
+  'No heating': 'Fără încălzire',
+  'Has heating': 'Are încălzire',
+  // --- Vehicle card (VehicleInfoPanel)
+  'Arrives': 'Sosește',
+  'Distance': 'Distanță',
+  'No heating data for this vehicle': 'Nu avem date despre încălzire pentru acest vehicul',
+  'Was the heating actually broken on this trip?': 'Încălzirea chiar era defectă în această cursă?',
+  'Was the heating actually working on this trip?': 'Încălzirea chiar funcționa în această cursă?',
+  'Report heating status': 'Raportează starea încălzirii',
+  'Tell others if the heating works': 'Spune-le celorlalți dacă merge încălzirea',
+  'Is the heating broken, or working after all? Send the vehicle number. Each report is a vote, and the heating badge shows what most people said in the last few days.':
+    'Încălzirea e defectă sau merge totuși? Trimite numărul vehiculului. Fiecare raport e un vot. Eticheta de încălzire arată ce au spus cei mai mulți în ultimele zile.',
+  'Heating reports': 'Rapoarte de încălzire',
+  'Heating reports from other servers': 'Rapoarte de încălzire de pe alte servere',
+  'On cold days, when the day’s typical temperature in Bucharest is below 18 °C, the AC tab becomes the Heating tab and the snowflake becomes heat waves. Heating reports work the same way.':
+    'În zilele reci, când temperatura obișnuită a zilei în București e sub 18 °C, fila AC devine fila Încălzire, iar fulgul devine valuri de căldură. Rapoartele de încălzire funcționează la fel.',
   'Your device’s name': 'Numele dispozitivului tău',
   'Server address': 'Adresa serverului',
   'App updates': 'Actualizări aplicație',
@@ -656,7 +689,16 @@ const RO: Record<string, string> = {
   'Vehicle {fleet}': 'Vehiculul {fleet}',
   'on, reconnecting to the relays…': 'pornit, se reconectează la releuri…',
   'on, connecting…': 'pornit, se conectează…',
-  '{n}/{total} relays connected': '{n}/{total} releuri conectate',
+  'Vehicles with no model': 'Vehicule fără model',
+  'Fleet numbers seen live that have no model, grouped by nearby numbers. The newest are first. Add a range to data/ranges.csv to give them a model and AC information.':
+    'Numere de parc văzute în trafic care nu au model, grupate după numerele apropiate. Cele mai noi sunt primele. Adaugă un interval în data/ranges.csv ca să primească model și informații despre AC.',
+  'Every vehicle seen has a model.': 'Toate vehiculele văzute au model.',
+  '1 vehicle': '1 vehicul',
+  '{n} vehicles': '{n:de} vehicule',
+  'Lines: {lines}': 'Linii: {lines}',
+  'First seen {first} · last seen {last}': 'Văzut prima dată {first} · ultima dată {last}',
+  'last sent at {time} to {n}/{total} relays': 'ultima trimitere la {time}, către {n}/{total} releuri',
+  '{n} requests since {time}': '{n:de} cereri din {time}',
   'API status': 'Starea API-urilor',
   'Right now': 'Acum',
   'Works': 'Răspunde',
@@ -890,6 +932,26 @@ const RO: Record<string, string> = {
   'Where there is room, vehicle cards show every detail, even with no data: Unknown AC, unknown passengers, unknown plate. On small screens, or with this off, they show only what is known.':
     'Unde e loc, cardurile vehiculelor arată toate detaliile, chiar și fără date: AC necunoscut, călători necunoscuți, număr de înmatriculare necunoscut. Pe ecrane mici sau cu opțiunea oprită, arată doar ce se știe.',
   'Unknown plate': 'Număr necunoscut',
+  'Add it': 'Adaugă-l',
+  'Add a registration plate': 'Adaugă un număr de înmatriculare',
+  'Find the vehicle, then type the number on its plate': 'Caută vehiculul, apoi scrie numărul de pe plăcuță',
+  'Fill in what you know. A field fills itself in when only one answer fits the others.': 'Completează ce știi. Un câmp se completează singur când se potrivește un singur răspuns.',
+  'Found automatically: {value}': 'Găsit automat: {value}',
+  'Any': 'Oricare',
+  'e.g. 385': 'de ex. 385',
+  'Only vehicles without a plate': 'Doar vehiculele fără număr',
+  '#{fleet} already has the plate {plate}.': 'Vehiculul #{fleet} are deja numărul {plate}.',
+  'Could not load the vehicles.': 'Nu s-au putut încărca vehiculele.',
+  'Loading vehicles…': 'Se încarcă vehiculele…',
+  'No vehicle matches': 'Niciun vehicul nu se potrivește',
+  '1 vehicle matches': 'Se potrivește 1 vehicul',
+  '{n} vehicles match': 'Se potrivesc {n} vehicule',
+  'showing the first {n}': 'se văd primele {n}',
+  'now on line {line}': 'acum pe linia {line}',
+  'last seen on line {line}': 'văzut ultima dată pe linia {line}',
+  'no plate yet': 'fără număr',
+  'Plate of #{fleet}:': 'Numărul de înmatriculare al vehiculului #{fleet}:',
+  'Know the plate of a vehicle with no plate in OpenTB?': 'Știi numărul de înmatriculare al unui vehicul care nu-l are în OpenTB?',
   'Passengers on board not known': 'Nu se știe câți călători sunt la bord',
   'Unknown model': 'Model necunoscut',
   'Filled in: {line} #{fleet} is next to you. Check the number inside the vehicle.':

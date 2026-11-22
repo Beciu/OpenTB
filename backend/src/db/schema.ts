@@ -300,16 +300,19 @@ export const seedMeta = pgTable('seed_meta', {
 
 /* --------------------------- Operator-managed --------------------------- */
 
-// Current AC verdict per vehicle, worked out from ac_report_events by
-// services/acVotes (a recent, time-weighted majority). One row per
-// vehicle with a verdict; reported_at is the newest report behind it.
+// Current AC (or heating) verdict per vehicle, worked out from
+// ac_report_events by services/acVotes (a recent, time-weighted majority).
+// One row per vehicle and kind with a verdict; reported_at is the newest
+// report behind it. kind: 'ac' or 'heat' (migration 0012).
 export const acReports = pgTable(
   'ac_reports',
   {
-    vehicleId: text('vehicle_id').primaryKey(),
+    vehicleId: text('vehicle_id').notNull(),
+    kind: text('kind').notNull().default('ac'),
     status: text('status').notNull(), // 'functional' | 'broken'
     reportedAt: timestamp('reported_at', { withTimezone: true }).notNull().defaultNow(),
   },
+  (t) => [primaryKey({ columns: [t.vehicleId, t.kind] })],
 );
 
 // Every community AC report, kept individually so the verdict can be a
@@ -322,6 +325,7 @@ export const acReportEvents = pgTable(
   {
     id: uuid('id').primaryKey().defaultRandom(),
     vehicleId: text('vehicle_id').notNull(),
+    kind: text('kind').notNull().default('ac'), // 'ac' | 'heat'
     status: text('status').notNull(), // 'functional' | 'broken'
     reportedAt: timestamp('reported_at', { withTimezone: true }).notNull().defaultNow(),
     origin: text('origin').notNull(),
@@ -338,13 +342,15 @@ export const acReportEvents = pgTable(
 // summary's own time (unix s), `totals` its per-vehicle votes as
 // { fleet: [score, people, newest unix s] }, `first_seen_at` when this
 // server first heard from it (services/syncPolicy's waiting period).
+// One per server and kind ('ac' or 'heat').
 export const acRemoteSummaries = pgTable('ac_remote_summaries', {
-  pubkey: text('pubkey').primaryKey(),
+  pubkey: text('pubkey').notNull(),
+  kind: text('kind').notNull().default('ac'),
   createdAt: bigint('created_at', { mode: 'number' }).notNull(),
   totals: jsonb('totals').notNull(),
   receivedAt: timestamp('received_at', { withTimezone: true }).notNull().defaultNow(),
   firstSeenAt: timestamp('first_seen_at', { withTimezone: true }).notNull().defaultNow(),
-});
+}, (t) => [primaryKey({ columns: [t.pubkey, t.kind] })]);
 
 // Small per-server values made once by migration 0004: server_id (this
 // server's identity in shared AC reports) and reporter_salt.

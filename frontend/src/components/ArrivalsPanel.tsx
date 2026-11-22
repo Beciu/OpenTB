@@ -9,7 +9,7 @@ import { fetchAlerts, postPlate } from '../api';
 import { hasEta, lineKey, visibleLines } from '../lib/arrivals';
 import { groupArrivalLines, lineHref } from '../lib/lineGroups';
 import { alertText } from '../lib/alertText';
-import { formatDistance, formatEta, formatRelativeDate } from '../format';
+import { etaMinutes, formatDistance, formatEta, formatRelativeDate } from '../format';
 import { useT, vehicleClassLabel, useLang, useLocale, type Translate } from '../lib/i18n';
 import { useSettings } from '../store';
 import { VehicleGlyph } from './VehicleGlyph';
@@ -627,7 +627,7 @@ function LineBlock({ line, notice, t }: { line: ArrivalLine; notice: LineNotice 
   const href = lineHref(line);
 
   // "4, 12, 17 min": the next three, as NexTB lists them.
-  const mins = items.slice(0, 3).map((u) => Math.max(0, Math.round((u.arriving_time ?? 0) / 60)));
+  const mins = items.slice(0, 3).map((u) => etaMinutes(u.arriving_time ?? 0));
   const summary = mins.length ? `${mins.join(', ')} min` : '-';
   const firstLive = items[0]?.is_live ?? false;
 
@@ -776,8 +776,12 @@ function VehicleCard({ entry, line, t }: { entry: UpcomingEntry; line: ArrivalLi
   const onPick = pick && entry.fleet && (!pick.can || pick.can(line, entry.fleet))
     ? () => pick.go(line, entry.fleet!) : null;
   const pickLabel = entry.fleet ? t('Show #{fleet} on the map', { fleet: entry.fleet }) : undefined;
+  // A plate seen once for this vehicle stays shown, so one answer that
+  // lacks it doesn't flash the "type the plate" box.
+  if (entry.fleet && entry.plate) seenPlates.set(entry.fleet, entry.plate);
+  const plate = entry.plate ?? (entry.fleet ? seenPlates.get(entry.fleet) : undefined);
   // Close to the stop with no plate on record: the rider can read it off.
-  const askPlate = !!entry.fleet && !entry.plate && !entry.returning
+  const askPlate = !!entry.fleet && !plate && !entry.returning
     && entry.arriving_time != null && entry.arriving_time <= PLATE_ASK_S;
   return (
     <>
@@ -844,9 +848,9 @@ function VehicleCard({ entry, line, t }: { entry: UpcomingEntry; line: ArrivalLi
             </span>
           )}
         </div>
-        <span className={shown(!entry.plate, 'flex')}>
-          {entry.plate
-            ? <Plate text={entry.plate} t={t} />
+        <span className={shown(!plate, 'flex')}>
+          {plate
+            ? <Plate text={plate} t={t} />
             : (
               <span className="h-[20px] px-2 inline-flex items-center rounded-[4px] border border-dashed border-[color:var(--color-line)] text-[11px] text-[color:var(--color-text-3)]">
                 {t('Unknown plate')}
@@ -862,6 +866,8 @@ function VehicleCard({ entry, line, t }: { entry: UpcomingEntry; line: ArrivalLi
 
 // Asked within this many seconds of the vehicle reaching the stop.
 const PLATE_ASK_S = 180;
+// Plates seen in this session, by fleet number (see askPlate).
+const seenPlates = new Map<string, string>();
 // Plates this device sent, by fleet number, and until when it can change
 // them (the server's 10 minutes, backend services/plateReports). Kept in
 // storage so the vehicle isn't asked about again after a reload; a device
@@ -881,7 +887,7 @@ function saveSent(fleet: string, plate: string, until: number): void {
   } catch { /* storage off: asked again after a reload */ }
 }
 
-function PlatePrompt({ fleet, t }: { fleet: string; t: Translate }) {
+export function PlatePrompt({ fleet, t, label }: { fleet: string; t: Translate; label?: string }) {
   const [sent, setSent] = useState(() => readSent()[fleet] ?? null);
   const [value, setValue] = useState(sent?.plate ?? '');
   const [editing, setEditing] = useState(!sent);
@@ -931,7 +937,7 @@ function PlatePrompt({ fleet, t }: { fleet: string; t: Translate }) {
     <li className="px-3.5 py-2 rounded-[12px] border border-dashed border-[color:var(--color-line)]">
       <form onSubmit={send} className="flex flex-wrap items-center gap-2">
         <label htmlFor={`plate-${fleet}`} className="basis-full text-[12px] text-[color:var(--color-text-2)]">
-          {t('We don’t know the plate of #{fleet}. Can you read it when it arrives?', { fleet })}
+          {label ?? t('We don’t know the plate of #{fleet}. Can you read it when it arrives?', { fleet })}
         </label>
         <input
           id={`plate-${fleet}`}

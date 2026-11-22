@@ -66,9 +66,13 @@ export function canonicalDevice(id: string): string {
 
 export const onDeviceAlias = (fn: (oldId: string, newId: string) => void) => { aliasListeners.push(fn); };
 
+/** Whether aliasDevice(oldId, newId) would take the handover. */
+export const canAlias = (oldId: string, newId: string): boolean =>
+  oldId.startsWith('w') && newId.startsWith('a') && !aliases.has(oldId);
+
 /** A browser id handed over to an Android app id; false when not allowed. */
 export function aliasDevice(oldId: string, newId: string): boolean {
-  if (!oldId.startsWith('w') || !newId.startsWith('a') || aliases.has(oldId)) return false;
+  if (!canAlias(oldId, newId)) return false;
   aliases.set(oldId, newId);
   for (const fn of aliasListeners) fn(oldId, newId);
   if (writable) {

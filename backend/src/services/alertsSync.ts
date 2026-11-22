@@ -32,7 +32,20 @@ export function alertsPolledAt(): number {
   return polledAt;
 }
 
+// One poll at a time: a slow upstream must not pile polls up.
+let polling = false;
+
 async function pollOnce(): Promise<void> {
+  if (polling) return;
+  polling = true;
+  try {
+    await pollBody();
+  } finally {
+    polling = false;
+  }
+}
+
+async function pollBody(): Promise<void> {
   polledAt = Date.now();
   let body: StbAlertsResponse;
   try {

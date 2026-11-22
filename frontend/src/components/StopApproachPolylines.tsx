@@ -80,44 +80,17 @@ export function StopApproachPolylines({ stop, vehicles, getShape, shapesVersion 
 
     const group = L.layerGroup();
     let anyAdded = false;
-    // Dashed first, so the solid slices sit on top where they meet.
-    const dashed: { lines: L.Polyline[]; points: LatLon[] }[] = [];
-    for (const r of returningPaths(stop, vehicles, getShape)) {
-      const lines: L.Polyline[] = [];
-      for (const [points, side] of [[r.there, 1], [r.back, 0]] as const) {
-        if (points.length < 2) continue;
-        lines.push(new RibbonLine(points, {
-          color: r.color,
-          weight: 4,
-          opacity: 0.95,
-          lineCap: 'butt',
-          normals: side ? rightNormals(points) : points.map(() => [0, 0]),
-          slots: points.map(() => side),
-          spacing: STRIPE_SPACING,
-          renderer: rendererRef.current ?? undefined,
-          className: 'opentb-route-line',
-          interactive: false,
-        }).addTo(group));
-        anyAdded = true;
-      }
-      dashed.push({ lines, points: [...r.there, ...r.back] });
-    }
-    // Road-marking dashes sized to the path as seen now: longer when much
-    // of it is on screen and zoomed in, shorter when little shows or
-    // zoomed out over a dense street map.
-    const fitDashes = () => {
-      for (const d of dashed) {
-        const dash = roadDash(visibleLength(map, d.points), map.getZoom());
-        for (const l of d.lines) l.setStyle({ dashArray: `${dash} ${Math.round(dash * 0.7)}` });
-      }
-    };
-    fitDashes();
-    map.on('moveend', fitDashes);
-    for (const r of layApproach(stop, vehicles, getShape)) {
-      new RibbonLine(r.points, {
+    // Solid approach paths and the dashed paths of vehicles that turn round
+    // first are laid out together: every path gets its own stripe where
+    // they share a street (two dashed paths of one line too), as on a
+    // transit map, instead of one hiding the other.
+    const dashed: { line: L.Polyline; points: LatLon[] }[] = [];
+    for (const r of layAll(stop, vehicles, getShape)) {
+      const line = new RibbonLine(r.points, {
         color: r.color,
         weight: SLICE_WEIGHT,
         opacity: 1,
+        lineCap: r.dashed ? 'butt' : 'round',
         normals: r.normals,
         slots: r.slots,
         spacing: STRIPE_SPACING,
@@ -125,8 +98,20 @@ export function StopApproachPolylines({ stop, vehicles, getShape, shapesVersion 
         className: 'opentb-route-line',
         interactive: false,
       }).addTo(group);
+      if (r.dashed) dashed.push({ line, points: r.points });
       anyAdded = true;
     }
+    // Short road-marking dashes, sized to the zoom and to how much of the
+    // path shows, so a turning-round path always reads as dashed.
+    const fitDashes = () => {
+      const zoom = map.getZoom();
+      for (const d of dashed) {
+        const dash = roadDash(visibleLength(map, d.points), zoom);
+        d.line.setStyle({ dashArray: `${dash} ${Math.max(3, Math.round(dash * 0.6))}` });
+      }
+    };
+    fitDashes();
+    map.on('moveend', fitDashes);
 
     if (anyAdded) {
       group.addTo(map);
@@ -146,12 +131,12 @@ export function StopApproachPolylines({ stop, vehicles, getShape, shapesVersion 
 }
 
 // Dash length in px for a dashed path with `px` of it on screen at
-// `zoom`: about a twelfth of the visible part, so even a short stretch
-// shows several dashes; never under 6 (still a dash, not a dot) and never
-// over a cap that grows from 9 at zoom 12 to 22 from zoom 16.
+// `zoom`: about a twentieth of the visible part, so even a short stretch
+// shows several dashes; never under 4 (still a dash, not a dot) and never
+// over a cap that grows from 6 at zoom 12 to 12 from zoom 16.
 export function roadDash(px: number, zoom: number): number {
-  const cap = Math.min(22, Math.max(9, 9 + (zoom - 12) * 3.25));
-  return Math.round(Math.min(cap, Math.max(6, px / 12)));
+  const cap = Math.min(12, Math.max(6, 6 + (zoom - 12) * 1.5));
+  return Math.round(Math.min(cap, Math.max(4, px / 20)));
 }
 
 // On-screen length of the parts of the path inside the map view.
@@ -166,14 +151,13 @@ function visibleLength(map: L.Map, points: LatLon[]): number {
 }
 
 // A vehicle still finishing the other direction, dashed: from it to that
-// direction's end, one stripe to the right of its travel (its side of the
-// road), then from this direction's start to the stop.
+// direction's end, then from this direction's start to the stop.
 export function returningPaths(
   stop: { lat: number; lon: number },
   vehicles: ApproachingVehicle[],
   getShape: (routeId: string) => RouteShapeResponse | null,
-): { color: string; there: LatLon[]; back: LatLon[] }[] {
-  const out: { color: string; there: LatLon[]; back: LatLon[] }[] = [];
+): { color: string; modeColor: string; routeName: string; there: LatLon[]; back: LatLon[] }[] {
+  const out: { color: string; modeColor: string; routeName: string; there: LatLon[]; back: LatLon[] }[] = [];
   for (const v of vehicles) {
     if (!v.returning) continue;
     const shape = getShape(v.route_id);
@@ -185,21 +169,11 @@ export function returningPaths(
     const start = projectOntoPolyline(next[0], next);
     const at = projectOntoPolyline([stop.lat, stop.lon], next);
     if (!from || !end || !start || !at) continue;
-    out.push({ color: v.line_color, there: slicePolyline(now, from, end), back: [...slicePolyline(next, start, at), [stop.lat, stop.lon]] });
+    out.push({ color: v.line_color, modeColor: v.mode_color ?? v.line_color, routeName: v.route_name, there: slicePolyline(now, from, end), back: [...slicePolyline(next, start, at), [stop.lat, stop.lon]] });
   }
   return out;
 }
 
-// Per point, the unit sideways direction [east, north] to the right of
-// travel (Romania drives on the right).
-function rightNormals(points: LatLon[]): [number, number][] {
-  return points.map((_, i) => {
-    const a = points[Math.max(0, i - 1)], b = points[Math.min(points.length - 1, i + 1)];
-    const dx = (b[1] - a[1]) * Math.cos((a[0] * Math.PI) / 180), dy = b[0] - a[0];
-    const len = Math.hypot(dx, dy) || 1;
-    return [dy / len, -dx / len];
-  });
-}
 
 export type ApproachSlice = { path: LatLon[]; color: string; modeColor: string; routeId: string; routeName: string };
 
@@ -211,17 +185,38 @@ export function layApproach(
   vehicles: ApproachingVehicle[],
   getShape: (routeId: string) => RouteShapeResponse | null,
 ): (RibbonLaid & { routeName: string })[] {
-  // layRibbons lays out one stripe per path, in the same order (after
-  // dropping paths too short to draw, done here first so the order holds).
-  // Each stripe carries its own path's line number: lines that end up the
-  // same colour share a stripe, and a lookup by colour gave all of them
-  // the same number.
-  const slices = approachSlices(stop, vehicles, getShape).filter((s) => s.path.length >= 2);
-  return layRibbons(slices.map((s, i) => ({
-    path: s.path,
-    color: s.color,
-    order: (COLOR_ORDER.includes(s.modeColor) ? COLOR_ORDER.indexOf(s.modeColor) : COLOR_ORDER.length) * 100 + (i % 100),
-  }))).map((r, i) => ({ ...r, routeName: slices[i]?.routeName ?? '' }));
+  // Dashed paths carry their line number too, like the solid ones.
+  return layAll(stop, vehicles, getShape);
+}
+
+// Solid approach paths and dashed turning-round paths in one layout.
+// layRibbons lays out one stripe per path, in the same order (after
+// dropping paths too short to draw, done here first so the order holds).
+// Each stripe carries its own path's line number: lines that end up the
+// same colour share a stripe, and a lookup by colour gave all of them
+// the same number. Each dashed path gets a layout key of its own, so it
+// never shares a stripe with a solid path or another dashed one; its
+// stripe sits right after its line's solid one.
+function layAll(
+  stop: { lat: number; lon: number },
+  vehicles: ApproachingVehicle[],
+  getShape: (routeId: string) => RouteShapeResponse | null,
+): (RibbonLaid & { routeName: string; dashed: boolean })[] {
+  const rank = (c: string) => (COLOR_ORDER.includes(c) ? COLOR_ORDER.indexOf(c) : COLOR_ORDER.length);
+  const inputs: { path: LatLon[]; color: string; order: number }[] = [];
+  const meta: { color: string; routeName: string; dashed: boolean }[] = [];
+  approachSlices(stop, vehicles, getShape).filter((s) => s.path.length >= 2).forEach((s, i) => {
+    inputs.push({ path: s.path, color: s.color, order: rank(s.modeColor) * 100 + (i % 50) });
+    meta.push({ color: s.color, routeName: s.routeName, dashed: false });
+  });
+  returningPaths(stop, vehicles, getShape).forEach((r, j) => {
+    for (const path of [r.there, r.back]) {
+      if (path.length < 2) continue;
+      inputs.push({ path, color: `${r.color}|turning|${j}`, order: rank(r.modeColor) * 100 + 50 + (j % 50) });
+      meta.push({ color: r.color, routeName: r.routeName, dashed: true });
+    }
+  });
+  return layRibbons(inputs).map((r, i) => ({ ...r, color: meta[i].color, routeName: meta[i].routeName, dashed: meta[i].dashed }));
 }
 
 // One path per (route, direction): the route line from the vehicle

@@ -54,13 +54,17 @@ export type Kind = 'apk' | 'pwa';
 type Client = { id: string; h: string; device_id: string | null; kind: Kind; host: string | null; created: string; last_seen: string };
 type Person = { id: string; name: string; owner: boolean; created: string; clients: Client[] };
 type Used = { at: string; client: string; device_id: string | null; device_name: string | null; kind: Kind };
-type Link = { id: string; code: string; h: string; person: string; by: string | null; created: string; exp: number; used?: Used };
+// by_client: the client it was made on (none when made before 0.5.1).
+type Link = { id: string; code: string; h: string; person: string; by: string | null; by_client?: string; created: string; exp: number; used?: Used };
 type Store = { people: Person[]; links: Link[] };
 
 let store: Store = { people: [], links: [] };
 let file = '';
 let logFile = '';
 let writable = false;
+// The file was read (or there was none): until then nobody may claim the
+// server, so a broken admins.json never hands it to whoever asks first.
+let loaded = false;
 let queue: Promise<void> = Promise.resolve();
 
 const sha = (s: string) => crypto.createHash('sha256').update(s).digest('hex');
@@ -88,10 +92,12 @@ export async function initAdmins(): Promise<void> {
   try {
     await fs.promises.mkdir(config.localDataDir, { recursive: true });
     if (fs.existsSync(file)) {
-      const data = JSON.parse(await fs.promises.readFile(file, 'utf8')) as Partial<Store>;
-      store = { people: Array.isArray(data.people) ? data.people : [], links: Array.isArray(data.links) ? data.links : [] };
+      const data = JSON.parse(await fs.promises.readFile(file, 'utf8')) as Partial<Store> | null;
+      if (!data || !Array.isArray(data.people)) throw new Error('admins.json has no people list');
+      store = { people: data.people, links: Array.isArray(data.links) ? data.links : [] };
     }
     writable = true;
+    loaded = true;
     log.info('admins ready', { people: store.people.length, lan_admin: config.adminLan });
   } catch (err) {
     log.warn('admins file unreadable: no admins until it is fixed', { file, err: String(err) });
@@ -154,7 +160,7 @@ export function callerOf(c: Context): Caller {
 }
 
 /** Nobody runs this server yet: the first person may claim it. */
-export const unclaimed = () => store.people.length === 0;
+export const unclaimed = () => loaded && store.people.length === 0;
 
 /** The devices admin people use (services/deviceCleanup never removes them). */
 export const adminDeviceIds = (): string[] =>
@@ -203,17 +209,17 @@ function prune(): void {
  * clients (or by the owner, for anyone). Up to MAX_LIVE live per person;
  * a newer one cancels the oldest.
  */
-export function makeLink(person: Person, by: Person): { id: string; code: string; expires_at: string } {
+export function makeLink(person: Person, by: NonNullable<Caller>): { id: string; code: string; expires_at: string } {
   prune();
   const theirs = store.links.filter((l) => l.person === person.id && live(l)).sort((a, b) => a.created.localeCompare(b.created));
   if (theirs.length >= MAX_LIVE) store.links = store.links.filter((l) => l !== theirs[0]);
   const raw = Array.from(crypto.randomBytes(CODE_LEN), (b) => ALPHABET[b % ALPHABET.length]).join('');
   const code = `${raw.slice(0, 4)}-${raw.slice(4, 8)}-${raw.slice(8)}`;
   const exp = Date.now() + LINK_TTL_MS;
-  const link: Link = { id: randomId(6), code, h: hashCode(code), person: person.id, by: by.name, created: now(), exp };
+  const link: Link = { id: randomId(6), code, h: hashCode(code), person: person.id, by: by.person.name, by_client: by.client.id, created: now(), exp };
   store.links.push(link);
   save();
-  audit('link code made', by, null, person.id === by.id ? null : person.name);
+  audit('link code made', by.person, null, person.id === by.person.id ? null : person.name);
   return { id: link.id, code, expires_at: new Date(exp).toISOString() };
 }
 
@@ -303,6 +309,8 @@ export function removeClient(by: Person, clientId: string): 'ok' | 'not-found' |
     if (p.id !== by.id && !by.owner) return 'not-allowed';
     if (p.owner && p.clients.length === 1) return 'last-owner-client';
     p.clients = p.clients.filter((x) => x !== cl);
+    // Codes made on it stop working too.
+    store.links = store.links.filter((l) => !(l.by_client === cl.id && live(l)));
     save();
     audit('client removed', by, cl.device_id, p.id === by.id ? null : p.name);
     return 'ok';

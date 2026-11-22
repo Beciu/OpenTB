@@ -49,6 +49,7 @@ import { buildHeaders, invalidateUserInfo, slotKey } from './stbAuth.js';
 import * as upstreamHealth from './upstreamHealth.js';
 import { noteCall, noteThrottle } from './throttleLog.js';
 import { notePositions } from './positionLog.js';
+import { requestClient } from '../middleware/rateLimit.js';
 
 const VEHICLES_TTL_MS = config.cacheTtls.infoStbVehiclesMs;
 const STOP_ARRIVALS_TTL_MS = config.cacheTtls.infoStbStopArrivalsMs;
@@ -104,6 +105,12 @@ class Mutex {
 //     With N slots and INFO_STB_WORKER_INTERVAL_MS > 0, each slot fires
 //     at most once per interval; sustained rate caps at N / (X/1000)
 //     req/s. Set to 0 to disable spacing entirely.
+//  3. A bounded queue: at most MAX_WAITERS callers wait, each for at most
+//     MAX_WAIT_MS, after which it fails like a failed fetch (callers fall
+//     back to the schedule). Otherwise one caller asking for many
+//     different stops could hold every rider's live data up behind them.
+const MAX_WAITERS = 100;
+const MAX_WAIT_MS = 30_000;
 class WorkerPool {
   private available: number[];
   private waiters: Array<(slotId: number) => void> = [];
@@ -117,7 +124,15 @@ class WorkerPool {
   async acquire(): Promise<number> {
     const slotId = this.available.length > 0
       ? this.available.pop()!
-      : await new Promise<number>((resolve) => this.waiters.push(resolve));
+      : await new Promise<number>((resolve, reject) => {
+          if (this.waiters.length >= MAX_WAITERS) { reject(new Error('info.stb queue full')); return; }
+          const waiter = (id: number) => { clearTimeout(timer); resolve(id); };
+          const timer = setTimeout(() => {
+            const i = this.waiters.indexOf(waiter);
+            if (i >= 0) { this.waiters.splice(i, 1); reject(new Error('info.stb queue wait timed out')); }
+          }, MAX_WAIT_MS);
+          this.waiters.push(waiter);
+        });
 
     // Spacing: hold the slot for the remaining interval since this slot
     // last fired. While we sleep here, no other caller can use this slot
@@ -139,12 +154,32 @@ class WorkerPool {
 
 const slot = new WorkerPool(config.infoStbWorkers, config.infoStbWorkerIntervalMs);
 
+// One caller (address) may have at most MAX_PER_CLIENT info.stb calls
+// waiting or running; more fail like a failed fetch (the schedule takes
+// over) for that caller only, so one caller asking for many stops can't
+// fill the queue for every rider. The server's own jobs are not counted.
+const MAX_PER_CLIENT = 8;
+const perClient = new Map<string, number>();
+
 async function withSlot<T>(work: (slotId: number) => Promise<T>): Promise<T> {
-  const id = await slot.acquire();
+  const who = requestClient();
+  if (who !== undefined) {
+    const n = perClient.get(who) ?? 0;
+    if (n >= MAX_PER_CLIENT) throw new Error('info.stb per-caller limit');
+    perClient.set(who, n + 1);
+  }
   try {
-    return await work(id);
+    const id = await slot.acquire();
+    try {
+      return await work(id);
+    } finally {
+      slot.release(id);
+    }
   } finally {
-    slot.release(id);
+    if (who !== undefined) {
+      const n = (perClient.get(who) ?? 1) - 1;
+      if (n > 0) perClient.set(who, n); else perClient.delete(who);
+    }
   }
 }
 

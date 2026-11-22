@@ -41,7 +41,9 @@ services:
       INFO_STB_WORKERS: ${INFO_STB_WORKERS:-1}
       OPENTB_INSTALL: server   # the AC tab shows admins this install's commands
     ports:
-      - "${BACKEND_PORT:-3000}:3000"
+      # 127.0.0.1 only: riders reach the API through the frontend's nginx,
+      # which tells the backend who the visitor is (TRUSTED_PROXY_HOPS).
+      - "127.0.0.1:${BACKEND_PORT:-3000}:3000"
     volumes:
       - ./local-data:/app/local-data
     depends_on:

@@ -65,8 +65,7 @@ async function downloadZip(): Promise<{ buf: Uint8Array; hash: string; storedHas
       upstreamHealth.recordFailure('gtfs', err);
       throw err;
     }
-    const arrayBuf = await res.arrayBuffer();
-    const buf = new Uint8Array(arrayBuf);
+    const buf = await readCapped(res, MAX_ZIP_BYTES);
     const hash = crypto.createHash('sha256').update(buf).digest('hex');
     const storedHash = await getStoredHash();
     upstreamHealth.recordSuccess('gtfs');
@@ -76,10 +75,41 @@ async function downloadZip(): Promise<{ buf: Uint8Array; hash: string; storedHas
   }
 }
 
+// Caps on the GTFS zip (the real one is ~9 MB, ~76 MB unpacked): a bad
+// or tampered file must fail the refresh, not take the server's memory.
+const MAX_ZIP_BYTES = 150 * 1024 * 1024;
+const MAX_ENTRY_BYTES = 400 * 1024 * 1024;
+const MAX_TOTAL_BYTES = 800 * 1024 * 1024;
+
+async function readCapped(res: Response, max: number): Promise<Uint8Array> {
+  if (Number(res.headers.get('content-length') ?? 0) > max) throw new Error('GTFS zip too large');
+  if (!res.body) return new Uint8Array(await res.arrayBuffer());
+  const parts: Uint8Array[] = [];
+  let size = 0;
+  for await (const chunk of res.body as unknown as AsyncIterable<Uint8Array>) {
+    size += chunk.length;
+    if (size > max) throw new Error('GTFS zip too large');
+    parts.push(chunk);
+  }
+  const out = new Uint8Array(size);
+  let at = 0;
+  for (const p of parts) { out.set(p, at); at += p.length; }
+  return out;
+}
+
 function unzipFiles(buf: Uint8Array, names: string[]): Promise<Record<string, Uint8Array>> {
   return new Promise((resolve, reject) => {
-    unzip(buf, { filter: (file) => names.includes(file.name) }, (err, files) => {
+    let total = 0;
+    let tooBig = '';
+    const filter = (file: { name: string; originalSize: number }) => {
+      if (!names.includes(file.name)) return false;
+      total += file.originalSize;
+      if (file.originalSize > MAX_ENTRY_BYTES || total > MAX_TOTAL_BYTES) { tooBig ||= file.name; return false; }
+      return true;
+    };
+    unzip(buf, { filter }, (err, files) => {
       if (err) return reject(err);
+      if (tooBig) return reject(new Error(`GTFS entry too large: ${tooBig}`));
       resolve(files as Record<string, Uint8Array>);
     });
   });

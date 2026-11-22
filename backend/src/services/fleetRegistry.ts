@@ -53,11 +53,17 @@ export const registryPlate = (fleet: string): string | null => plates.get(fleet)
 export const platesReady = (): boolean => platesLoaded > 0;
 
 // A plate riders agreed on (plateReports), for a fleet number with none on
-// record. mo-bi's plate, should it send one later, still wins.
-export async function confirmPlate(fleet: string, plate: string): Promise<void> {
-  plates.set(fleet, plate);
+// record. mo-bi's plate, should it send one later, still wins. Only a
+// vehicle the APIs have shown gets one: riders can't add vehicles to the
+// register. False when there was none to give it to.
+export async function confirmPlate(fleet: string, plate: string): Promise<boolean> {
   const r = await db.execute(sql`UPDATE fleet_seen SET plate = ${plate} WHERE fleet = ${fleet} AND plate IS NULL`);
-  if (!r.rowCount) note(fleet, { plate });
+  const waiting = pending.get(fleet);
+  if (!r.rowCount && !(waiting && !waiting.plate)) return false;
+  // Seen in the last minute, not written yet: the plate goes with it.
+  if (waiting && !waiting.plate) waiting.plate = plate;
+  plates.set(fleet, plate);
+  return true;
 }
 async function loadPlates(): Promise<void> {
   const rows = await db.execute<{ fleet: string; plate: string }>(sql`
@@ -196,3 +202,35 @@ export function startFleetRegistry(pollMobi: () => Promise<void>): void {
 }
 
 export const flushFleetRegistry = flush;
+
+// Fleet numbers seen live that no model covers (data/vehicles.csv by
+// number, data/ranges.csv by range), in runs of nearby numbers: a batch of
+// new vehicles usually gets one block of numbers. Newest batch first, so
+// the admins see a purchase as soon as it runs.
+export type UnknownRun = { from: number; to: number; count: number; lines: string[]; first_seen: string; last_seen: string };
+const RUN_GAP = 10;
+export async function unknownModelRuns(): Promise<UnknownRun[]> {
+  const rows = await db.execute<{ n: number; line: string | null; first: Date; last: Date }>(sql`
+    SELECT f.fleet::int AS n, f.last_line AS line, f.first_seen AS first, f.last_seen AS last
+    FROM fleet_seen f
+    WHERE f.fleet ~ '^[0-9]{1,5}$' AND f.fleet::int > 0
+      AND NOT EXISTS (SELECT 1 FROM vehicle_models m WHERE m.fleet_no = (f.fleet::int)::text)
+      AND NOT EXISTS (SELECT 1 FROM vehicle_ranges r WHERE f.fleet::int BETWEEN r.min_fleet AND r.max_fleet)
+    ORDER BY 1`);
+  const runs: Array<UnknownRun & { lineSet: Set<string> }> = [];
+  for (const r of rows.rows) {
+    const first = new Date(r.first).toISOString(), last = new Date(r.last).toISOString();
+    const run = runs.at(-1);
+    if (run && r.n - run.to <= RUN_GAP) {
+      run.to = r.n; run.count++;
+      if (first < run.first_seen) run.first_seen = first;
+      if (last > run.last_seen) run.last_seen = last;
+    } else {
+      runs.push({ from: r.n, to: r.n, count: 1, lines: [], lineSet: new Set(), first_seen: first, last_seen: last });
+    }
+    if (r.line) runs.at(-1)!.lineSet.add(r.line);
+  }
+  return runs
+    .map(({ lineSet, ...run }) => ({ ...run, lines: [...lineSet].sort((a, b) => a.localeCompare(b, 'ro', { numeric: true })) }))
+    .sort((a, b) => b.first_seen.localeCompare(a.first_seen));
+}

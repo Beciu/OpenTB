@@ -19,15 +19,20 @@
 // The verdict is written to ac_reports, which resolveAc() and
 // GET /ac-reports read, so the hot arrivals path stays a single lookup.
 // Weights fade with time, so every verdict is recomputed hourly too.
+//
+// Heating reports ('heat') work exactly the same, kept apart by `kind`:
+// their own votes, verdicts and shared summaries.
 
 import { createHash } from 'node:crypto';
 import { and, desc, eq, gte, inArray, sql } from 'drizzle-orm';
 import { db } from '../db/client.js';
 import { acRemoteSummaries, acReportEvents, acReports, serverMeta } from '../db/schema.js';
 import { log } from '../log.js';
-import { PROBATION_MS, blockedKeys, openMode, reputations, selectCounted, type Reputation } from './syncPolicy.js';
+import { PROBATION_MS, SERVER_CAP, blockedKeys, openMode, reputations, selectCounted, type Reputation } from './syncPolicy.js';
 
 export type AcReportStatus = 'functional' | 'broken';
+export type ReportKind = 'ac' | 'heat';
+export const REPORT_KINDS: ReportKind[] = ['ac', 'heat'];
 
 const WINDOW_DAYS = 14;
 const HALF_LIFE_DAYS = 3;
@@ -64,10 +69,13 @@ async function reporterHash(deviceId: string): Promise<string> {
 type Vote = { status: string; reportedAt: Date; reporter: string | null; id: string };
 
 // The verdict for one vehicle's votes, or null for "no clear majority".
+// remote.score: trusted servers' votes; remote.open: all the other
+// servers' together (open mode, at most SERVER_CAP), which never go against
+// a verdict this server's own riders reached: anyone can start servers.
 export function tally(
   votes: Vote[],
   now = Date.now(),
-  remote: { score: number; newest: number } = { score: 0, newest: 0 },
+  remote: { score: number; newest: number; open?: number } = { score: 0, newest: 0 },
 ): { status: AcReportStatus; newest: Date } | null {
   // Newest report per person; reports with no known person count alone.
   const latest = new Map<string, Vote>();
@@ -76,15 +84,18 @@ export function tally(
     const prev = latest.get(key);
     if (!prev || v.reportedAt > prev.reportedAt) latest.set(key, v);
   }
-  let score = remote.score;
+  let own = 0;
   let newest = new Date(remote.newest * 1000);
   for (const v of latest.values()) {
     const ageDays = Math.max(0, now - v.reportedAt.getTime()) / DAY_MS;
     if (ageDays > WINDOW_DAYS) continue;
     const w = 0.5 ** (ageDays / HALF_LIFE_DAYS);
-    score += v.status === 'broken' ? w : -w;
+    own += v.status === 'broken' ? w : -w;
     if (v.reportedAt > newest) newest = v.reportedAt;
   }
+  const open = remote.open ?? 0;
+  const against = Math.abs(own) >= MIN_SCORE && Math.sign(open) === -Math.sign(own);
+  const score = own + remote.score + (against ? 0 : open);
   if (Math.abs(score) < MIN_SCORE) return null;
   return { status: score > 0 ? 'broken' : 'functional', newest };
 }
@@ -98,7 +109,7 @@ export function tally(
 export type VoteTotal = { vehicleId: string; score: number; people: number; newest: Date };
 const NEGLIGIBLE_SCORE = 0.05;
 
-export async function localVoteTotals(now = Date.now()): Promise<VoteTotal[]> {
+export async function localVoteTotals(kind: ReportKind, now = Date.now()): Promise<VoteTotal[]> {
   const since = new Date(now - WINDOW_DAYS * DAY_MS);
   const rows = await db
     .select({
@@ -109,7 +120,7 @@ export async function localVoteTotals(now = Date.now()): Promise<VoteTotal[]> {
       id: acReportEvents.id,
     })
     .from(acReportEvents)
-    .where(and(eq(acReportEvents.origin, await serverId()), gte(acReportEvents.reportedAt, since)));
+    .where(and(eq(acReportEvents.origin, await serverId()), eq(acReportEvents.kind, kind), gte(acReportEvents.reportedAt, since)));
   const byVehicle = new Map<string, Map<string, Vote>>();
   for (const r of rows) {
     let people = byVehicle.get(r.vehicleId);
@@ -135,22 +146,25 @@ export async function localVoteTotals(now = Date.now()): Promise<VoteTotal[]> {
 // Other servers' summaries that count (services/syncPolicy), in memory:
 // each one's current vote per vehicle (faded by the summary's age and
 // capped), and the weight it has earned by agreeing with everyone else.
-type RemoteSummary = { weight: number; scores: Map<string, number>; newest: Map<string, number> };
-let remoteSummaries: RemoteSummary[] = [];
-let remoteReputations: Reputation[] = [];
+type RemoteSummary = { weight: number; trusted: boolean; scores: Map<string, number>; newest: Map<string, number> };
 // For the AC tab: servers whose summary is in the window, and the people's
 // votes those summaries hold (one per person per vehicle).
 // pending: servers heard from that don't count yet (new ones wait
 // PROBATION_MS); pendingFrom: when the first of them starts counting.
-let remoteActivity = { servers: 0, reports: 0, pending: 0, pendingFrom: null as string | null };
+type RemoteActivity = { servers: number; reports: number; pending: number; pendingFrom: string | null };
+type RemoteState = { summaries: RemoteSummary[]; reputations: Reputation[]; activity: RemoteActivity };
+const remote: Record<ReportKind, RemoteState> = {
+  ac: { summaries: [], reputations: [], activity: { servers: 0, reports: 0, pending: 0, pendingFrom: null } },
+  heat: { summaries: [], reputations: [], activity: { servers: 0, reports: 0, pending: 0, pendingFrom: null } },
+};
 
-async function loadRemoteSummaries(now = Date.now()): Promise<void> {
+async function loadRemoteSummaries(kind: ReportKind, now = Date.now()): Promise<void> {
   const rows = await db.select({
     pubkey: acRemoteSummaries.pubkey,
     at: acRemoteSummaries.createdAt,
     totals: acRemoteSummaries.totals,
     firstSeenAt: acRemoteSummaries.firstSeenAt,
-  }).from(acRemoteSummaries);
+  }).from(acRemoteSummaries).where(eq(acRemoteSummaries.kind, kind));
   const counted = new Map(selectCounted(rows, now).map((c) => [c.pubkey, c.cap]));
   const servers = rows.filter((r) => counted.has(r.pubkey)).flatMap((r) => {
     const ageDays = Math.max(0, now / 1000 - r.at) / 86_400;
@@ -170,43 +184,44 @@ async function loadRemoteSummaries(now = Date.now()): Promise<void> {
   const waiting = openMode() ? rows.filter((r) => !counted.has(r.pubkey) && !blocked.has(r.pubkey)
     && now / 1000 - r.at <= WINDOW_DAYS * 86_400 && now - r.firstSeenAt.getTime() < PROBATION_MS) : [];
   const from = Math.min(...waiting.map((r) => r.firstSeenAt.getTime() + PROBATION_MS));
-  remoteActivity = {
+  const st = remote[kind];
+  st.activity = {
     servers: servers.length, reports: servers.reduce((n, s) => n + s.people, 0),
     pending: waiting.length, pendingFrom: waiting.length ? new Date(from).toISOString() : null,
   };
   const local = servers.length
-    ? new Map((await localVoteTotals(now)).map((t) => [t.vehicleId, t.score]))
+    ? new Map((await localVoteTotals(kind, now)).map((t) => [t.vehicleId, t.score]))
     : new Map<string, number>();
   const reps = reputations(servers, local);
-  remoteReputations = [...reps.values()].sort((a, b) => b.weight - a.weight);
-  remoteSummaries = servers
-    .map((s) => ({ weight: reps.get(s.pubkey)!.weight, scores: s.scores, newest: s.newest }))
+  st.reputations = [...reps.values()].sort((a, b) => b.weight - a.weight);
+  st.summaries = servers
+    .map((s) => ({ weight: reps.get(s.pubkey)!.weight, trusted: s.trusted, scores: s.scores, newest: s.newest }))
     .filter((s) => s.weight > 0);
 }
 
-export const countedServers = () => remoteSummaries.length;
-export const remoteActivityCounts = () => remoteActivity;
+export const countedServers = (kind: ReportKind) => remote[kind].summaries.length;
+export const remoteActivityCounts = (kind: ReportKind) => remote[kind].activity;
 // For the sharing status: every judged server, most trusted first.
-export const serverReputations = () => remoteReputations;
+export const serverReputations = (kind: ReportKind) => remote[kind].reputations;
 
-function remoteVote(vehicleId: string): { score: number; newest: number } {
-  let score = 0, newest = 0;
-  for (const s of remoteSummaries) {
+function remoteVote(kind: ReportKind, vehicleId: string): { score: number; newest: number; open: number } {
+  let score = 0, open = 0, newest = 0;
+  for (const s of remote[kind].summaries) {
     const x = s.scores.get(vehicleId);
     if (x == null) continue;
-    score += x * s.weight;
+    if (s.trusted) score += x * s.weight; else open += x * s.weight;
     newest = Math.max(newest, s.newest.get(vehicleId) ?? 0);
   }
-  return { score, newest };
+  return { score, newest, open: Math.max(-SERVER_CAP, Math.min(SERVER_CAP, open)) };
 }
 
 // Called by acSync after trusted summaries changed.
-export async function applyRemoteChange(vehicleIds: string[]): Promise<void> {
-  await loadRemoteSummaries();
-  for (let i = 0; i < vehicleIds.length; i += 500) await recompute(vehicleIds.slice(i, i + 500));
+export async function applyRemoteChange(kind: ReportKind, vehicleIds: string[]): Promise<void> {
+  await loadRemoteSummaries(kind);
+  for (let i = 0; i < vehicleIds.length; i += 500) await recompute(kind, vehicleIds.slice(i, i + 500));
 }
 
-async function recompute(vehicleIds: string[]): Promise<void> {
+async function recompute(kind: ReportKind, vehicleIds: string[]): Promise<void> {
   if (vehicleIds.length === 0) return;
   const since = new Date(Date.now() - WINDOW_DAYS * DAY_MS);
   const rows = await db
@@ -218,20 +233,20 @@ async function recompute(vehicleIds: string[]): Promise<void> {
       id: acReportEvents.id,
     })
     .from(acReportEvents)
-    .where(and(inArray(acReportEvents.vehicleId, vehicleIds), gte(acReportEvents.reportedAt, since)));
+    .where(and(inArray(acReportEvents.vehicleId, vehicleIds), eq(acReportEvents.kind, kind), gte(acReportEvents.reportedAt, since)));
   const byVehicle = new Map<string, Vote[]>(vehicleIds.map((v) => [v, []]));
   for (const r of rows) byVehicle.get(r.vehicleId)?.push(r);
 
   for (const [vehicleId, votes] of byVehicle) {
-    const verdict = tally(votes, Date.now(), remoteVote(vehicleId));
+    const verdict = tally(votes, Date.now(), remoteVote(kind, vehicleId));
     if (!verdict) {
-      await db.delete(acReports).where(eq(acReports.vehicleId, vehicleId));
+      await db.delete(acReports).where(and(eq(acReports.vehicleId, vehicleId), eq(acReports.kind, kind)));
       continue;
     }
     await db.insert(acReports)
-      .values({ vehicleId, status: verdict.status, reportedAt: verdict.newest })
+      .values({ vehicleId, kind, status: verdict.status, reportedAt: verdict.newest })
       .onConflictDoUpdate({
-        target: acReports.vehicleId,
+        target: [acReports.vehicleId, acReports.kind],
         set: { status: verdict.status, reportedAt: verdict.newest },
       });
   }
@@ -243,15 +258,16 @@ async function recompute(vehicleIds: string[]): Promise<void> {
  * (routes/acReports: per device and day).
  */
 export async function recordReport(
+  kind: ReportKind,
   vehicleId: string,
   status: AcReportStatus,
   deviceId: string,
 ): Promise<{ id: string; reportedAt: Date }> {
   const reporter = await reporterHash(deviceId);
   const [row] = await db.insert(acReportEvents)
-    .values({ vehicleId, status, origin: await serverId(), reporter })
+    .values({ vehicleId, kind, status, origin: await serverId(), reporter })
     .returning({ id: acReportEvents.id, reportedAt: acReportEvents.reportedAt });
-  await recompute([vehicleId]);
+  await recompute(kind, [vehicleId]);
   return row!;
 }
 
@@ -259,44 +275,47 @@ export async function recordReport(
 export async function deleteLocalReport(id: string): Promise<boolean> {
   const [row] = await db.delete(acReportEvents)
     .where(and(eq(acReportEvents.id, id), eq(acReportEvents.origin, await serverId())))
-    .returning({ vehicleId: acReportEvents.vehicleId });
+    .returning({ vehicleId: acReportEvents.vehicleId, kind: acReportEvents.kind });
   if (!row) return false;
-  await recompute([row.vehicleId]);
+  await recompute(row.kind as ReportKind, [row.vehicleId]);
   return true;
 }
 
 // Every report ever made on this server (the AC tab's server counter).
 /** This server's own reports, newest first. */
-export async function localReports(limit: number): Promise<Array<{ id: string; at: Date; vehicle: string; status: string }>> {
+export async function localReports(kind: ReportKind, limit: number): Promise<Array<{ id: string; at: Date; vehicle: string; status: string }>> {
   return db.select({ id: acReportEvents.id, at: acReportEvents.reportedAt, vehicle: acReportEvents.vehicleId, status: acReportEvents.status })
     .from(acReportEvents)
-    .where(eq(acReportEvents.origin, await serverId()))
+    .where(and(eq(acReportEvents.origin, await serverId()), eq(acReportEvents.kind, kind)))
     .orderBy(desc(acReportEvents.reportedAt))
     .limit(limit);
 }
 
-export async function localReportCount(): Promise<number> {
+export async function localReportCount(kind: ReportKind): Promise<number> {
   const [{ n }] = await db.select({ n: sql<number>`count(*)::int` }).from(acReportEvents)
-    .where(eq(acReportEvents.origin, await serverId()));
+    .where(and(eq(acReportEvents.origin, await serverId()), eq(acReportEvents.kind, kind)));
   return n;
 }
 
 // Every vehicle with a verdict or a report still inside the window.
-async function recomputeAll(): Promise<void> {
+async function recomputeAll(kind: ReportKind): Promise<void> {
   const since = new Date(Date.now() - WINDOW_DAYS * DAY_MS);
   const [recent, current] = await Promise.all([
-    db.selectDistinct({ v: acReportEvents.vehicleId }).from(acReportEvents).where(gte(acReportEvents.reportedAt, since)),
-    db.select({ v: acReports.vehicleId }).from(acReports),
+    db.selectDistinct({ v: acReportEvents.vehicleId }).from(acReportEvents)
+      .where(and(eq(acReportEvents.kind, kind), gte(acReportEvents.reportedAt, since))),
+    db.select({ v: acReports.vehicleId }).from(acReports).where(eq(acReports.kind, kind)),
   ]);
-  await loadRemoteSummaries();
-  const remoteIds = remoteSummaries.flatMap((s) => [...s.scores.keys()]);
+  await loadRemoteSummaries(kind);
+  const remoteIds = remote[kind].summaries.flatMap((s) => [...s.scores.keys()]);
   const ids = [...new Set([...recent.map((r) => r.v), ...current.map((r) => r.v), ...remoteIds])];
-  for (let i = 0; i < ids.length; i += 500) await recompute(ids.slice(i, i + 500));
-  log.info('ac verdicts recomputed', { vehicles: ids.length });
+  for (let i = 0; i < ids.length; i += 500) await recompute(kind, ids.slice(i, i + 500));
+  log.info('ac verdicts recomputed', { kind, vehicles: ids.length });
 }
 
 export function startAcVotes(): void {
-  const run = () => { recomputeAll().catch((err) => log.warn('ac verdict recompute failed', { err: String(err) })); };
+  const run = () => {
+    for (const kind of REPORT_KINDS) recomputeAll(kind).catch((err) => log.warn('ac verdict recompute failed', { kind, err: String(err) }));
+  };
   run();
   setInterval(run, 3_600_000).unref();
 }

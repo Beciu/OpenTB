@@ -25,7 +25,9 @@ const COLUMNS = ['fleet_no', 'transport_type', 'model', 'sub_model', 'original_m
 
 const esc = (v: unknown) => {
   if (v == null) return '';
-  const s = ascii(String(v));
+  // Spreadsheet formula guard: a text cell starting with = + - @ opens as text.
+  let s = ascii(String(v));
+  if (/^[=+\-@\t\r]/.test(s) && !/^-?\d+(\.\d+)?$/.test(s)) s = `'${s}`;
   return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 };
 

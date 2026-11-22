@@ -50,7 +50,9 @@ export async function fetchAlerts(maxAttempts = 3): Promise<StbAlertsResponse> {
       continue;
     }
     try {
-      const res = await fetch(notificationsUrl(), { headers });
+      // Deadline like the other info.stb calls: a stalled alerts reply must
+      // not hold one of the shared info.stb sockets for undici's 300 s.
+      const res = await fetch(notificationsUrl(), { headers, signal: AbortSignal.timeout(config.upstreamTimeoutMs) });
       if (res.status === 412) {
         // 412 on the alerts path historically means "auth no longer valid";
         // re-auth and retry. (On the lines/vehicles path it's throttling —

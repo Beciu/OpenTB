@@ -63,6 +63,8 @@ async function rules(url: string): Promise<{ max: number; blocked: string | null
   return { max, blocked };
 }
 
+const MIN_RELAY_LIMIT = 65_536;
+
 // Time for a full request/answer: connect, ask for nothing, wait for EOSE.
 function roundTrip(url: string): Promise<number> {
   return new Promise((resolve, reject) => {
@@ -88,6 +90,9 @@ async function check(c: { url: string; tier: number }): Promise<RelayCheck> {
   try {
     const [r, latency] = await Promise.all([rules(c.url).catch(() => ({ max: UNKNOWN_LIMIT, blocked: null })), roundTrip(c.url)]);
     if (r.blocked) return { ...base, usable: false, latency_ms: latency, max_bytes: r.max, note: r.blocked };
+    // A relay too small for the summary is skipped; its limit must not
+    // shrink what every other relay gets.
+    if (r.max < MIN_RELAY_LIMIT) return { ...base, usable: false, latency_ms: latency, max_bytes: r.max, note: 'limit too small' };
     return { ...base, usable: true, latency_ms: latency, max_bytes: r.max, note: 'ok' };
   } catch (err) {
     return { ...base, usable: false, latency_ms: null, max_bytes: 0, note: (err as Error).message };

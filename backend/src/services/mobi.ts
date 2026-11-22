@@ -1,6 +1,14 @@
 import { config } from '../config.js';
 import * as upstreamHealth from './upstreamHealth.js';
 import { Throttle } from './throttle.js';
+import { requestClient } from '../middleware/rateLimit.js';
+
+// Rider calls (API requests) waiting for mo-bi: at most MAX_RIDER_QUEUE
+// queued in all and MAX_PER_RIDER per address; more are refused at once
+// (the schedule stands in). One metro station asks up to ~13 platforms.
+const MAX_RIDER_QUEUE = 60;
+const MAX_PER_RIDER = 16;
+const riderCalls = new Map<string, number>();
 import { log } from '../log.js';
 import { noteMobiBusData, noteMobiDataset } from './fleetRegistry.js';
 
@@ -76,7 +84,22 @@ async function getJSON<T>(
   opts: GetJsonOpts = {},
 ): Promise<T> {
   const recordHealth = opts.recordHealth ?? true;
-  return mobiThrottle.run(async () => {
+  // A rider's call (an API request) may wait only while the queue is short
+  // and the rider has few calls in it; the server's own loads always queue.
+  const who = requestClient();
+  if (who !== undefined) {
+    const mine = riderCalls.get(who) ?? 0;
+    if (mobiThrottle.queuedCount() >= MAX_RIDER_QUEUE || mine >= MAX_PER_RIDER) throw new Error('mo-bi queue busy');
+    riderCalls.set(who, mine + 1);
+    try {
+      return await mobiThrottle.run(() => call());
+    } finally {
+      const n = (riderCalls.get(who) ?? 1) - 1;
+      if (n > 0) riderCalls.set(who, n); else riderCalls.delete(who);
+    }
+  }
+  return mobiThrottle.run(() => call());
+  async function call(): Promise<T> {
     const timeoutSignal = opts.timeoutMs != null
       ? AbortSignal.timeout(opts.timeoutMs)
       : undefined;
@@ -98,7 +121,7 @@ async function getJSON<T>(
       if (recordHealth) upstreamHealth.recordFailure('mo_bi', err);
       throw err;
     }
-  });
+  }
 }
 
 // Short-lived in-memory caches for the heavy upstream payloads. mo-bi.ro

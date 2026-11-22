@@ -17,6 +17,8 @@ const KEY = 'opentb-device-id';
 const PARAM = 'opentb-id=';
 export const DEVICE_HEADER = 'X-OpenTB-Device';
 const VALID = /^[A-Za-z0-9_-]{16,64}$/;
+// Set once this tab took an id from the app.
+const TAKEN = 'opentb-app-id-taken';
 
 function randomId(): string {
   const bytes = new Uint8Array(16);
@@ -33,8 +35,19 @@ function fromApp(): string | null {
   // Leave the rest of the fragment (the phone's name) for its own reader.
   const rest = parts.filter((p) => p !== mine).join('&');
   history.replaceState(history.state, '', window.location.pathname + window.location.search + (rest ? `#${rest}` : ''));
-  const id = decodeURIComponent(mine.slice(PARAM.length));
-  return VALID.test(id) ? id : null;
+  let id = '';
+  try { id = decodeURIComponent(mine.slice(PARAM.length)); } catch { return null; }
+  // The app's ids start with 'a'. A page opened later in this tab (a link)
+  // can't hand one over, and an app id kept here is never replaced.
+  if (!VALID.test(id) || !id.startsWith('a')) return null;
+  let kept: string | null = null;
+  try { kept = localStorage.getItem(KEY); } catch { /* storage blocked */ }
+  if (kept && kept.startsWith('a') && kept !== id) return null;
+  try {
+    if (sessionStorage.getItem(TAKEN) && kept !== id) return null;
+    sessionStorage.setItem(TAKEN, '1');
+  } catch { /* storage blocked */ }
+  return id;
 }
 
 // The id this device had before the Android app's took over (a page

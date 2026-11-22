@@ -13,19 +13,22 @@
 //     the 6-hourly check.
 // Riders never talk to Nostr; only this server does, so traffic grows
 // with the number of servers, not users. Off unless AC_SYNC=true.
+// Heating votes travel the same way, in a summary of their own
+// (nostrSummary.D_TAGS), stored and counted apart from the AC ones.
 
 import { finalizeEvent, generateSecretKey, getPublicKey, verifyEvent, type Event } from 'nostr-tools/pure';
 import { SimplePool } from 'nostr-tools/pool';
 import * as nip19 from 'nostr-tools/nip19';
-import { eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import { db } from '../db/client.js';
 import { acRemoteSummaries, serverMeta } from '../db/schema.js';
 import fs from 'node:fs';
 import { config } from '../config.js';
 import { log } from '../log.js';
-import { applyRemoteChange, countedServers, serverReputations } from './acVotes.js';
+import { REPORT_KINDS, applyRemoteChange, countedServers, serverReputations, type ReportKind } from './acVotes.js';
 import { blockedKeys, openMode, trustedKeys } from './syncPolicy.js';
-import { SUMMARY_D_TAG, SUMMARY_EXPIRY_S, SUMMARY_KIND, WORST_CASE_BYTES, buildSummary, parseSummary } from './nostrSummary.js';
+import { D_TAGS, SUMMARY_EXPIRY_S, SUMMARY_KIND, WORST_CASE_BYTES, buildSummary, parseSummary } from './nostrSummary.js';
+import { climateMode } from './weather.js';
 import { rankRelays, relayRanking, sizeBudget, usedRelays } from './nostrRelays.js';
 
 const TICK_MS = 5 * 60_000;
@@ -42,13 +45,13 @@ const READ_LIMIT = 500;
 const pool = new SimplePool();
 let secretKey: Uint8Array | null = null;
 let publicKey = '';
-let lastSent: { at: number; key: string } | null = null;
+const lastSent: Record<ReportKind, { at: number; key: string } | null> = { ac: null, heat: null };
 let lastRerankAt = 0;
 const state = {
   // Did the relays in use take the last summary? null until the first try.
   reachable: null as boolean | null,
   published: null as null | { at: number; ok: string[]; failed: string[]; bytes: number; budget: number; entries: number; left_out: number },
-  read: null as null | { at: number; peers: number; relays: string[] },
+  read: { ac: null, heat: null } as Record<ReportKind, null | { at: number; peers: number; relays: string[] }>,
 };
 
 const hex = (b: Uint8Array) => Buffer.from(b).toString('hex');
@@ -69,29 +72,36 @@ async function loadKeys(): Promise<void> {
 const withTimeout = <T>(p: Promise<T>, ms: number) =>
   Promise.race([p, new Promise<T>((_, rej) => setTimeout(() => rej(new Error('timeout')), ms))]);
 
-// Publishes this server's summary if it changed; false when no relay in
-// use took it.
+// Publishes this server's summaries (AC, then heating) if they changed;
+// false when no relay in use took one.
 async function publish(): Promise<boolean> {
+  let ok = true;
+  for (const kind of REPORT_KINDS) ok = (await publishKind(kind)) && ok;
+  return ok;
+}
+
+async function publishKind(kind: ReportKind): Promise<boolean> {
   const relays = usedRelays();
   if (!secretKey) return true;
   if (relays.length === 0) { state.reachable = false; return false; }
-  const summary = await buildSummary(sizeBudget());
+  const summary = await buildSummary(kind, sizeBudget());
   // The votes without the timestamp: unchanged votes needn't go out again.
   const key = summary.content.replace(/"at":\d+,/, '');
-  if (lastSent && lastSent.key === key && Date.now() - lastSent.at < REFRESH_MS) return true;
+  const last = lastSent[kind];
+  if (last && last.key === key && Date.now() - last.at < REFRESH_MS) return true;
   const event = finalizeEvent({
     kind: SUMMARY_KIND,
     created_at: summary.createdAt,
-    tags: [['d', SUMMARY_D_TAG], ['expiration', String(summary.createdAt + SUMMARY_EXPIRY_S)], ['t', 'opentb']],
+    tags: [['d', D_TAGS[kind]], ['expiration', String(summary.createdAt + SUMMARY_EXPIRY_S)], ['t', 'opentb']],
     content: summary.content,
   }, secretKey);
   const results = await Promise.allSettled(pool.publish(relays, event).map((p) => withTimeout(p, PUBLISH_TIMEOUT_MS)));
   const ok = relays.filter((_, i) => results[i]?.status === 'fulfilled');
   const failed = relays.filter((_, i) => results[i]?.status !== 'fulfilled');
   state.published = { at: Date.now(), ok, failed, bytes: summary.bytes, budget: summary.budget, entries: summary.entries, left_out: summary.left_out };
-  if (ok.length > 0) lastSent = { at: Date.now(), key };
+  if (ok.length > 0) lastSent[kind] = { at: Date.now(), key };
   state.reachable = ok.length > 0;
-  log.info('ac sync: summary published', { ok: ok.length, failed: failed.length, bytes: summary.bytes, entries: summary.entries });
+  log.info('ac sync: summary published', { kind, ok: ok.length, failed: failed.length, bytes: summary.bytes, entries: summary.entries });
   return ok.length > 0;
 }
 
@@ -105,18 +115,18 @@ async function rerankIfDue(): Promise<boolean> {
   return true;
 }
 
-// The latest valid summary per server from the relays: from the given
-// authors only, or from any server when authors is null (the open mode).
-export async function fetchSummaries(relays: string[], authors: string[] | null): Promise<Map<string, Event>> {
+// The latest valid summary of one kind per server from the relays: from
+// the given authors only, or from any server when authors is null (the open mode).
+export async function fetchSummaries(relays: string[], authors: string[] | null, kind: ReportKind = 'ac'): Promise<Map<string, Event>> {
   const latest = new Map<string, Event>();
   if (relays.length === 0 || (authors && authors.length === 0)) return latest;
   const nowS = Date.now() / 1000;
   const events = await pool.querySync(relays, {
-    kinds: [SUMMARY_KIND], '#d': [SUMMARY_D_TAG], since: Math.floor(nowS - WINDOW_S),
+    kinds: [SUMMARY_KIND], '#d': [D_TAGS[kind]], since: Math.floor(nowS - WINDOW_S),
     ...(authors ? { authors } : { limit: READ_LIMIT }),
   }, { maxWait: 8_000 });
   for (const ev of events) {
-    if ((authors && !authors.includes(ev.pubkey)) || !verifyEvent(ev)) continue;
+    if ((authors && !authors.includes(ev.pubkey)) || !ev.tags.some((t) => t[0] === 'd' && t[1] === D_TAGS[kind]) || !verifyEvent(ev)) continue;
     const exp = Number(ev.tags.find((t) => t[0] === 'expiration')?.[1]);
     if (Number.isFinite(exp) && exp < nowS) continue;
     const prev = latest.get(ev.pubkey);
@@ -126,6 +136,13 @@ export async function fetchSummaries(relays: string[], authors: string[] | null)
 }
 
 export async function readTrustedSummaries(): Promise<void> {
+  for (const kind of REPORT_KINDS) await readKind(kind);
+}
+
+const FUTURE_SLACK_S = 15 * 60;
+const MAX_REMOTE_SERVERS = 200;
+
+async function readKind(kind: ReportKind): Promise<void> {
   const relays = usedRelays();
   const trusted = [...trustedKeys()].filter((k) => k !== publicKey);
   const blocked = blockedKeys();
@@ -134,31 +151,38 @@ export async function readTrustedSummaries(): Promise<void> {
 
   // Summaries too old to count, from blocked servers, or (listed mode)
   // from servers not on the list, go.
-  const all = await db.select({ pubkey: acRemoteSummaries.pubkey, createdAt: acRemoteSummaries.createdAt, totals: acRemoteSummaries.totals }).from(acRemoteSummaries);
+  const all = await db.select({ pubkey: acRemoteSummaries.pubkey, createdAt: acRemoteSummaries.createdAt, totals: acRemoteSummaries.totals })
+    .from(acRemoteSummaries).where(eq(acRemoteSummaries.kind, kind));
   const drop = all.filter((r) => r.createdAt < nowS - WINDOW_S || blocked.has(r.pubkey) || (!openMode() && !trusted.includes(r.pubkey)));
   if (drop.length) {
-    await db.delete(acRemoteSummaries).where(inArray(acRemoteSummaries.pubkey, drop.map((r) => r.pubkey)));
+    await db.delete(acRemoteSummaries).where(and(eq(acRemoteSummaries.kind, kind), inArray(acRemoteSummaries.pubkey, drop.map((r) => r.pubkey))));
     for (const r of drop) Object.keys(r.totals as object).forEach((k) => touched.add(k));
   }
 
-  const latest = await fetchSummaries(relays, openMode() ? null : trusted);
+  const latest = await fetchSummaries(relays, openMode() ? null : trusted, kind);
   const stored = all.filter((r) => !drop.includes(r));
   for (const [pubkey, ev] of latest) {
     if (pubkey === publicKey || blocked.has(pubkey)) continue;
     const before = stored.find((s) => s.pubkey === pubkey);
     if (before && before.createdAt >= ev.created_at) continue;
+    // From the future: it would never age out.
+    if (ev.created_at > nowS + FUTURE_SLACK_S) continue;
+    // Open mode: a bounded number of servers, so made-up keys can't grow
+    // the table without end (those already stored keep updating).
+    if (!before && stored.length >= MAX_REMOTE_SERVERS) continue;
     const parsed = parseSummary(ev.content);
-    if (!parsed) { log.warn('ac sync: refused a malformed summary', { from: pubkey.slice(0, 8) }); continue; }
+    if (!parsed) { log.warn('ac sync: refused a malformed summary', { kind, from: pubkey.slice(0, 8) }); continue; }
     const totals = Object.fromEntries([...parsed.totals].map(([k, v]) => [k, [v.score, v.people, v.newest]]));
     // first_seen_at is set once, by the first summary from this server.
+    if (!before) stored.push({ pubkey, createdAt: ev.created_at, totals });
     await db.insert(acRemoteSummaries)
-      .values({ pubkey, createdAt: ev.created_at, totals })
-      .onConflictDoUpdate({ target: acRemoteSummaries.pubkey, set: { createdAt: ev.created_at, totals, receivedAt: new Date() } });
+      .values({ pubkey, kind, createdAt: ev.created_at, totals })
+      .onConflictDoUpdate({ target: [acRemoteSummaries.pubkey, acRemoteSummaries.kind], set: { createdAt: ev.created_at, totals, receivedAt: new Date() } });
     Object.keys(totals).forEach((k) => touched.add(k));
     if (before) Object.keys(before.totals as object).forEach((k) => touched.add(k));
   }
-  state.read = { at: Date.now(), peers: latest.size, relays };
-  if (touched.size > 0) await applyRemoteChange([...touched]);
+  state.read[kind] = { at: Date.now(), peers: latest.size, relays };
+  if (touched.size > 0) await applyRemoteChange(kind, [...touched]);
 }
 
 export async function startAcSync(): Promise<void> {
@@ -199,8 +223,10 @@ function detectRuntime(): Runtime {
 }
 const runtime = detectRuntime();
 
+// Servers and summaries are those of the season's kind (AC or heating).
 export function syncStatus() {
   const enabled = config.acSync.enabled;
+  const kind = climateMode();
   const recent = state.published && Date.now() - state.published.at < 2 * REFRESH_MS ? state.published : null;
   return {
     shared: enabled && state.reachable === true && !!recent,
@@ -214,14 +240,14 @@ export function syncStatus() {
     relays_known: enabled ? relayRanking().relays.length : 0,
     public_key: publicKey ? nip19.npubEncode(publicKey) : null,
     mode: openMode() ? 'open' : 'listed',
-    servers_counted: enabled ? countedServers() : 0,
+    servers_counted: enabled ? countedServers(kind) : 0,
     // Influence each other server has earned by agreeing (0–1).
-    servers: enabled ? serverReputations().slice(0, 50).map((r) => ({
+    servers: enabled ? serverReputations(kind).slice(0, 50).map((r) => ({
       key: nip19.npubEncode(r.pubkey), weight: Math.round(r.weight * 100) / 100, agree: r.agree, disagree: r.disagree, trusted: r.trusted,
     })) : [],
-    summaries_received: state.read?.peers ?? 0,
+    summaries_received: state.read[kind]?.peers ?? 0,
     last_published: state.published,
-    last_read: state.read,
+    last_read: state.read[kind],
     worst_case_bytes: WORST_CASE_BYTES,
     relays: relayRanking(),
   };

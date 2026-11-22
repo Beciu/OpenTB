@@ -78,7 +78,7 @@ adminsRouter.post('/admin/link', async (c) => {
   const target = findPerson(forId);
   if (!target) return c.json({ error: 'NOT_FOUND' }, 404);
   if (target.id !== me.person.id && !me.person.owner) return c.json({ error: 'OWNER_ONLY' }, 403);
-  return c.json(makeLink(target, me.person), 201);
+  return c.json(makeLink(target, me), 201);
 });
 
 adminsRouter.get('/admin/links', async (c) => {
@@ -102,7 +102,7 @@ adminsRouter.post('/admin/people', async (c) => {
   const name = cleanPersonName(body?.name);
   if (!name) return c.json({ error: 'NAME_REQUIRED' }, 400);
   const added = addPerson(me.person, name);
-  return c.json({ person: who(added), ...makeLink(added, me.person) }, 201);
+  return c.json({ person: who(added), ...makeLink(added, me) }, 201);
 });
 
 adminsRouter.delete('/admin/people/:id', async (c) => {

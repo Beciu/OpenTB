@@ -81,6 +81,29 @@ function currentHourKey(): string {
   return `${p.year}-${p.month}-${p.day}T${p.hour}:00`;
 }
 
+// AC or heating season, for the AC tab and every vehicle's badge
+// (vehicles.resolveAc): heating while the median of today's 24 hourly
+// temperatures in Bucharest is below HEAT_BELOW_C.
+export const HEAT_BELOW_C = 18;
+
+export function todayMedianC(): number | null {
+  void refreshIfStale();
+  if (!hours) return null;
+  const day = currentHourKey().slice(0, 10);
+  const t = hours.filter((h) => h.time.startsWith(day)).map((h) => h.temp_c).sort((a, b) => a - b);
+  if (t.length === 0) return null;
+  const m = t.length >> 1;
+  return t.length % 2 ? t[m] : (t[m - 1] + t[m]) / 2;
+}
+
+export function climateMode(): 'ac' | 'heat' {
+  const median = todayMedianC();
+  if (median != null) return median < HEAT_BELOW_C ? 'heat' : 'ac';
+  // shortcut: no forecast loaded yet (first seconds after a start, or Open-Meteo down): May–September is AC, the rest heating.
+  const month = Number(currentHourKey().slice(5, 7));
+  return month >= 5 && month <= 9 ? 'ac' : 'heat';
+}
+
 // The current hour and the `count - 1` after it; null when no forecast
 // has ever loaded.
 export async function getWeather(count: number): Promise<{ hours: WeatherHour[]; updated_at: string } | null> {

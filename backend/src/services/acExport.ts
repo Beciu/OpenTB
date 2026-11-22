@@ -13,6 +13,8 @@
 // Only what the vote needs to be checked publicly: no device names (those
 // stay in the owner's ac-reports-by-device.csv) and no person
 // fingerprints.
+//
+// Heating reports go the same way into exports/heating-reports/.
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -21,21 +23,22 @@ import { sql } from 'drizzle-orm';
 import { config } from '../config.js';
 import { db } from '../db/client.js';
 import { log } from '../log.js';
-import { serverId } from './acVotes.js';
+import { REPORT_KINDS, serverId, type ReportKind } from './acVotes.js';
 
 const HEADER = 'id_raport,data_raport,vehicul,stare\n';
 const WEEK = `to_char(reported_at AT TIME ZONE 'Europe/Bucharest', 'IYYY-"W"IW')`;
-export const exportDir = () => path.join(config.localDataDir, 'exports', 'ac-reports');
+const DIRS: Record<ReportKind, string> = { ac: 'ac-reports', heat: 'heating-reports' };
+export const exportDir = (kind: ReportKind = 'ac') => path.join(config.localDataDir, 'exports', DIRS[kind]);
 
 // Writes the file of every finished week that doesn't have one yet.
 // Returns the weeks written.
-export async function exportFinishedWeeks(): Promise<string[]> {
-  const dir = exportDir();
+export async function exportFinishedWeeks(kind: ReportKind = 'ac'): Promise<string[]> {
+  const dir = exportDir(kind);
   await fs.promises.mkdir(dir, { recursive: true });
   const origin = await serverId();
   const weeks = await db.execute<{ week: string }>(sql`
     SELECT DISTINCT ${sql.raw(WEEK)} AS week FROM ac_report_events
-    WHERE origin = ${origin}
+    WHERE origin = ${origin} AND kind = ${kind}
       AND ${sql.raw(WEEK)} < to_char(now() AT TIME ZONE 'Europe/Bucharest', 'IYYY-"W"IW')
     ORDER BY week`);
   const written: string[] = [];
@@ -44,7 +47,7 @@ export async function exportFinishedWeeks(): Promise<string[]> {
     if (fs.existsSync(file)) continue;
     const rows = await db.execute<{ id: string; at: Date; v: string; s: string }>(sql`
       SELECT id, reported_at AS at, vehicle_id AS v, status AS s FROM ac_report_events
-      WHERE origin = ${origin} AND ${sql.raw(WEEK)} = ${week}
+      WHERE origin = ${origin} AND kind = ${kind} AND ${sql.raw(WEEK)} = ${week}
       ORDER BY reported_at, id`);
     const body = HEADER + rows.rows.map((r) => `${r.id},${new Date(r.at).toISOString()},${r.v},${r.s === 'broken' ? 'defect' : 'functional'}\n`).join('');
     // 'wx': fails if the file exists, so a published week is never replaced.
@@ -55,12 +58,14 @@ export async function exportFinishedWeeks(): Promise<string[]> {
       if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err;
     }
   }
-  if (written.length) log.info('ac reports exported', { weeks: written, dir });
+  if (written.length) log.info('ac reports exported', { kind, weeks: written, dir });
   return written;
 }
 
 export function startAcExport(): void {
-  const run = () => { exportFinishedWeeks().catch((err) => log.warn('ac report export failed', { err: String(err) })); };
+  const run = () => {
+    for (const kind of REPORT_KINDS) exportFinishedWeeks(kind).catch((err) => log.warn('ac report export failed', { kind, err: String(err) }));
+  };
   run();
   // Daily just after midnight: a finished week is exported on Monday.
   cron.schedule('10 0 * * *', run, { timezone: 'Europe/Bucharest' });
