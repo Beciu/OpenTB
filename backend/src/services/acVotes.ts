@@ -159,12 +159,21 @@ const remote: Record<ReportKind, RemoteState> = {
 };
 
 async function loadRemoteSummaries(kind: ReportKind, now = Date.now()): Promise<void> {
-  const rows = await db.select({
+  const all = await db.select({
     pubkey: acRemoteSummaries.pubkey,
+    kind: acRemoteSummaries.kind,
     at: acRemoteSummaries.createdAt,
     totals: acRemoteSummaries.totals,
     firstSeenAt: acRemoteSummaries.firstSeenAt,
-  }).from(acRemoteSummaries).where(eq(acRemoteSummaries.kind, kind));
+  }).from(acRemoteSummaries);
+  // A server waits out its probation once, not once per kind: one first
+  // heard from for AC doesn't start over when it sends heating too.
+  const first = new Map<string, Date>();
+  for (const r of all) {
+    const f = first.get(r.pubkey);
+    if (!f || r.firstSeenAt < f) first.set(r.pubkey, r.firstSeenAt);
+  }
+  const rows = all.filter((r) => r.kind === kind).map((r) => ({ ...r, firstSeenAt: first.get(r.pubkey)! }));
   const counted = new Map(selectCounted(rows, now).map((c) => [c.pubkey, c.cap]));
   const servers = rows.filter((r) => counted.has(r.pubkey)).flatMap((r) => {
     const ageDays = Math.max(0, now / 1000 - r.at) / 86_400;

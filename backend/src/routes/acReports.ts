@@ -143,6 +143,9 @@ acReportsRouter.post('/ac-reports', async (c) => {
     if (today.total >= MAX_REPORTS_PER_DAY) {
       return c.json({ error: 'DAILY_LIMIT', limit: MAX_REPORTS_PER_DAY }, 429);
     }
+    // The same answer again adds nothing (one vote per device); the
+    // second report a day is for changing it.
+    if (today.last === status) return c.json({ error: 'ALREADY_REPORTED' }, 409);
     if (today.vehicle >= MAX_REPORTS_PER_VEHICLE_PER_DAY) {
       return c.json({ error: 'VEHICLE_DAILY_LIMIT', limit: MAX_REPORTS_PER_VEHICLE_PER_DAY }, 429);
     }

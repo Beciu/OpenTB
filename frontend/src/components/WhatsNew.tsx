@@ -30,6 +30,14 @@ type Release = { version: string; date: string; before?: boolean; changes: Chang
 
 // English is the key; the Romanian is in lib/i18n.
 const RELEASES: Release[] = [
+{ version: '0.5.2', date: '2026-11-24', changes: [
+  { icon: 'pin', text: 'Simple mode has a map. It opens on the streets around you: tap a stop to see when the buses come. On a stop, “See the buses on the map” shows where the next buses are now.' },
+  { icon: 'clock', text: 'Simple mode: a green dot next to a time means we see where the vehicle is now. No dot means the time comes from the timetable. A note under the times explains this.' },
+  { icon: 'snow', text: 'The same answer sent twice about the same vehicle on the same day now counts once. To change your answer, send the other one.' },
+  { icon: 'snow', text: 'Other OpenTB servers that already count for AC reports now count for heating reports too, without a new 48-hour wait.' },
+  { icon: 'bus', text: 'The vehicle card shows clear messages instead of error codes when a report can’t be sent.' },
+  { icon: 'clock', admin: true, text: 'The info.stb limits page loads much faster and shows when a change is still loading.' },
+] },
 { version: '0.5.1', date: '2026-11-22', changes: [
   { icon: 'snow', text: 'When it is cold outside, the AC tab becomes the Heating tab. Report whether a vehicle’s heating works, the same way as the AC. Heating and AC reports are kept apart.' },
   { icon: 'bus', text: 'You can now add the registration plate of any vehicle, not only one coming to your stop. Search by vehicle number, line, type or model: the other fields fill themselves in when only one answer fits. Open it from a vehicle card with no plate (“Add it”) or from the Heating tab.' },

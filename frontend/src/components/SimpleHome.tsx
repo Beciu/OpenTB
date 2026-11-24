@@ -1,7 +1,7 @@
 // Simple mode (Settings › Simple mode): the whole app on one screen, for
 // people who only want to know when their bus comes. Big text, big
-// buttons, no map, no tabs. Three ways to a stop (my stops, near me,
-// search) and the stop's next arrivals, refreshed on their own.
+// buttons, no tabs. Four ways to a stop (my stops, near me, search, a
+// plain map) and the stop's next arrivals, refreshed on their own.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { fetchStops } from '../api';
 import { useSettings } from '../store';
@@ -15,9 +15,10 @@ import { useT, type Translate } from '../lib/i18n';
 import { inkOn } from '../lib/ink';
 import type { ArrivalLine, Stop } from '../types';
 import { etaMinutes } from '../format';
+import { SimpleMap, type SimplePlace } from './SimpleMap';
 
 // A place picked on the home screen: one or more stops shown together.
-type Place = { title: string; stopIds: string[] };
+type Place = SimplePlace;
 type Screen = 'home' | 'near' | 'search';
 type Pos = { lat: number; lon: number };
 type StopsState = { list: Stop[]; status: 'loading' | 'ready' | 'failed' };
@@ -34,6 +35,7 @@ export function SimpleHome() {
   // it was left; both start fresh when the list itself is left.
   const [query, setQuery] = useState('');
   const [pos, setPos] = useState<Pos | null>(null);
+  const [mapOpen, setMapOpen] = useState(false);
   const scroller = useRef<HTMLDivElement>(null);
 
   const loadStops = useCallback(() => {
@@ -51,6 +53,9 @@ export function SimpleHome() {
   const closePlace = useCallback(() => setPlace(null), []);
   useBackCloses(screen !== 'home', closeScreen);
   useBackCloses(!!place, closePlace);
+  const closeMap = useCallback(() => setMapOpen(false), []);
+  useBackCloses(mapOpen, closeMap);
+  const pickFromMap = (p: Place) => { setMapOpen(false); setPlace(p); };
   const back = () => (place ? closePlace() : closeScreen());
 
   // Every screen starts at its top.
@@ -60,23 +65,27 @@ export function SimpleHome() {
     <div ref={scroller} className="opentb-scroll h-full overflow-y-auto bg-[color:var(--color-canvas)] text-[color:var(--color-text-1)]">
       <div className="max-w-xl mx-auto px-4 pt-[max(16px,env(safe-area-inset-top))] pb-[max(32px,env(safe-area-inset-bottom))] space-y-4">
         {place ? (
-          <StopScreen place={place} onBack={back} t={t} />
+          <StopScreen key={place.stopIds.join('|')} place={place} onBack={back} t={t}
+            stops={stops.list} stations={stations} onPick={setPlace} />
         ) : screen === 'near' ? (
           <NearScreen stations={stations} stops={stops} onRetryStops={loadStops} onPick={setPlace} onBack={back} t={t} pos={pos} setPos={setPos} />
         ) : screen === 'search' ? (
           <SearchScreen stations={stations} stops={stops} onRetryStops={loadStops} onPick={setPlace} onBack={back} t={t} q={query} setQ={setQuery} />
         ) : (
-          <HomeScreen stops={stops} onScreen={setScreen} onPick={setPlace} t={t} />
+          <HomeScreen stops={stops} onScreen={setScreen} onPick={setPlace} onMap={() => setMapOpen(true)} t={t} />
         )}
       </div>
+      {mapOpen && !place && (
+        <SimpleMap stops={stops.list} stations={stations} onPick={pickFromMap} onBack={closeMap} t={t} />
+      )}
     </div>
   );
 }
 
 /* ---------- Home ---------- */
 
-function HomeScreen({ stops, onScreen, onPick, t }: {
-  stops: StopsState; onScreen: (s: Screen) => void; onPick: (p: Place) => void; t: Translate;
+function HomeScreen({ stops, onScreen, onPick, onMap, t }: {
+  stops: StopsState; onScreen: (s: Screen) => void; onPick: (p: Place) => void; onMap: () => void; t: Translate;
 }) {
   const { ids, groups } = useFavourites();
   const byId = useMemo(() => new Map(stops.list.map((s) => [s.stop_id, s])), [stops.list]);
@@ -94,6 +103,7 @@ function HomeScreen({ stops, onScreen, onPick, t }: {
 
       <BigButton icon="📍" label={t('Stops near me')} onClick={() => onScreen('near')} primary />
       <BigButton icon="🔍" label={t('Find a stop')} onClick={() => onScreen('search')} primary />
+      <BigButton icon="🗺️" label={t('Map')} onClick={onMap} primary />
 
       <h2 className="pt-4 text-[26px] font-bold">{t('My stops')}</h2>
       {mine.length ? (
@@ -130,7 +140,7 @@ function LeaveSimpleMode({ t }: { t: Translate }) {
   }
   return (
     <div className="pt-10 space-y-3">
-      <Message text={t('The full app has the map and more settings. It is harder to use.')} />
+      <Message text={t('The full app shows more on the map and has more settings. It is harder to use.')} />
       <button type="button" onClick={() => setAsking(false)}
         className="w-full min-h-[64px] rounded-2xl bg-[color:var(--color-primary)] text-[color:var(--color-primary-ink)] text-[20px] font-bold">
         {t('Stay in simple mode')}
@@ -244,7 +254,13 @@ function SearchScreen({ stations, stops, onRetryStops, onPick, onBack, t, q, set
 
 /* ---------- One stop ---------- */
 
-function StopScreen({ place, onBack, t }: { place: Place; onBack: () => void; t: Translate }) {
+function StopScreen({ place, onBack, t, stops, stations, onPick }: {
+  place: Place; onBack: () => void; t: Translate;
+  stops: Stop[]; stations: Station[]; onPick: (p: Place) => void;
+}) {
+  const [mapOpen, setMapOpen] = useState(false);
+  const closeMap = useCallback(() => setMapOpen(false), []);
+  useBackCloses(mapOpen, closeMap);
   const { arrivalsSource, arrivalsHorizonSec } = useSettings();
   const fav = useFavourites();
   const byStop = useStopsArrivals(place.stopIds, {
@@ -292,8 +308,26 @@ function StopScreen({ place, onBack, t }: { place: Place; onBack: () => void; t:
       >
         {saved ? `★ ${t('Saved in My stops')}` : `☆ ${t('Save this stop')}`}
       </button>
+      <button
+        type="button"
+        onClick={() => setMapOpen(true)}
+        className="w-full min-h-[60px] rounded-2xl text-[20px] font-semibold border-2 border-[color:var(--color-line)]"
+      >
+        🗺️ {t('See the buses on the map')}
+      </button>
       {body}
-      {lines.length > 0 && <Message text={t('The times update on their own.')} muted />}
+      {lines.length > 0 && (
+        <>
+          <p className="flex items-center gap-3 text-[19px] leading-snug">
+            <LiveDot />
+            <span>{t('Green dot: we see where the vehicle is now. No dot: the time comes from the timetable.')}</span>
+          </p>
+          <Message text={t('The times update on their own.')} muted />
+        </>
+      )}
+      {mapOpen && (
+        <SimpleMap stops={stops} stations={stations} place={place} lines={lines} onPick={onPick} onBack={closeMap} t={t} />
+      )}
     </>
   );
 }
@@ -314,19 +348,25 @@ function LineCard({ line, t }: { line: ArrivalLine; t: Translate }) {
       </div>
       <div className="mt-3 flex flex-wrap gap-x-5 gap-y-1 items-baseline">
         {next.map((u, i) => (
-          <span key={i} className={i === 0 ? 'text-[36px] font-bold' : 'text-[24px] font-semibold text-[color:var(--color-text-2)]'}>
+          <span key={i} className={`inline-flex items-center gap-2 ${i === 0 ? 'text-[36px] font-bold' : 'text-[24px] font-semibold text-[color:var(--color-text-2)]'}`}>
             {minutes(u.arriving_time, t)}
+            {u.is_live && <LiveDot label={t('Live')} />}
           </span>
         ))}
       </div>
-      {next.length > 0 && !next[0].is_live && (
-        <p className="mt-1 text-[17px] text-[color:var(--color-text-2)]">{t('Time from the timetable, not live')}</p>
-      )}
     </div>
   );
 }
 
 /* ---------- Pieces ---------- */
+
+// The full app's live dot, bigger and still (no pulse).
+function LiveDot({ label }: { label?: string }) {
+  return (
+    <span role={label ? 'img' : undefined} aria-label={label} aria-hidden={label ? undefined : true}
+      className="shrink-0 inline-block w-[18px] h-[18px] rounded-full bg-[color:var(--color-ok)]" />
+  );
+}
 
 function BigButton({ icon, label, sub, onClick, primary }: {
   icon?: string; label: string; sub?: string; onClick: () => void; primary?: boolean;

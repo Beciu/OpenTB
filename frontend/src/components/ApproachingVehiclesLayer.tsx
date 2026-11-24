@@ -9,6 +9,9 @@ import type { LineLabel } from './vehicleMarker';
 import type { AcStatus, EquipmentStatus, LatLon, RouteShapeResponse, VehicleClass } from '../types';
 
 import type { VehicleArrival } from './VehicleInfoPanel';
+import { MODE_COLOR, lineModeColor } from './mapConfig';
+import { hasEta } from '../lib/arrivals';
+import type { ArrivalLine } from '../types';
 
 export type ApproachingVehicle = {
   fleet: string;
@@ -122,4 +125,43 @@ export function ApproachingVehiclesLayer({
   }, [vehicles, selectedKey, stop, map, markers]);
 
   return null;
+}
+
+// The live vehicles of a stop's lines that the map draws: the first
+// `perLine` of each line with a position and a time.
+export function approachingFor(lines: ArrivalLine[], perLine: number): ApproachingVehicle[] {
+  const out: ApproachingVehicle[] = [];
+  for (const line of lines) {
+    // direction=0 (tour) is the default for unspecified; drives the
+    // marker flip on retour and which polyline half to project on.
+    const dir: 0 | 1 = line.direction === 1 ? 1 : 0;
+    const lineColor = lineModeColor(line.class, line.color)
+      ?? (/^#?[0-9a-f]{6}$/i.test(line.color) ? `#${line.color.replace('#', '')}` : MODE_COLOR.bus);
+    let taken = 0;
+    for (const e of line.vehicles_upcoming) {
+      if (taken >= perLine) break;
+      if (!e.is_live || !hasEta(e) || e.lat == null || e.lon == null || !e.fleet) continue;
+      out.push({
+        fleet: e.fleet,
+        lat: e.lat,
+        lon: e.lon,
+        route_id: String(line.id),
+        route_name: line.name,
+        line_color: lineColor,
+        class: line.class,
+        model: e.model || '',
+        // A returning vehicle faces and is drawn along the direction it's in.
+        direction: e.returning ? (dir === 1 ? 0 : 1) : dir,
+        ...(e.returning ? { returning: true as const } : {}),
+        passenger_sensor: e.passenger_sensor,
+        on_board: e.on_board,
+        plate: e.plate,
+        ac: e.ac,
+        arrival: { arriving_time: e.arriving_time, arriving_unix: e.arriving_unix ?? null, distance_m: e.distance_m ?? null, eta_source: e.eta_source, returning: e.returning === true },
+        wheelchair: line.has_disability,
+      });
+      taken++;
+    }
+  }
+  return out;
 }

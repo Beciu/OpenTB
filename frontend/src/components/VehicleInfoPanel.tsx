@@ -7,6 +7,7 @@ import { postAcReport } from '../api';
 import type { AcStatus, EquipmentStatus, VehicleClass } from '../types';
 import { useLang, useT, vehicleClassLabel, type Translate } from '../lib/i18n';
 import { VehicleGlyph } from './VehicleGlyph';
+import { friendlyError } from '../lib/reportError';
 import { RefreshProgressBar } from './RefreshProgressBar';
 import { AcIcon, acTone, toneColor } from './AcBadge';
 import { useClimate, type ClimateKind } from '../lib/climate';
@@ -229,7 +230,7 @@ function AcReportControls({
       kind: res.ok ? 'success' : 'error',
       text: res.ok
         ? (status === 'broken' ? t('Reported broken') : t('Confirmed working'))
-        : (res.message || t('Couldn\'t submit. Try again.')),
+        : friendlyError(res.code, t),
     });
     setBusy(null);
   };

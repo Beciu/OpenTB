@@ -40,11 +40,19 @@ const RO: Record<string, string> = {
   'The times update on their own.': 'Timpii se actualizează singuri.',
   'to {place}': 'spre {place}',
   'Full app': 'Aplicația completă',
-  'The full app has the map and more settings. It is harder to use.': 'Aplicația completă are harta și mai multe setări. E mai greu de folosit.',
+  'The full app shows more on the map and has more settings. It is harder to use.': 'Aplicația completă arată mai multe pe hartă și are mai multe setări. E mai greu de folosit.',
   'Stay in simple mode': 'Rămân în modul simplu',
   'Open the full app': 'Deschide aplicația completă',
   'No stop with this name. Check the spelling, or type only part of it.': 'Nu găsesc o stație cu acest nume. Verifică ce ai scris sau scrie doar o parte din nume.',
-  'Time from the timetable, not live': 'Ora e din orar, nu în timp real',
+  'See the buses on the map': 'Vezi autobuzele pe hartă',
+  'Green dot: we see where the vehicle is now. No dot: the time comes from the timetable.':
+    'Punct verde: vedem unde e vehiculul acum. Fără punct: ora e din orar.',
+  'The buses coming to this stop, with their line number. They move on their own.':
+    'Autobuzele care vin în stație, cu numărul liniei. Se mișcă singure pe hartă.',
+  'No bus coming to this stop has a live position right now.':
+    'Acum nu vedem pe hartă niciun autobuz care vine în stație.',
+  'Tap a stop to see when the buses come.': 'Atinge o stație ca să vezi când vin autobuzele.',
+  'Show where I am': 'Arată unde sunt',
   'I can’t load the stops. Check that the phone has internet.': 'Nu pot încărca stațiile. Verifică dacă telefonul are internet.',
   'I can’t load the times. Check that the phone has internet. I’ll try again on my own.': 'Nu pot încărca orele. Verifică dacă telefonul are internet. Încerc din nou singur.',
   // --- Settings rework (pages/SettingsPage)
@@ -193,6 +201,18 @@ const RO: Record<string, string> = {
     'Logo-ul aplicației: în aplicația Android, butonul Repornește OpenTB schimbă imediat pictograma de pe ecranul principal. Pe site, Setările explică cum schimbă telefonul pictograma.',
   'Just added': 'Adăugat acum',
   'For administrators': 'Pentru administratori',
+  'Simple mode has a map. It opens on the streets around you: tap a stop to see when the buses come. On a stop, “See the buses on the map” shows where the next buses are now.':
+    'Modul simplu are o hartă. Se deschide pe străzile din jurul tău: atinge o stație ca să vezi când vin autobuzele. Într-o stație, „Vezi autobuzele pe hartă” arată unde sunt acum următoarele autobuze.',
+  'Simple mode: a green dot next to a time means we see where the vehicle is now. No dot means the time comes from the timetable. A note under the times explains this.':
+    'Modul simplu: un punct verde lângă oră înseamnă că vedem unde e vehiculul acum. Fără punct, ora e din orar. O notă sub timpi explică asta.',
+  'The same answer sent twice about the same vehicle on the same day now counts once. To change your answer, send the other one.':
+    'Același răspuns trimis de două ori despre același vehicul în aceeași zi se numără acum o singură dată. Ca să-ți schimbi răspunsul, trimite-l pe celălalt.',
+  'Other OpenTB servers that already count for AC reports now count for heating reports too, without a new 48-hour wait.':
+    'Serverele OpenTB care contează deja la rapoartele de AC contează acum și la cele de încălzire, fără o nouă așteptare de 48 de ore.',
+  'The vehicle card shows clear messages instead of error codes when a report can’t be sent.':
+    'Fișa vehiculului arată mesaje clare, nu coduri de eroare, când un raport nu poate fi trimis.',
+  'The info.stb limits page loads much faster and shows when a change is still loading.':
+    'Pagina Limitele info.stb se încarcă mult mai repede și arată când o schimbare încă se încarcă.',
   'When it is cold outside, the AC tab becomes the Heating tab. Report whether a vehicle’s heating works, the same way as the AC. Heating and AC reports are kept apart.':
     'Când e frig afară, fila AC devine fila Încălzire. Spune dacă merge încălzirea într-un vehicul, la fel ca la AC. Rapoartele de încălzire și cele de AC sunt separate.',
   'You can now add the registration plate of any vehicle, not only one coming to your stop. Search by vehicle number, line, type or model: the other fields fill themselves in when only one answer fits. Open it from a vehicle card with no plate (“Add it”) or from the Heating tab.':
@@ -1114,6 +1134,8 @@ const RO: Record<string, string> = {
   'Reports stopped until {when}': 'Raportări oprite până la {when}',
   'Reports stopped for good': 'Raportări oprite definitiv',
   'Allow again': 'Permite din nou',
+  'You already sent this answer for this vehicle today. It counts once.':
+    'Ai trimis deja acest răspuns pentru vehicul azi. Se numără o singură dată.',
   'An admin stopped reports from this device. The rest of the app still works.': 'Un administrator a oprit raportările de pe acest dispozitiv. Restul aplicației merge în continuare.',
 
   // --- Buying a ticket (TicketsPanel)

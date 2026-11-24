@@ -538,6 +538,8 @@ paths:
               schema: { $ref: '#/components/schemas/ErrorResponse' }
         '403':
           description: "`REPORTING_BLOCKED`: an admin stopped this device reporting; `until` is when it ends (null for good)."
+        '409':
+          description: "`ALREADY_REPORTED`: this device's last report about this vehicle today has the same status. A device counts once per vehicle, so the second report a day is only for changing the answer."
         '429':
           description: "A daily cap reached: `VEHICLE_DAILY_LIMIT` (2 reports about this vehicle today) or `DAILY_LIMIT` (20 reports today); `limit` says which number."
           content:

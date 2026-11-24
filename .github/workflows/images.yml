@@ -40,6 +40,9 @@ jobs:
           context: ./${{ matrix.part }}
           platforms: linux/amd64
           push: true
+          # Always the newest node:24-alpine / nginx base, so Node security
+          # releases reach the images on the next tag.
+          pull: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha,scope=${{ matrix.part }}

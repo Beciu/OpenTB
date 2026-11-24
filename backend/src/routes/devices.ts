@@ -303,7 +303,21 @@ async function sendMedia(c: Context, deviceId: string | null) {
   return c.body(new Uint8Array(data));
 }
 
-const dayOf = (iso: string) => new Date(iso).toLocaleDateString('en-CA', { timeZone: 'Europe/Bucharest' });
+// The Bucharest day of an ISO time. Formatting with a time zone is slow
+// (14 days of throttles took 2 to 10 s per request), and Bucharest is a
+// whole number of hours off UTC, so each UTC hour is formatted once.
+const dayFormat = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Bucharest' });
+const dayByHour = new Map<string, string>();
+function dayOf(iso: string): string {
+  const hour = iso.slice(0, 13);
+  let day = dayByHour.get(hour);
+  if (day === undefined) {
+    if (dayByHour.size > 5000) dayByHour.clear();
+    day = dayFormat.format(new Date(iso));
+    dayByHour.set(hour, day);
+  }
+  return day;
+}
 
 // Settings → API status: each API right now, and the outages the source
 // watch saw (services/sourceWatch).

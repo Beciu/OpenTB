@@ -25,11 +25,11 @@ import { inkOn } from '../lib/ink';
 // Somewhere to fly the map to, e.g. a stop picked in search. A new
 // `key` flies again even to the same place. `clear` names what will sit
 // over the map there: the search list (top, and the left on wide
-// screens) or the stop panel (the bottom 60 % on phones).
+// screens), the stop panel (the bottom 60 % on phones) or nothing.
 export type FocusTarget = {
   key: number;
   bounds: [[number, number], [number, number]];
-  clear: 'search' | 'panel';
+  clear: 'search' | 'panel' | 'none';
 };
 
 type Props = {
@@ -618,7 +618,9 @@ function FocusOn({ target }: { target: FocusTarget | null | undefined }) {
     const phone = size.x < 768;
     const [topLeft, bottomRight]: [L.PointTuple, L.PointTuple] = target.clear === 'search'
       ? [[phone ? 32 : 420, phone ? Math.round(size.y * 0.55) : 80], [32, 32]]
-      : [[32, 80], [32, phone ? Math.round(size.y * 0.6) : 32]];
+      : target.clear === 'panel'
+        ? [[32, 80], [32, phone ? Math.round(size.y * 0.6) : 32]]
+        : [[32, 32], [32, 32]];
     map.flyToBounds(L.latLngBounds(target.bounds), {
       paddingTopLeft: topLeft,
       paddingBottomRight: bottomRight,

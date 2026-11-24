@@ -160,15 +160,16 @@ export async function forgetReport(id: string): Promise<void> {
 const dayOf = (d: Date) => d.toLocaleDateString('en-CA', { timeZone: 'Europe/Bucharest' });
 
 /** What a device has reported today (Bucharest time) of one kind: in all, and about one vehicle. */
-export function reportsToday(deviceId: string, kind: ReportKind, vehicle: string, now = new Date()): { total: number; vehicle: number } {
+export function reportsToday(deviceId: string, kind: ReportKind, vehicle: string, now = new Date()): { total: number; vehicle: number; last: string | null } {
   const today = dayOf(now);
   let total = 0, same = 0;
+  let last: string | null = null;
   const mine = mineOf(deviceId, kind);
   // Newest last: walk back until yesterday.
   for (let i = mine.length - 1; i >= 0; i--) {
     if (dayOf(new Date(mine[i].at)) !== today) break;
     total++;
-    if (mine[i].vehicle === vehicle) same++;
+    if (mine[i].vehicle === vehicle && same++ === 0) last = mine[i].status;
   }
-  return { total, vehicle: same };
+  return { total, vehicle: same, last };
 }

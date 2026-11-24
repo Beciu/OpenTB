@@ -29,6 +29,9 @@ export function ThrottleLog() {
   const lang = useLang();
   const [log, setLog] = useState<Log | null>(null);
   const [failed, setFailed] = useState(false);
+  // A change (a day, a device left out) is loading: shown, so a slow
+  // answer doesn't look like a tap that did nothing.
+  const [busy, setBusy] = useState(false);
   const [shown, setShown] = useState(50);
   const [q, setQ] = useState('');
   const [hidden, setHidden] = useState<string[]>(readHidden);
@@ -54,7 +57,9 @@ export function ThrottleLog() {
     let live = true;
     const load = () => fetchThrottleLog(300, hidden, only, daysKey ? daysKey.split(',') : [])
       .then((l) => { if (live) { setLog(l); setFailed(false); } })
-      .catch(() => live && setFailed(true));
+      .catch(() => live && setFailed(true))
+      .finally(() => live && setBusy(false));
+    setBusy(true);
     load();
     const id = setInterval(load, REFRESH_MS);
     return () => { live = false; clearInterval(id); };
@@ -95,6 +100,12 @@ export function ThrottleLog() {
 
   return (
     <>
+      {busy && (
+        <div role="status" className="sticky top-2 z-10 mx-auto w-fit flex items-center gap-2 px-3 py-1.5 rounded-full bg-[color:var(--color-surface-2)] border border-[color:var(--color-line)] shadow text-[13px] font-semibold">
+          <span aria-hidden className="w-4 h-4 rounded-full border-2 border-[color:var(--color-line)] border-t-[color:var(--color-primary)] animate-spin" />
+          {t('Loading…')}
+        </div>
+      )}
       <p className="px-1 text-[12px] leading-relaxed text-[color:var(--color-text-3)]">
         {t('info.stb gives each token a budget of calls. When it runs out, info.stb refuses the next call (a throttle); OpenTB gets a new token and carries on, or, if that is refused too, pauses every call for a while. Kept for the last {days} days.', { days: log.kept_days })}
       </p>

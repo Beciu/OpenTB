@@ -9,7 +9,7 @@ import { FavouritesButton } from '../components/FavouriteStops';
 import { buildStations, type Station } from '../lib/stopSearch';
 import { EMPTY_ARRIVALS, useStopsArrivals, type StopArrivalsState } from '../lib/stopsArrivals';
 import type { TransitSource } from '../components/DataSourceAttribution';
-import { approachingVehicleKey, type ApproachingVehicle } from '../components/ApproachingVehiclesLayer';
+import { approachingFor, approachingVehicleKey, type ApproachingVehicle } from '../components/ApproachingVehiclesLayer';
 import { ArrivalsPanel } from '../components/ArrivalsPanel';
 import { VehicleInfoPanel } from '../components/VehicleInfoPanel';
 import { TicketOfficePanel } from '../components/TicketOfficePanel';
@@ -25,11 +25,12 @@ import { openStopTag } from '../lib/openStops';
 import { CrosshairIcon, LocateError, useMyLocation } from '../components/MyLocation';
 import { useBackCloses } from '../lib/backCloses';
 import { UPDATE_RELOAD_KEY } from '../lib/appUpdate';
-import { fetchRouteShape, fetchStop, fetchStops, fetchTicketOffices } from '../api';
-import { hasEta, visibleLines } from '../lib/arrivals';
+import { fetchStop, fetchStops, fetchTicketOffices } from '../api';
+import { useRouteShapes } from '../lib/routeShapes';
+import { visibleLines } from '../lib/arrivals';
 import { useT, type Translate } from '../lib/i18n';
 import { useSettings } from '../store';
-import type { ArrivalLine, RouteShapeResponse, Stop, StopArrivalsResponse, TicketOffice, VehicleClass } from '../types';
+import type { Stop, StopArrivalsResponse, TicketOffice, VehicleClass } from '../types';
 
 // 'tickets' shows only ticket offices / machines; 'all' shows them too.
 type VehicleFilter = 'all' | VehicleClass | 'tickets';
@@ -65,24 +66,6 @@ const isPhone = () => window.innerWidth < 768;
 const TICKET_OFFICES_RETRY_MS = 15_000;
 const TICKET_OFFICES_ATTEMPTS = 6;
 
-// How soon an incomplete route shape (failed, degraded, a direction
-// missing) is asked for again. See the shape cache in MapPage.
-const SHAPE_RETRY_MS = 60_000;
-
-function shapeComplete(s: RouteShapeResponse | null): boolean {
-  return !!s && !s.degraded && s.tour.length > 1 && s.retour.length > 1;
-}
-
-// The newer shape, except where it lost a direction the older one had.
-function mergeShapes(prev: RouteShapeResponse | null, next: RouteShapeResponse): RouteShapeResponse {
-  if (!prev) return next;
-  return {
-    ...next,
-    tour: next.tour.length > 1 ? next.tour : prev.tour,
-    retour: next.retour.length > 1 ? next.retour : prev.retour,
-  };
-}
-
 // Module-level so MapView's React.memo doesn't see a fresh array each render.
 const CATALOG_DATA_SOURCES: TransitSource[] = ['info.stb', 'mo-bi', 'GTFS'];
 
@@ -94,45 +77,6 @@ function onlyMode(data: StopArrivalsResponse | null, mode: StopMode | null): Sto
 }
 
 const EMPTY_VEHICLES: ApproachingVehicle[] = [];
-
-// The live vehicles of a stop's lines that the map draws: the first
-// `perLine` of each line with a position and a time.
-function approachingFor(lines: ArrivalLine[], perLine: number): ApproachingVehicle[] {
-  const out: ApproachingVehicle[] = [];
-  for (const line of lines) {
-    // direction=0 (tour) is the default for unspecified; drives the
-    // marker flip on retour and which polyline half to project on.
-    const dir: 0 | 1 = line.direction === 1 ? 1 : 0;
-    const lineColor = lineModeColor(line.class, line.color)
-      ?? (/^#?[0-9a-f]{6}$/i.test(line.color) ? `#${line.color.replace('#', '')}` : MODE_COLOR.bus);
-    let taken = 0;
-    for (const e of line.vehicles_upcoming) {
-      if (taken >= perLine) break;
-      if (!e.is_live || !hasEta(e) || e.lat == null || e.lon == null || !e.fleet) continue;
-      out.push({
-        fleet: e.fleet,
-        lat: e.lat,
-        lon: e.lon,
-        route_id: String(line.id),
-        route_name: line.name,
-        line_color: lineColor,
-        class: line.class,
-        model: e.model || '',
-        // A returning vehicle faces and is drawn along the direction it's in.
-        direction: e.returning ? (dir === 1 ? 0 : 1) : dir,
-        ...(e.returning ? { returning: true as const } : {}),
-        passenger_sensor: e.passenger_sensor,
-        on_board: e.on_board,
-        plate: e.plate,
-        ac: e.ac,
-        arrival: { arriving_time: e.arriving_time, arriving_unix: e.arriving_unix ?? null, distance_m: e.distance_m ?? null, eta_source: e.eta_source, returning: e.returning === true },
-        wheelchair: line.has_disability,
-      });
-      taken++;
-    }
-  }
-  return out;
-}
 
 export function MapPage() {
   const t = useT();
@@ -318,50 +262,8 @@ export function MapPage() {
       return true;
     });
   }, [linesByStop]);
+  const { getShape, shapesVersion } = useRouteShapes(panelLines, mapVehiclesPerLine > 0);
 
-  // Shape cache shared with StopApproachPolylines. Lives here so it
-  // survives stop re-clicks. A shape that came back failed, degraded or
-  // with a direction missing is asked for again after SHAPE_RETRY_MS:
-  // cached for good, one throttled reply left a line without approach
-  // paths until the page was reloaded. Each direction keeps the best
-  // copy seen, so a worse retry never erases a good one. Requests are
-  // not cancelled when the arrivals refresh, only when the page goes.
-  const shapeCacheRef = useRef<Map<string, { shape: RouteShapeResponse | null; at: number }>>(new Map());
-  const shapeInflightRef = useRef<Set<string>>(new Set());
-  const shapeAbortRef = useRef<AbortController | null>(null);
-  const [shapesVersion, setShapesVersion] = useState(0);
-  useEffect(() => {
-    const ctrl = new AbortController();
-    shapeAbortRef.current = ctrl;
-    return () => ctrl.abort();
-  }, []);
-  useEffect(() => {
-    if (mapVehiclesPerLine === 0) return;
-    const now = Date.now();
-    for (const line of panelLines) {
-      const id = String(line.id);
-      const hit = shapeCacheRef.current.get(id);
-      if (shapeInflightRef.current.has(id) || (hit && (shapeComplete(hit.shape) || now - hit.at < SHAPE_RETRY_MS))) continue;
-      shapeInflightRef.current.add(id);
-      fetchRouteShape(id, shapeAbortRef.current?.signal)
-        .then((res) => {
-          const prev = shapeCacheRef.current.get(id)?.shape ?? null;
-          shapeCacheRef.current.set(id, { shape: mergeShapes(prev, res), at: Date.now() });
-        })
-        .catch(() => {
-          const prev = shapeCacheRef.current.get(id)?.shape ?? null;
-          shapeCacheRef.current.set(id, { shape: prev, at: Date.now() });
-        })
-        .finally(() => {
-          shapeInflightRef.current.delete(id);
-          if (!shapeAbortRef.current?.signal.aborted) setShapesVersion((v) => v + 1);
-        });
-    }
-  }, [panelLines, mapVehiclesPerLine]);
-  const getShape = useCallback(
-    (routeId: string): RouteShapeResponse | null => shapeCacheRef.current.get(routeId)?.shape ?? null,
-    [],
-  );
 
   // Cap per line by `mapVehiclesPerLine`; live entries come pre-sorted
   // ETA-ascending from the backend so taking the first N keeps the
