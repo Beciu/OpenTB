@@ -201,6 +201,18 @@ const RO: Record<string, string> = {
     'Logo-ul aplicației: în aplicația Android, butonul Repornește OpenTB schimbă imediat pictograma de pe ecranul principal. Pe site, Setările explică cum schimbă telefonul pictograma.',
   'Just added': 'Adăugat acum',
   'For administrators': 'Pentru administratori',
+  'When STB stops sending a line’s live positions, the line page shows its vehicles from mo-bi.ro instead, and says so.':
+    'Când STB nu mai trimite pozițiile în timp real ale unei linii, pagina liniei arată vehiculele de la mo-bi.ro și spune asta.',
+  'Alerts stay on screen when STB’s alerts feed stops answering for a while.':
+    'Anunțurile rămân pe ecran când fluxul de anunțuri STB nu răspunde o vreme.',
+  'Tapping a notification opens the stop or line it is about. A repeated notification makes a sound again.':
+    'Când atingi o notificare, se deschide stația sau linia despre care este. O notificare repetată sună din nou.',
+  'Times are correct on the days the clocks change.':
+    'Orele sunt corecte și în zilele în care se schimbă ora.',
+  'Heating reports are now published every week next to the AC reports, in OpenTB’s public data.':
+    'Rapoartele de încălzire se publică acum în fiecare săptămână, lângă cele de AC, în datele publice OpenTB.',
+  'Fixed 60 bugs, including one that could close OpenTB, added to the home screen, right after it opened.':
+    'Am reparat 60 de erori, printre care una care putea închide OpenTB, adăugat pe ecranul principal, imediat după deschidere.',
   'Simple mode has a map. It opens on the streets around you: tap a stop to see when the buses come. On a stop, “See the buses on the map” shows where the next buses are now.':
     'Modul simplu are o hartă. Se deschide pe străzile din jurul tău: atinge o stație ca să vezi când vin autobuzele. Într-o stație, „Vezi autobuzele pe hartă” arată unde sunt acum următoarele autobuze.',
   'Simple mode: a green dot next to a time means we see where the vehicle is now. No dot means the time comes from the timetable. A note under the times explains this.':
@@ -582,6 +594,10 @@ const RO: Record<string, string> = {
     'STB nu trimite acum pozițiile în timp real, așa că nu apar vehicule. Vehiculele revin singure.',
   'STB isn’t sending live positions right now. Vehicles are shown where they were at {time}.':
     'STB nu trimite acum pozițiile în timp real. Vehiculele apar unde erau la {time}.',
+  'STB isn’t sending live positions right now. These come from mo-bi.ro, live. Some vehicles may be missing.':
+    'STB nu trimite acum pozițiile în timp real. Acestea vin de la mo-bi.ro, în timp real. Unele vehicule pot lipsi.',
+  'STB isn’t sending live positions right now. Some come from mo-bi.ro, live; the others are shown where they were at {time}.':
+    'STB nu trimite acum pozițiile în timp real. Unele vehicule vin de la mo-bi.ro, în timp real. Celelalte apar unde erau la {time}.',
   'STB isn’t sending every vehicle’s position right now. Some may be missing.':
     'STB nu trimite acum pozițiile tuturor vehiculelor. Unele pot lipsi.',
   'Both': 'Ambele',
@@ -1358,10 +1374,10 @@ const RO: Record<string, string> = {
 const DICT: Record<Lang, Record<string, string>> = { en: {}, ro: RO };
 
 // Romanian puts "de" between a count and its noun once the count ends
-// above nineteen: 3 stații, 27 de stații, 101 stații, 120 de stații.
+// above nineteen: 3 stații, 27 de stații, 101 stații, 120 de stații; 0 stații.
 function needsDe(n: number): boolean {
   const last = Math.abs(Math.trunc(n)) % 100;
-  return last === 0 || last > 19;
+  return n !== 0 && (last === 0 || last > 19);
 }
 
 function fill(s: string, vars?: Record<string, string | number>): string {

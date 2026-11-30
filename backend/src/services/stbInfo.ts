@@ -41,6 +41,7 @@
 //
 // Short-TTL caches in this file collapse repeats across callers.
 
+import { noteInfoStbLine } from './mobiBackup.js';
 import { noteInfoStbVehicles } from './fleetRegistry.js';
 import { Agent, setGlobalDispatcher } from 'undici';
 import { config } from '../config.js';
@@ -202,7 +203,9 @@ class TtlCache<T> {
     const now = Date.now();
     const hit = this.store.get(key);
     if (hit && hit.expiresAt > now) return hit.value;
-    if (hit?.inflight) return hit.inflight;
+    // Another caller's load refused by its own per-caller cap is not this
+    // caller's answer: load again as this caller.
+    if (hit?.inflight) return hit.inflight.catch((err) => (String(err).includes('per-caller limit') ? this.get(key, load) : Promise.reject(err)));
 
     if (++this.evictCounter >= this.evictBudget) {
       this.evictCounter = 0;
@@ -661,6 +664,7 @@ export async function fetchVehicles(lineId: number, directionId: 0 | 1): Promise
       vehiclesLastGood.set(key, { at: Date.now(), list: out });
       // The fleet register (weekly fleet workbook) notes who runs where.
       noteInfoStbVehicles(lineId, out);
+      noteInfoStbLine(lineId, directionId, out);
       notePositions(lineId, directionId, out);
       return out;
     } catch (err) {

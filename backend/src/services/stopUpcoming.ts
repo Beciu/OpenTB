@@ -434,6 +434,10 @@ async function returningVehicles(
 // only be made by a vehicle already on its way. When the live lists (both
 // directions, see above) show none, the row is flagged, not dropped:
 // info.stb sometimes misses a vehicle that is running.
+// Live entries left without a time because their estimate is past the
+// look-ahead (not sent to the app).
+const pastWindow = new WeakSet<UpcomingEntry>();
+
 function markUnseen(
   upcoming: UpcomingEntry[],
   shape: readonly LatLon[],
@@ -443,8 +447,16 @@ function markUnseen(
   const fromStart = distanceAlongShape(shape[0], stopPos, shape);
   if (typeof fromStart !== 'number' || fromStart <= FIRST_STOP_M) return;
   const run = (profile ? etaEstimate.plannedRun(profile, fromStart) : null) ?? fromStart / WAIT_FALLBACK_MS;
+  // A vehicle on its way that has no time yet covers one such row; one
+  // still standing at the start of the route is not on its way, and one
+  // estimated past the look-ahead can't make a row inside it.
+  let onWay = upcoming.filter((u) => u.is_live && u.arriving_time == null && !pastWindow.has(u)
+    && (u.distance_m == null || u.distance_m < fromStart - TERMINUS_M)).length;
   for (const u of upcoming) {
-    if (!u.is_live && !u.waiting_fleet && u.arriving_time != null && u.arriving_time < run - WAIT_RUN_SLACK_S) u.unseen = true;
+    if (!u.is_live && !u.waiting_fleet && u.arriving_time != null && u.arriving_time < run - WAIT_RUN_SLACK_S) {
+      if (onWay > 0) onWay--;
+      else u.unseen = true;
+    }
   }
 }
 
@@ -718,6 +730,7 @@ async function addLiveEntries(
     // vehicle ahead, never past the look-ahead window).
     let arriving_time: number | null = liveEtas[i] ?? null;
     let eta_source: 'info_stb' | 'estimate' | undefined = arriving_time != null ? 'info_stb' : undefined;
+    let beyond = false;
     if (arriving_time == null && canEstimate && !atTerminus(filtered[i].distance)) {
       const e = estimateFor(filtered[i].distance);
       if (e) {
@@ -725,7 +738,7 @@ async function addLiveEntries(
         if (t <= horizonEnd) {
           arriving_time = t;
           eta_source = 'estimate';
-        }
+        } else beyond = true;
       }
     }
     if (arriving_time != null) lastEta = Math.max(lastEta, arriving_time);
@@ -736,7 +749,7 @@ async function addLiveEntries(
     const plate = getPlate(ds) ?? knownPlate(v.fleet);
     const arriving_unix = arriving_time != null ? nowUnix + arriving_time : null;
     const model = modelEtas[i];
-    upcoming.push({
+    const entry: UpcomingEntry = {
       arriving_time,
       arriving_unix,
       is_live: true,
@@ -750,7 +763,9 @@ async function addLiveEntries(
       ...(plate ? { plate } : {}),
       distance_m: Math.round(filtered[i].distance),
       ...(options.wantsPositions ? { lat: v.lat, lon: v.lon } : {}),
-    });
+    };
+    if (beyond) pastWindow.add(entry);
+    upcoming.push(entry);
   }
 
   // Only record state when there's a real lead — preserves the

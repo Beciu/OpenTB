@@ -2,12 +2,13 @@
 // 75-minute arrival reads "1h 15m" instead of "75 min".
 //   null / invalid / past → "-"
 //   < 30 s                 → "Now"
-//   < 60 min               → "12 min" (one less than the rounded wait, so 1 → 0)
+//   < 60 min               → "12 min" (one less than the rounded wait, so 1 → 0;
+//                            not for the metro, which shows the rounded wait)
 //   ≥ 60 min               → "1h 15m" / "2h"
-export function formatEta(seconds: number | null | undefined, _opts?: { compact?: boolean }): string {
+export function formatEta(seconds: number | null | undefined, opts?: { compact?: boolean; metro?: boolean }): string {
   if (seconds == null || !Number.isFinite(seconds) || seconds < 0) return '-';
   if (seconds < 30) return 'Now';
-  const totalMins = etaMinutes(seconds);
+  const totalMins = etaMinutes(seconds, opts?.metro);
   if (totalMins < 60) return `${totalMins} min`;
   const h = Math.floor(totalMins / 60);
   const m = totalMins % 60;
@@ -15,8 +16,10 @@ export function formatEta(seconds: number | null | undefined, _opts?: { compact?
 }
 
 // Minutes shown for a wait: the rounded wait less one (the user's choice:
-// a vehicle a minute out shows "0 min"; under 30 s stays "Now").
-export const etaMinutes = (seconds: number): number => Math.max(0, Math.round(seconds / 60) - 1);
+// a vehicle a minute out shows "0 min"; under 30 s stays "Now"). The metro
+// is exempt (the user's rule too): its trains keep the rounded wait.
+export const etaMinutes = (seconds: number, metro = false): number =>
+  Math.max(0, Math.round(seconds / 60) - (metro ? 0 : 1));
 
 export function formatDistance(d: number | undefined | null): string {
   if (d == null || !Number.isFinite(d)) return '';

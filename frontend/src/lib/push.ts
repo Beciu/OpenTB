@@ -104,17 +104,19 @@ export async function enablePush(): Promise<PushState> {
     const reg = await registration();
     if (!reg) return 'failed';
     await freshWorker(reg);
-    let sub = await reg.pushManager.getSubscription();
-    if (!sub) {
-      const res = await fetch('/api/v1/push/key');
-      if (!res.ok) return 'failed';
-      const { publicKey } = await res.json() as { publicKey: string };
-      sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(publicKey) });
-    }
+    const sub = (await reg.pushManager.getSubscription()) ?? (await newSubscription(reg));
+    if (!sub) return 'failed';
     return (await save(sub)) ? 'ok' : 'failed';
   } catch {
     return 'failed';
   }
+}
+
+async function newSubscription(reg: ServiceWorkerRegistration): Promise<PushSubscription | null> {
+  const res = await fetch('/api/v1/push/key');
+  if (!res.ok) return null;
+  const { publicKey } = await res.json() as { publicKey: string };
+  return reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(publicKey) });
 }
 
 async function save(sub: PushSubscription): Promise<boolean> {
@@ -165,8 +167,15 @@ async function syncOnce(): Promise<void> {
   }
   if (!pushSupported() || Notification.permission !== 'granted') return;
   const reg = await registration();
-  const sub = await reg?.pushManager.getSubscription();
-  if (!sub) return;
+  if (!reg) return;
+  let sub = await reg.pushManager.getSubscription();
+  if (!sub) {
+    // Permission is there but the browser dropped the push address (it
+    // renews them now and then): take a new one, or nothing arrives again.
+    if (offEverywhere()) return;
+    sub = await newSubscription(reg).catch(() => null);
+    if (!sub) return;
+  }
   if (offEverywhere()) {
     await fetch('/api/v1/push/subscription', {
       method: 'DELETE',

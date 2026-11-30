@@ -37,7 +37,9 @@ import { startParcExport } from './services/parcExport.js';
 import { fetchBusData, fetchDataset } from './services/mobi.js';
 import * as upstreamHealth from './services/upstreamHealth.js';
 import { sourceWatchStatus, startSourceWatch } from './services/sourceWatch.js';
-import { noteUserRequest } from './services/userActivity.js';
+import { startLineSweep } from './services/lineSweep.js';
+import { untrustedMobiLines } from './services/mobiBackup.js';
+import { noteUserRequest, trackUserRequest } from './services/userActivity.js';
 import { stopsRouter } from './routes/stops.js';
 import { routesRouter } from './routes/routes.js';
 import { acReportsRouter } from './routes/acReports.js';
@@ -125,7 +127,8 @@ app.use('/api/*', async (c, next) => {
 // trivial abuse; tune via RATE_LIMIT_* env vars.
 app.use('/api/*', rateLimit);
 
-// Someone is using the app (services/userActivity): the source watch waits.
+// Someone is using the app (services/userActivity): the source watch and
+// the line sweep wait while their request is answered.
 // A person's call carries the app's device id; calls without one are
 // programs (the LED arrivals board, scripts, the data repo copying the
 // weekly files), which poll all day and would keep the watch from ever
@@ -135,6 +138,7 @@ app.use('/api/*', async (c, next) => {
   if (device && c.req.path !== '/api/v1/_status') {
     noteUserRequest();
     noteSeen(device);
+    return trackUserRequest(next);
   }
   await next();
 });
@@ -196,6 +200,8 @@ app.get('/api/v1/_status', (c) => {
     version: SERVER_VERSION,
     upstreams: ups,
     source_watch: sourceWatchStatus(),
+    // Lines where the mo-bi backup doesn't trust mo-bi's own line now.
+    mobi_backup_untrusted: untrustedMobiLines(),
   });
 });
 
@@ -354,6 +360,7 @@ async function bootstrap() {
   startParcExport();
   // info.stb and mo-bi checked side by side, outages noted (local-data/source-watch).
   await startSourceWatch();
+  await startLineSweep();
   // Sharing AC votes with other OpenTB servers over Nostr, if AC_SYNC=on.
   startAcSync().catch((err) => log.error('ac sync failed to start', { err: String(err) }));
 }

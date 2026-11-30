@@ -8,7 +8,7 @@ import { canonicalDevice, requestDevice } from '../services/devices.js';
 import { vehicleCatalog } from '../services/vehicles.js';
 import { cleanPlate, MAX_PLATES_PER_DAY, placeOf, submitPlate } from '../services/plateReports.js';
 import { platesReady } from '../services/fleetRegistry.js';
-import { addToday, clientKey, countToday } from '../middleware/rateLimit.js';
+import { addToday, clientKey, countToday, limitKey } from '../middleware/rateLimit.js';
 
 // Plates one address may send a day, whatever device ids it uses.
 const MAX_ADDRESS_PLATES_PER_DAY = 40;
@@ -31,7 +31,7 @@ platesRouter.post('/vehicles/:fleet/plate', async (c) => {
   const sent = requestDevice();
   if (!sent) return c.json({ error: 'DEVICE_REQUIRED' }, 400);
   if (!platesReady()) return c.json({ error: 'TRY_LATER' }, 503);
-  const address = `plate:${clientKey(c) ?? '?'}`;
+  const address = `plate:${limitKey(c) ?? '?'}`;
   if (countToday(address) >= MAX_ADDRESS_PLATES_PER_DAY) return c.json({ error: 'DAILY_LIMIT', limit: MAX_PLATES_PER_DAY }, 429);
   const r = submitPlate(fleet, plate, canonicalDevice(sent), placeOf(clientKey(c) ?? '?'));
   if (r.ok && !r.changed) addToday(address);

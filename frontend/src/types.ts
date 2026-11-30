@@ -245,8 +245,9 @@ export type RouteVehiclesResponse = {
   vehicles: RouteVehicle[] | null;
   // `stale`: info.stb isn't answering, the vehicles are the last it sent
   // (as of `live_as_of`, null when a direction has none); `unavailable`:
-  // none lately, the empty list doesn't mean none are running.
-  live?: 'ok' | 'stale' | 'unavailable';
+  // none lately, the empty list doesn't mean none are running; `backup`:
+  // info.stb isn't sending them, these are mo-bi's (source 'mobi'), live.
+  live?: 'ok' | 'stale' | 'unavailable' | 'backup';
   live_as_of?: string | null;
 };
 

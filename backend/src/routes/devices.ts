@@ -30,10 +30,10 @@ import { deviceSubscriptions, notifyDevice } from '../services/pushNotify.js';
 import {
   MAX_FILES, MAX_FILES_BYTES, MAX_FILES_BYTES_PER_ADDRESS, MAX_PER_DAY, MAX_PER_DAY_PER_ADDRESS, MAX_STORED_FILES_BYTES,
   MAX_TEXT, SHARING_REQUEST_PAGE, SHARING_REQUEST_TEXT,
-  addFeedback, allFeedback, feedbackFile, newFeedbackId, noteSentFrom, saveFeedbackFiles, sentToday, sentTodayFrom,
+  addFeedback, addSharingRequest, allFeedback, feedbackFile, newFeedbackId, noteSentFrom, saveFeedbackFiles, sentToday, sentTodayFrom,
   storedFilesBytes, type Feedback, type FeedbackFile,
 } from '../services/feedback.js';
-import { addToday, clientKey, countToday } from '../middleware/rateLimit.js';
+import { addToday, countToday, limitKey } from '../middleware/rateLimit.js';
 import { KEPT_DAYS, NO_DEVICE, SERVER, throttleEvents } from '../services/throttleLog.js';
 import { allSeen, noteSeen, serverDaysAfter, setKeep } from '../services/deviceSeen.js';
 import { cleanupState, recentRemovals, runCleanup } from '../services/deviceCleanup.js';
@@ -57,7 +57,7 @@ export const MAX_RENAMES_PER_DEVICE = 5;
  */
 export function chargeNaming(c: Context, id: string, name: string): boolean {
   if (deviceName(id) === name) return true;
-  const address = `name:${clientKey(c) ?? '?'}`;
+  const address = `name:${limitKey(c) ?? '?'}`;
   if (countToday(address) >= MAX_NAMINGS_PER_ADDRESS || countToday(`rename:${id}`) >= MAX_RENAMES_PER_DEVICE) return false;
   addToday(address);
   addToday(`rename:${id}`);
@@ -83,7 +83,7 @@ devicesRouter.post('/devices', async (c) => {
   const was = cleanDeviceId(body?.was);
   const handover = !!was && canAlias(was, id);
   if (handover) {
-    const address = `name:${clientKey(c) ?? '?'}`;
+    const address = `name:${limitKey(c) ?? '?'}`;
     if (countToday(address) >= MAX_NAMINGS_PER_ADDRESS || countToday(`handover:${id}`) >= 1) {
       return c.json({ error: 'DAILY_LIMIT' }, 429);
     }
@@ -91,7 +91,7 @@ devicesRouter.post('/devices', async (c) => {
   if (!chargeNaming(c, id, name)) return c.json({ error: 'DAILY_LIMIT' }, 429);
   nameDevice(id, name);
   if (handover && was) {
-    addToday(`name:${clientKey(c) ?? '?'}`);
+    addToday(`name:${limitKey(c) ?? '?'}`);
     addToday(`handover:${id}`);
     aliasDevice(was, id);
   }
@@ -119,7 +119,7 @@ devicesRouter.post('/feedback', async (c) => {
   if (files.length > MAX_FILES || bytes > MAX_FILES_BYTES) {
     return c.json({ error: 'FILES_TOO_LARGE', max_files: MAX_FILES, max_bytes: MAX_FILES_BYTES }, 413);
   }
-  const address = clientKey(c);
+  const address = limitKey(c);
   const fromHere = sentTodayFrom(address);
   if (sentToday(id) >= MAX_PER_DAY || fromHere.n >= MAX_PER_DAY_PER_ADDRESS) {
     return c.json({ error: 'DAILY_LIMIT', limit: MAX_PER_DAY }, 429);
@@ -152,11 +152,12 @@ devicesRouter.post('/feedback', async (c) => {
 });
 
 // The AC tab's request to the admins to turn on sharing: fixed text, no cap
-// on purpose (the owner wants every tap to reach the admins).
+// on purpose (the owner wants every tap to reach the admins); a device's
+// taps on one day are one stored entry with a count.
 devicesRouter.post('/feedback/ac-sharing', (c) => {
   const id = cleanDeviceId(c.req.header(DEVICE_HEADER));
   if (!id) return c.json({ error: 'DEVICE_REQUIRED' }, 400);
-  addFeedback({
+  addSharingRequest({
     at: new Date().toISOString(),
     device_id: id,
     device_name: deviceName(id),
@@ -184,8 +185,8 @@ devicesRouter.get('/admin/feedback', (c) => {
     const item = { ...f, device_name: deviceName(f.device_id) ?? f.device_name };
     if (f.page !== SHARING_REQUEST_PAGE) { items.push(item); continue; }
     const seen = requests.get(f.device_id);
-    if (seen) { seen.count! += 1; seen.first_at = f.at; continue; }
-    const first = { ...item, count: 1, first_at: f.at };
+    if (seen) { seen.count! += f.count ?? 1; seen.first_at = f.first_at ?? f.at; continue; }
+    const first = { ...item, count: f.count ?? 1, first_at: f.first_at ?? f.at };
     requests.set(f.device_id, first);
     items.push(first);
   }

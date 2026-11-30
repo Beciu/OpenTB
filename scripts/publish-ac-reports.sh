@@ -34,6 +34,7 @@ for dir in "$SRC"/*/; do
   mkdir -p "$dest_dir"
   for f in "$dir"*; do
     [ -f "$f" ] || continue
+    case "$f" in *.tmp) continue ;; esac            # a file still being written
     dest="$dest_dir/$(basename "$f")"
     [ -e "$dest" ] && continue                   # already published: never overwrite
     cp "$f" "$dest"

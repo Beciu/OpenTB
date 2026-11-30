@@ -20,6 +20,9 @@ export type Feedback = {
   // Older entries have neither.
   id?: string;
   files?: FeedbackFile[];
+  // Sharing requests only: one entry per device per day, the taps counted.
+  count?: number;
+  first_at?: string;
 };
 
 export type FeedbackFile = { id: string; name: string; size: number; type: string };
@@ -100,10 +103,44 @@ export const storedFilesBytes = (): number =>
 
 export function addFeedback(f: Feedback): void {
   items.push(f);
-  if (!writable) return;
+  if (!writable || rewritePending) return; // the queued rewrite writes it
+  if (rewriteFailed) { rewrite(); return; } // the file lacks earlier items
   queue = queue
     .then(() => fs.promises.appendFile(file, `${JSON.stringify(f)}\n`))
     .catch((err) => log.warn('feedback write failed', { err: String(err) }));
+}
+
+// The whole file again, once for any number of changes queued meanwhile:
+// the text is built when the write runs, not when it is asked for.
+let rewritePending = false;
+let rewriteFailed = false;
+function rewrite(): void {
+  if (!writable || rewritePending) return;
+  rewritePending = true;
+  queue = queue
+    .then(async () => {
+      rewritePending = false;
+      const text = items.map((x) => `${JSON.stringify(x)}\n`).join('');
+      await fs.promises.writeFile(`${file}.tmp`, text);
+      await fs.promises.rename(`${file}.tmp`, file);
+      rewriteFailed = false;
+    })
+    .catch((err) => { rewriteFailed = true; log.warn('feedback write failed', { err: String(err) }); });
+}
+
+// A sharing request joins the device's entry for today (Bucharest time):
+// every tap counts, the file grows by at most one line per device per day.
+export function addSharingRequest(f: Feedback): void {
+  const today = dayOf(f.at);
+  for (let i = items.length - 1; i >= 0 && dayOf(items[i].at) === today; i--) {
+    const e = items[i];
+    if (e.device_id !== f.device_id || e.page !== SHARING_REQUEST_PAGE) continue;
+    items.splice(i, 1);
+    items.push({ ...f, id: e.id ?? f.id, count: (e.count ?? 1) + 1, first_at: e.first_at ?? e.at });
+    rewrite();
+    return;
+  }
+  addFeedback(f);
 }
 
 /** Newest first. */

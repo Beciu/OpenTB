@@ -25,7 +25,7 @@ import {
 } from '../services/stopUpcoming.js';
 import { fetchDataset, fetchNextArrivals, indexDatasetByThId } from '../services/mobi.js';
 import * as upstreamHealth from '../services/upstreamHealth.js';
-import { getTimetable, timetableTimesInWindow } from '../services/istbTimetableSync.js';
+import { getTimetable, localWallToUnix, timetableTimesInWindow, todayLocalYmd } from '../services/istbTimetableSync.js';
 import {
   classifyInfoStbType,
   classifyRouteType,
@@ -257,24 +257,10 @@ type TimeModeError =
   | 'INVALID_WINDOW'
   | 'WINDOW_AND_HORIZON_CONFLICT';
 
-// Local-Bucharest midnight (in unix seconds) for the calendar day that
-// contains `nowUnix`. Probes the local time-of-day at `nowUnix` and
-// subtracts it.
-const AGENCY_TZ = 'Europe/Bucharest';
-const _localTimeFmt = new Intl.DateTimeFormat('en-CA', {
-  timeZone: AGENCY_TZ,
-  hour: '2-digit', minute: '2-digit', second: '2-digit',
-  hour12: false,
-});
-function localMidnightUnix(nowUnix: number): number {
-  const parts = Object.fromEntries(
-    _localTimeFmt.formatToParts(new Date(nowUnix * 1000)).map((p) => [p.type, p.value]),
-  );
-  const h = parseInt(parts.hour as string, 10);
-  const m = parseInt(parts.minute as string, 10);
-  const s = parseInt(parts.second as string, 10);
-  return nowUnix - (h * 3600 + m * 60 + s);
-}
+// A time of day today in Bucharest, in unix seconds, with the offset in
+// force at that time (right on the two clock-change days too).
+const atToday = (sod: number) =>
+  localWallToUnix(todayLocalYmd(), Math.floor(sod / 3600), Math.floor(sod / 60) % 60) + (sod % 60);
 
 // "HH:MM" or "HH:MM:SS" → seconds since local midnight (0..86399).
 // Returns null on malformed input or out-of-range components.
@@ -303,7 +289,6 @@ function parseTimeMode(
   fromQ: string | undefined,
   toQ: string | undefined,
   horizonQ: string | undefined,
-  nowUnix: number,
 ): TimeMode | { error: TimeModeError } {
   const hasWindow = fromQ != null || toQ != null;
   const hasHorizon = horizonQ != null;
@@ -316,8 +301,7 @@ function parseTimeMode(
   const toSod = parseHmsAsSecondsOfDay(toQ);
   if (fromSod == null || toSod == null) return { error: 'INVALID_WINDOW' };
   if (toSod <= fromSod) return { error: 'INVALID_WINDOW' };
-  const midnight = localMidnightUnix(nowUnix);
-  return { mode: 'window', fromUnix: midnight + fromSod, toUnix: midnight + toSod };
+  return { mode: 'window', fromUnix: atToday(fromSod), toUnix: atToday(toSod) };
 }
 
 stopsRouter.get('/stops/:stopId/arrivals', async (c) => {
@@ -339,7 +323,6 @@ stopsRouter.get('/stops/:stopId/arrivals', async (c) => {
     c.req.query('from'),
     c.req.query('to'),
     c.req.query('horizon'),
-    nowUnix,
   );
   if ('error' in tm) return c.json({ error: tm.error }, 400);
 
@@ -393,7 +376,9 @@ stopsRouter.get('/stops/:stopId/arrivals', async (c) => {
       ? Promise.all(gtfsStopIds.map((id) =>
           getGtfsArrivalsForStop(id, {
             unique: false,
-            limit: 60,
+            // All lines' rows share it: at a busy stop 60 covered about
+            // half an hour and a regional bus further out lost its card.
+            limit: 1000,
             ...(tm.mode === 'window'
               ? { mode: 'window' as const, fromUnix: tm.fromUnix, toUnix: tm.toUnix }
               : { horizonSeconds: tm.horizonSeconds }),

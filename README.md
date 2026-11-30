@@ -519,6 +519,7 @@ time) of the AC reports made on this server:
 `funcțional`; `id_raport` is a random id that only tells reports apart).
 No names, no person fingerprints. A week's file is written once and never changed; later
 reports only go into later weeks.
+Heating reports go the same way into `local-data/exports/heating-reports/`.
 
 Alongside it, a workbook of the whole STB fleet that week,
 `local-data/exports/fleet/2026-W41.xlsx`, in Romanian (sheets Vehicule,
@@ -534,7 +535,7 @@ To push them to a GitHub repository (one you can push to, cloned on the
 server):
 
 ```bash
-scripts/publish-ac-reports.sh /path/to/data-checkout     # files go in ac-reports/ and fleet/
+scripts/publish-ac-reports.sh /path/to/data-checkout     # files go in ac-reports/, heating-reports/, fleet/ and parc/
 # every Monday at 01:00 (crontab -e):
 0 1 * * 1  /path/to/OpenTB/scripts/publish-ac-reports.sh /path/to/data-checkout
 ```

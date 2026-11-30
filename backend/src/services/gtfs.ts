@@ -18,6 +18,8 @@ import {
   calendar as calendarTable,
   calendarDates as calendarDatesTable,
   routeShapeDirections as routeShapeDirectionsTable,
+  routePolyline as routePolylineTable,
+  routeStops as routeStopsTable,
   seedMeta,
 } from '../db/schema.js';
 import { applyRouteSplits, sourceRouteIds } from './routeOverrides.js';
@@ -315,6 +317,12 @@ export async function refreshGtfs(): Promise<void> {
         // TRUNCATE outright — even when route_polyline is empty on a
         // fresh DB. The cascade wipes route_polyline alongside `routes`;
         // the comparator will repopulate it on the next sweep.
+        // Keep what info.stb gave us (line mapping, stb-only routes, stop
+        // lists, route lines) and put it back below: otherwise surface
+        // stops vanish until the next sweep, or all day if info.stb is down.
+        await tx.execute(sql`CREATE TEMP TABLE keep_routes ON COMMIT DROP AS SELECT * FROM ${routesTable}`);
+        await tx.execute(sql`CREATE TEMP TABLE keep_polyline ON COMMIT DROP AS SELECT * FROM ${routePolylineTable}`);
+        await tx.execute(sql`CREATE TEMP TABLE keep_route_stops ON COMMIT DROP AS SELECT * FROM ${routeStopsTable}`);
         await tx.execute(sql`TRUNCATE TABLE
           ${stopTimesTable},
           ${shapePointsTable},
@@ -334,6 +342,37 @@ export async function refreshGtfs(): Promise<void> {
         await bulkInsert(tx, calendarTable, calendar, 10);
         await bulkInsert(tx, calendarDatesTable, calendarDates, 3);
         await bulkInsert(tx, routeShapeDirectionsTable, routeShapeDirs, 3);
+
+        await tx.execute(sql`UPDATE ${routesTable} r SET
+            info_stb_line_id = k.info_stb_line_id, operator = k.operator,
+            is_deviated = k.is_deviated, alert_deviation_state = k.alert_deviation_state
+          FROM keep_routes k WHERE r.route_id = k.route_id`);
+        // A line only info.stb had (stb-<id>) that the new feed now has as
+        // one route of the same name and type: that route takes over its
+        // info.stb id, route line and stops, and stb-<id> is not put back.
+        await tx.execute(sql`CREATE TEMP TABLE took_over ON COMMIT DROP AS
+          SELECT min(g.route_id) AS new_id, k.route_id AS old_id
+          FROM keep_routes k JOIN ${routesTable} g ON g.route_short_name = k.route_short_name
+            AND g.route_type = k.route_type AND g.route_id NOT LIKE 'stb-%'
+          WHERE k.route_id LIKE 'stb-%' AND g.info_stb_line_id IS NULL
+          GROUP BY k.route_id HAVING count(*) = 1`);
+        await tx.execute(sql`UPDATE ${routesTable} g SET info_stb_line_id = k.info_stb_line_id, operator = k.operator
+          FROM took_over t JOIN keep_routes k ON k.route_id = t.old_id WHERE g.route_id = t.new_id`);
+        await tx.execute(sql`INSERT INTO ${routesTable}
+          SELECT k.* FROM keep_routes k WHERE k.route_id LIKE 'stb-%'
+            AND NOT EXISTS (SELECT 1 FROM ${routesTable} g WHERE g.route_short_name = k.route_short_name
+              AND g.route_type = k.route_type AND g.route_id NOT LIKE 'stb-%')
+          ON CONFLICT (route_id) DO NOTHING`);
+        await tx.execute(sql`INSERT INTO ${routePolylineTable}
+          SELECT k.* FROM keep_polyline k WHERE k.route_id IN (SELECT route_id FROM ${routesTable})`);
+        await tx.execute(sql`INSERT INTO ${routeStopsTable}
+          SELECT k.* FROM keep_route_stops k WHERE k.route_id IN (SELECT route_id FROM ${routesTable})`);
+        await tx.execute(sql`INSERT INTO ${routePolylineTable} (route_id, direction, polyline, polyline_hash, fetched_at)
+          SELECT t.new_id, k.direction, k.polyline, k.polyline_hash, k.fetched_at
+          FROM keep_polyline k JOIN took_over t ON t.old_id = k.route_id ON CONFLICT DO NOTHING`);
+        await tx.execute(sql`INSERT INTO ${routeStopsTable} (route_id, direction, stops, stops_hash, fetched_at)
+          SELECT t.new_id, k.direction, k.stops, k.stops_hash, k.fetched_at
+          FROM keep_route_stops k JOIN took_over t ON t.old_id = k.route_id ON CONFLICT DO NOTHING`);
       });
       const tWrite = Date.now() - tWriteStart;
       log.info('GTFS written to DB', { ms: tWrite });

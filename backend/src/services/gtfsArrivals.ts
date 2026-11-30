@@ -48,7 +48,7 @@ type Dow = 'monday' | 'tuesday' | 'wednesday' | 'thursday' | 'friday' | 'saturda
 export type LocalDate = {
   ymd: string;   // 'YYYYMMDD'
   dow: Dow;
-  midnightUnix: number; // unix seconds of 00:00:00 local on this date
+  midnightUnix: number; // unix seconds of local noon minus 12 h (GTFS day start; 00:00 except on clock-change days)
 };
 
 const _dateFmt = new Intl.DateTimeFormat('en-CA', {
@@ -106,9 +106,13 @@ export function enumerateLocalDates(fromUnix: number, toUnix: number): LocalDate
   let cursor = probeStart;
   while (cursor < probeEndExclusive) {
     const midnight = localMidnightUnixFor(cursor);
-    const parts = localPartsOf(midnight + 12 * 3600); // probe at noon for stable weekday
+    const probe = midnight + 12 * 3600; // within an hour of local noon
+    const parts = localPartsOf(probe);
+    // GTFS times count from "noon minus 12 h", not from midnight: on the
+    // two clock-change days the two differ by an hour.
+    const noon = probe - ((parts.hms.h - 12) * 3600 + parts.hms.m * 60 + parts.hms.s);
     if (!out.length || out[out.length - 1].ymd !== parts.ymd) {
-      out.push({ ymd: parts.ymd, dow: parts.dow, midnightUnix: midnight });
+      out.push({ ymd: parts.ymd, dow: parts.dow, midnightUnix: noon - 12 * 3600 });
     }
     cursor = midnight + 25 * 3600;
   }

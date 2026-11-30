@@ -639,10 +639,13 @@ export async function getOrFetchStops(
     // fetchAndPersistOneDirection already writes both tables, so this
     // refresh path doubles as the polyline refresh — no separate
     // upstream call.
-    await Promise.all([
+    const got = await Promise.all([
       fetchAndPersistOneDirection(routeId, lineId, 0),
       fetchAndPersistOneDirection(routeId, lineId, 1),
     ]);
+    // Neither direction came back: a failure, so the pause after one
+    // starts, even though the stored (stale) stops are still there.
+    if (got.every((g) => g.polyline.length === 0)) throw new Error('all directions failed to fetch stops');
     const fresh = await readCachedStopsPair(routeId);
     if (!fresh || (fresh.tour.length === 0 && fresh.retour.length === 0)) {
       throw new Error('all directions failed to fetch stops');

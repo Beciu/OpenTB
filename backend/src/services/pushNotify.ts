@@ -212,19 +212,26 @@ async function send(
   payload: string,
   urgency: 'high' | 'normal' = 'normal',
 ): Promise<void> {
+  // Never throws: one bad send must not stop the rest of a fan-out.
   if (APP_ENDPOINT.test(endpoint)) {
-    await db.insert(pushInbox).values({ endpoint, payload: { ...JSON.parse(payload), urgency } });
-    log.info('push queued for the app', { urgency });
+    try {
+      await db.insert(pushInbox).values({ endpoint, payload: { ...JSON.parse(payload), urgency } });
+      log.info('push queued for the app', { urgency });
+    } catch (err) {
+      log.warn('push queue failed', { err: String(err).slice(0, 200) });
+    }
     return;
   }
   try {
-    const res = await webpush.sendNotification({ endpoint, keys: { p256dh, auth } }, payload, { TTL: 3600, urgency });
+    // timeout: a push service that never answers must not hold up the alerts poller.
+    const res = await webpush.sendNotification({ endpoint, keys: { p256dh, auth } }, payload, { TTL: 3600, urgency, timeout: 10_000 });
     log.info('push sent', { service: new URL(endpoint).hostname, status: res.statusCode, urgency });
   } catch (err) {
     const status = (err as { statusCode?: number }).statusCode;
     // Gone for good: the browser unsubscribed or the push service forgot it.
     if (status === 404 || status === 410) {
-      await db.delete(pushSubscriptions).where(eq(pushSubscriptions.endpoint, endpoint));
+      await db.delete(pushSubscriptions).where(eq(pushSubscriptions.endpoint, endpoint))
+        .catch((e) => log.warn('push subscription remove failed', { err: String(e).slice(0, 200) }));
       log.info('push subscription expired, removed');
     } else {
       log.warn('push send failed', { status, err: String(err).slice(0, 200) });

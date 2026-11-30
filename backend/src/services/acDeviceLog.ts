@@ -147,9 +147,12 @@ export async function forgetReport(id: string): Promise<void> {
     if (j >= 0) list!.splice(j, 1);
   }
   if (!writable) return;
+  // The text as of now: a report logged later is appended after the
+  // rewrite, so it must not be in it as well.
+  const text = HEADER + entries.map(line).join('');
   queue = queue
     .then(async () => {
-      await fs.promises.writeFile(`${file}.tmp`, HEADER + entries.map(line).join(''));
+      await fs.promises.writeFile(`${file}.tmp`, text);
       await fs.promises.rename(`${file}.tmp`, file);
     })
     .catch((err) => log.warn('ac device log rewrite failed', { err: String(err) }));

@@ -42,12 +42,16 @@ function normaliseHours(raw: string | undefined): OpeningHours {
 async function load(): Promise<TicketOffice[]> {
   const catalog = (await fetchStopCatalog(REGION)).filter((s) => s.type === 'TICKET_OFFICE');
   const out: TicketOffice[] = [];
+  const before = new Map((offices ?? []).map((o) => [o.id, o]));
   for (const s of catalog) {
     let details = null;
     try {
       details = await fetchStopDetails(s.id);
     } catch (err) {
       log.warn('ticket office details failed', { id: s.id, err: String(err) });
+      // Its details from the last load, rather than a day without hours.
+      const kept = before.get(String(s.id));
+      if (kept) { out.push({ ...kept, lat: s.lat, lon: s.lon }); continue; }
     }
     const schedule = details?.ticket_office?.ticketOfficeSchedule;
     const name = (details?.name || s.name).trim();

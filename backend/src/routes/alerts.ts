@@ -65,15 +65,15 @@ alertsRouter.get('/alerts', async (c) => {
       return c.json({ error: 'INVALID_FILTER' }, 400);
     }
 
-    // `created_at` is stored as bigint seconds. The poller emits unix
-    // seconds when info.stb returns a value; null when missing.
+    // `created_at` is stored as bigint epoch milliseconds (as info.stb
+    // sends it; null when missing); since/until come in unix seconds.
     const filtered = (all.notifications ?? []).filter((n) => {
       if (acceptedNames) {
         const lines = Array.isArray(n.lines) ? n.lines : [];
         if (!lines.some((l) => acceptedNames!.has(l.name))) return false;
       }
-      if (sinceUnix != null && (n.created_at == null || n.created_at < sinceUnix)) return false;
-      if (untilUnix != null && (n.created_at == null || n.created_at > untilUnix)) return false;
+      if (sinceUnix != null && (n.created_at == null || n.created_at < sinceUnix * 1000)) return false;
+      if (untilUnix != null && (n.created_at == null || n.created_at > untilUnix * 1000)) return false;
       return true;
     });
     // Per line, the incident riders should hear about (alertClassifier

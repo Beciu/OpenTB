@@ -40,7 +40,7 @@ import { canonicalDevice, cleanDeviceId, cleanDeviceName, nameDevice } from '../
 import { syncStatus } from '../services/acSync.js';
 import { chargeNaming } from './devices.js';
 import { config } from '../config.js';
-import { addToday, clientKey, countToday } from '../middleware/rateLimit.js';
+import { addToday, countToday, limitKey } from '../middleware/rateLimit.js';
 import { lookupVehicle, modelHasAc } from '../services/vehicles.js';
 import { db } from '../db/client.js';
 import { acReports } from '../db/schema.js';
@@ -131,7 +131,7 @@ acReportsRouter.post('/ac-reports', async (c) => {
   if (!name) return c.json({ error: 'NAME_REQUIRED' }, 400);
   // One device's reports are taken one at a time, so two sent at once
   // can't both slip under a cap.
-  const address = clientKey(c) ?? '?';
+  const address = limitKey(c) ?? '?';
   return oneAtATime(deviceId, async () => {
     const today = reportsToday(deviceId, kind, num);
     if (countToday(`${kind}:${address}`) >= MAX_ADDRESS_REPORTS_PER_DAY) {

@@ -16,6 +16,7 @@ import { sql } from 'drizzle-orm';
 import { config } from '../config.js';
 import { db } from '../db/client.js';
 import { log } from '../log.js';
+import { writeOnce } from './writeOnce.js';
 import { ascii } from './ascii.js';
 import { flushFleetRegistry } from './fleetRegistry.js';
 
@@ -69,7 +70,7 @@ export async function exportParc(now = new Date()): Promise<string | null> {
   const csv = await buildParc();
   const last = files.at(-1);
   if (last && (await fs.promises.readFile(path.join(dir, last), 'utf8')) === csv) return null;
-  try { await fs.promises.writeFile(path.join(dir, name), csv, { flag: 'wx' }); }
+  try { await writeOnce(path.join(dir, name), csv); }
   catch (err) { if ((err as NodeJS.ErrnoException).code === 'EEXIST') return null; throw err; }
   log.info('parc file exported', { file: name, vehicles: csv.split('\n').length - 2 });
   return name;

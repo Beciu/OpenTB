@@ -451,28 +451,30 @@ function StopLines({ data, loading, error, timetableOnly, mode, notices, t }: {
   t: Translate;
 }) {
   const lines = useStableLines(data, timetableOnly);
+  // One failed refresh keeps the last arrivals; the error shows only with none.
+  const failed = error && (!data || (timetableOnly && lines.length === 0));
   return (
     <>
-      {error && (
+      {failed && (
         <div className="card p-3">
           <p className="text-[13px] text-[color:var(--color-danger)]">
             {t('Couldn’t load arrivals. {error}', { error })}
           </p>
         </div>
       )}
-      {!error && loading && (data === null || (timetableOnly && lines.length === 0)) && <Skeleton />}
-      {!error && data && timetableOnly && lines.length > 0 && (
+      {!failed && loading && (data === null || (timetableOnly && lines.length === 0)) && <Skeleton />}
+      {!failed && data && timetableOnly && lines.length > 0 && (
         <p role="status" className="flex items-center gap-2 text-[12px] text-[color:var(--color-text-2)]">
-          <span aria-hidden className="w-2 h-2 rounded-full bg-[color:var(--color-gold)] animate-pulse" />
-          {t('Timetable for now: live times are loading…')}
+          <span aria-hidden className={`w-2 h-2 rounded-full ${error ? 'bg-[color:var(--color-danger)]' : 'bg-[color:var(--color-gold)] animate-pulse'}`} />
+          {error ? t('Couldn’t load arrivals. {error}', { error }) : t('Timetable for now: live times are loading…')}
         </p>
       )}
-      {!error && data && !timetableOnly && lines.length === 0 && (
+      {!failed && data && !timetableOnly && lines.length === 0 && (
         <div className="card p-4 text-[13px] text-[color:var(--color-text-2)]">
           {mode ? noneOfMode(mode, t) : t('No active service at this stop right now.')}
         </div>
       )}
-      {!error && data &&
+      {!failed && data &&
         lines.map((L) => <LineBlock key={lineKey(L)} line={L} notice={notices.get(L.name) ?? null} t={t} />)}
     </>
   );
@@ -627,8 +629,10 @@ function LineBlock({ line, notice, t }: { line: ArrivalLine; notice: LineNotice 
   const href = lineHref(line);
 
   // "4, 12, 17 min": the next three, as NexTB lists them.
-  const mins = items.slice(0, 3).map((u) => etaMinutes(u.arriving_time ?? 0));
-  const summary = mins.length ? `${mins.join(', ')} min` : '-';
+  // Under 30 s it says "Now", as the card does (in Romanian that is "0 min").
+  const now = t('Now');
+  const mins = items.slice(0, 3).map((u) => (u.arriving_time ?? 0) < 30 && !/\d/.test(now) ? now : String(etaMinutes(u.arriving_time ?? 0, line.class === 'metro')));
+  const summary = mins.length ? `${mins.join(', ')}${/\d$/.test(mins[mins.length - 1]) ? ' min' : ''}` : '-';
   const firstLive = items[0]?.is_live ?? false;
 
   return (
@@ -1022,7 +1026,7 @@ function MetroTrainCard({ entry, src, t }: { entry: UpcomingEntry; src: string; 
     <li className="card px-3 py-2" title={t('Scheduled')}>
       <div className="h-[30px] flex items-center gap-2 whitespace-nowrap">
         <span className="text-[18px] desktop:text-[17px] font-bold tabular-nums leading-none text-[color:var(--color-text-1)]">
-          {t(formatEta(entry.arriving_time, { compact: true }))}
+          {t(formatEta(entry.arriving_time, { compact: true, metro: true }))}
         </span>
         <ClockTime unix={entry.arriving_unix} />
         <span

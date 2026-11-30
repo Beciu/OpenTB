@@ -32,7 +32,7 @@ import path from 'node:path';
 import type { Context } from 'hono';
 import { config } from '../config.js';
 import { log } from '../log.js';
-import { clientKey } from '../middleware/rateLimit.js';
+import { limitKey } from '../middleware/rateLimit.js';
 import { DEVICE_HEADER, cleanDeviceId, deviceName } from './devices.js';
 
 export const ADMIN_HEADER = 'X-OpenTB-Admin';
@@ -347,12 +347,13 @@ const MAX_MISSES = 10;
 
 /** Too many wrong codes from this address lately. */
 export function tooManyMisses(c: Context): boolean {
-  const k = clientKey(c) ?? '?';
+  const k = limitKey(c) ?? '?';
   const m = misses.get(k);
   return !!m && m.until > Date.now() && m.n >= MAX_MISSES;
 }
 export function missed(c: Context): void {
-  const k = clientKey(c) ?? '?';
+  const k = limitKey(c) ?? '?';
+  if (misses.size > 10_000) for (const [key, m] of misses) if (m.until <= Date.now()) misses.delete(key);
   const m = misses.get(k);
   if (!m || m.until <= Date.now()) misses.set(k, { n: 1, until: Date.now() + MISS_WINDOW_MS });
   else m.n++;

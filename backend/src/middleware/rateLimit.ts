@@ -30,8 +30,10 @@ let anonWarned = false;
 // upstream queues can give each caller only a fair share; undefined for the
 // server's own jobs.
 const currentClient = new AsyncLocalStorage<string>();
-export const clientContext: MiddlewareHandler = (c, next) => currentClient.run(clientKey(c) ?? '?', next);
+export const clientContext: MiddlewareHandler = (c, next) => currentClient.run(limitKey(c) ?? '?', next);
 export const requestClient = (): string | undefined => currentClient.getStore();
+/** Runs fn as the server's own job: work shared by every caller is not one rider's. */
+export const asServerJob = <T>(fn: () => T): T => currentClient.exit(fn);
 
 export function clientKey(c: Context): string | null {
   // @hono/node-server stashes the underlying IncomingMessage on env.
@@ -48,6 +50,23 @@ export function clientKey(c: Context): string | null {
   return sock;
 }
 
+// The key for per-address limits: an IPv6 caller by its /64 network, since
+// one phone or home line gets a whole /64 and could take a new address
+// for every request.
+export function netOf(ip: string): string {
+  const a = ip.toLowerCase().replace(/%.*$/, '');
+  if (!a.includes(':') || /^::ffff:\d+\.\d+\.\d+\.\d+$/.test(a)) return a.replace(/^::ffff:/, '');
+  const [head, tail] = a.split('::');
+  const h = head ? head.split(':') : [];
+  const t = tail ? tail.split(':') : [];
+  const full = tail === undefined ? h : [...h, ...Array(Math.max(0, 8 - h.length - t.length)).fill('0'), ...t];
+  return `${full.slice(0, 4).map((x) => x.replace(/^0+(?=.)/, '')).join(':')}::/64`;
+}
+export function limitKey(c: Context): string | null {
+  const k = clientKey(c);
+  return k === null ? null : netOf(k);
+}
+
 // A private, loopback or link-local address.
 export function isPrivateAddress(ip: string | null): boolean {
   if (!ip) return false;
@@ -60,7 +79,7 @@ export function isPrivateAddress(ip: string | null): boolean {
 
 export const rateLimit: MiddlewareHandler = async (c, next) => {
   const now = Date.now();
-  const key = clientKey(c);
+  const key = limitKey(c);
 
   if (key === null) {
     // Loud once, then silent — repeated lines would just spam.
@@ -112,8 +131,10 @@ export function countToday(key: string): number {
   const e = daily.get(key);
   return e && e.day === today() ? e.n : 0;
 }
+let dailyDay = '';
 export function addToday(key: string): void {
   const day = today();
-  if (daily.size > 50_000) for (const [k, v] of daily) if (v.day !== day) daily.delete(k);
+  // Other days' counts go once, when the day changes.
+  if (day !== dailyDay) { dailyDay = day; for (const [k, v] of daily) if (v.day !== day) daily.delete(k); }
   daily.set(key, { day, n: countToday(key) + 1 });
 }

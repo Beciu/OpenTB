@@ -1210,7 +1210,8 @@ components:
           nullable: true
           description: |
             Which upstream produced the vehicle list. `info_stb` for
-            mode-A routes, `mobi` for mode-B routes. `null` ⇔
+            mode-A routes, `mobi` for mode-B routes and for mode-A
+            routes while mo-bi stands in (`live: backup`). `null` ⇔
             `vehicles: null` — the class doesn't support live tracking.
         vehicles:
           type: array
@@ -1218,13 +1219,15 @@ components:
           items: { $ref: '#/components/schemas/RouteVehicle' }
         live:
           type: string
-          enum: [ok, stale, unavailable]
+          enum: [ok, stale, unavailable, backup]
           description: |
             `ok`: live. `stale`: info.stb isn't answering, so some or
             all of the vehicles are the last it sent (up to 5 minutes
             old), as of `live_as_of`. `unavailable`: nothing from
             info.stb lately; `vehicles` is empty for that reason, not
-            because none are running.
+            because none are running. `backup`: info.stb isn't sending
+            them, so they are mo-bi's live ones, kept only on the line's
+            road and on the line info.stb last gave each vehicle.
         live_as_of:
           type: string
           format: date-time

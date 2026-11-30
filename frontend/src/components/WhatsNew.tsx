@@ -30,6 +30,14 @@ type Release = { version: string; date: string; before?: boolean; changes: Chang
 
 // English is the key; the Romanian is in lib/i18n.
 const RELEASES: Release[] = [
+{ version: '0.5.3', date: '2026-11-30', changes: [
+  { icon: 'bus', text: 'When STB stops sending a line’s live positions, the line page shows its vehicles from mo-bi.ro instead, and says so.' },
+  { icon: 'bell', text: 'Alerts stay on screen when STB’s alerts feed stops answering for a while.' },
+  { icon: 'bell', text: 'Tapping a notification opens the stop or line it is about. A repeated notification makes a sound again.' },
+  { icon: 'clock', text: 'Times are correct on the days the clocks change.' },
+  { icon: 'snow', text: 'Heating reports are now published every week next to the AC reports, in OpenTB’s public data.' },
+  { icon: 'phone', text: 'Fixed 60 bugs, including one that could close OpenTB, added to the home screen, right after it opened.' },
+] },
 { version: '0.5.2', date: '2026-11-24', changes: [
   { icon: 'pin', text: 'Simple mode has a map. It opens on the streets around you: tap a stop to see when the buses come. On a stop, “See the buses on the map” shows where the next buses are now.' },
   { icon: 'clock', text: 'Simple mode: a green dot next to a time means we see where the vehicle is now. No dot means the time comes from the timetable. A note under the times explains this.' },

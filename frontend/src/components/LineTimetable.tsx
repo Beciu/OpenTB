@@ -55,12 +55,14 @@ export function departuresOf(t: RouteTimetable | null, tag?: Departure['tag']): 
 type Part = 'morning' | 'day' | 'evening' | 'night';
 const partOf = (h: number): Part => (h < 5 || h >= 22 ? 'night' : h < 10 ? 'morning' : h < 16 ? 'day' : 'evening');
 
-export function LineTimetable({ name, accent, directions, initialDir, initialStopId, onClose }: {
+export function LineTimetable({ name, accent, directions, initialDir, initialStopId, metro = false, onClose }: {
   name: string;
   accent: string;
   directions: TimetableDirection[];
   initialDir: number;
   initialStopId: string | null;
+  // The metro is exempt from the one-minute-less rule (format.ts etaMinutes).
+  metro?: boolean;
   onClose: () => void;
 }) {
   const t = useT();
@@ -115,6 +117,7 @@ export function LineTimetable({ name, accent, directions, initialDir, initialSto
       ariaLabel={t('Line {name} timetable', { name })}
       accent={accent}
       badge={name}
+      metro={metro}
       onClose={onClose}
       departures={departures}
       failed={failed}
@@ -186,7 +189,7 @@ export function StopSelect({ value, options, onChange, t }: {
 // The timetable sheet: the header in `accent` (badge, title, today's date,
 // then `controls`), the next departure overlapping it, then the day hour
 // by hour. `departures` null = still loading.
-export function TimetableSheet({ ariaLabel, accent, badge, title, onClose, controls, departures, failed, onRetry, footnote }: {
+export function TimetableSheet({ ariaLabel, accent, badge, title, onClose, controls, departures, failed, onRetry, footnote, metro = false }: {
   ariaLabel: string;
   accent: string;
   badge: ReactNode;
@@ -197,6 +200,8 @@ export function TimetableSheet({ ariaLabel, accent, badge, title, onClose, contr
   failed: boolean;
   onRetry?: () => void;
   footnote?: ReactNode;
+  // Metro times keep the rounded wait (format.ts etaMinutes).
+  metro?: boolean;
 }) {
   const t = useT();
   const lang = useLang();
@@ -319,7 +324,7 @@ export function TimetableSheet({ ariaLabel, accent, badge, title, onClose, contr
                 <p className="leading-tight flex items-center flex-wrap gap-x-2">
                   {next.tag && <LineTag tag={next.tag} big />}
                   <span className="text-[24px] font-extrabold tabular-nums text-[color:var(--color-text-1)]">
-                    {wait <= 0 ? t('now') : wait < 60 ? t('in {n} min', { n: wait - 1 }) : clock(next)}
+                    {wait <= 0 ? t('now') : wait < 60 ? t('in {n} min', { n: metro ? wait : wait - 1 }) : clock(next)}
                   </span>
                   {wait > 0 && wait < 60 && (
                     <span className="text-[14px] font-semibold tabular-nums text-[color:var(--color-text-2)]">{t('at {time}', { time: clock(next) })}</span>

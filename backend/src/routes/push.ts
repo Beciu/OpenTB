@@ -5,7 +5,7 @@ import { pushSubscriptions } from '../db/schema.js';
 import { config } from '../config.js';
 import { APP_ENDPOINT, cleanPrefs, pushEnabled, sendTest, takeInbox } from '../services/pushNotify.js';
 import { DEVICE_HEADER, cleanDeviceId } from '../services/devices.js';
-import { addToday, clientKey, countToday } from '../middleware/rateLimit.js';
+import { addToday, countToday, limitKey } from '../middleware/rateLimit.js';
 
 // New push subscriptions one address may add a day.
 const MAX_NEW_SUBSCRIPTIONS_PER_DAY = 20;
@@ -67,7 +67,7 @@ pushRouter.put('/push/subscription', async (c) => {
   // New subscriptions per address per day (each one adds work to every
   // alert's fan-out); updating one already here is free.
   const known = await db.select({ e: pushSubscriptions.endpoint }).from(pushSubscriptions).where(eq(pushSubscriptions.endpoint, endpoint)).limit(1);
-  const bucket = `push:${clientKey(c) ?? '?'}`;
+  const bucket = `push:${limitKey(c) ?? '?'}`;
   if (known.length === 0) {
     if (countToday(bucket) >= MAX_NEW_SUBSCRIPTIONS_PER_DAY) return c.json({ error: 'DAILY_LIMIT' }, 429);
     addToday(bucket);

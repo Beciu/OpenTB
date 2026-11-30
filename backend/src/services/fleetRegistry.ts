@@ -36,6 +36,10 @@ let busDataWaiting: Parameters<typeof noteMobiBusData>[0] | null = null;
 // dataset has no fleet number (th_id) for other companies' buses (STV,
 // STCM, Regio Serv), but info.stb has, under the same id.
 const stbFleetById = new Map<string, string>();
+// A vehicle's fleet number from its internal id (both APIs share it), or
+// null: the mo-bi backup (services/mobiBackup) needs it for the cards.
+export const fleetOfVehicleId = (id: string): string | null =>
+  mobiFleetById.get(id)?.fleet ?? stbFleetById.get(id) ?? null;
 
 // Other companies' buses that neither API gives a fleet number for are
 // kept under their plate: "plate:IF-49-STV".
@@ -158,35 +162,79 @@ export function noteMobiDataset(entries: Array<{ vehicle?: { vehicle?: { id?: un
   if (busDataWaiting) { const w = busDataWaiting; busDataWaiting = null; noteMobiBusData(w); }
 }
 
+// Sightings a failed write left over, per ISO week and fleet number: a
+// vehicle seen again later (even in a new week) keeps its older sighting.
+const retry = new Map<string, Sighting>();
+
+// The ISO week (Bucharest time) of an instant, as in fleet_week.week.
+export function isoWeekOf(d: Date): string {
+  const [y, m, day] = d.toLocaleDateString('en-CA', { timeZone: 'Europe/Bucharest' }).split('-').map(Number);
+  const t = new Date(Date.UTC(y, m - 1, day));
+  t.setUTCDate(t.getUTCDate() + 3 - ((t.getUTCDay() + 6) % 7)); // that week's Thursday
+  const jan1 = Date.UTC(t.getUTCFullYear(), 0, 1);
+  return `${t.getUTCFullYear()}-W${String(1 + Math.floor((t.getTime() - jan1) / 6048e5)).padStart(2, '0')}`;
+}
+
 async function flush(): Promise<void> {
-  if (pending.size === 0) return;
-  const batch = [...pending.entries()];
-  pending.clear();
-  for (let i = 0; i < batch.length; i += 500) {
-    const chunk = batch.slice(i, i + 500);
-    const values = sql.join(chunk.map(([fleet, s]) =>
-      sql`(${fleet}, ${s.at}, ${s.at}, ${s.line}, ${s.plate}, ${s.infoStb}, ${s.mobi}, ${s.passengers})`), sql`, `);
-    await db.execute(sql`
-      INSERT INTO fleet_seen (fleet, first_seen, last_seen, last_line, plate, seen_info_stb, seen_mobi, passenger_counts)
-      VALUES ${values}
-      ON CONFLICT (fleet) DO UPDATE SET
-        last_seen = GREATEST(fleet_seen.last_seen, EXCLUDED.last_seen),
-        last_line = COALESCE(EXCLUDED.last_line, fleet_seen.last_line),
-        plate = COALESCE(EXCLUDED.plate, fleet_seen.plate),
-        seen_info_stb = fleet_seen.seen_info_stb OR EXCLUDED.seen_info_stb,
-        seen_mobi = fleet_seen.seen_mobi OR EXCLUDED.seen_mobi,
-        passenger_counts = fleet_seen.passenger_counts OR EXCLUDED.passenger_counts`);
-    const weekValues = sql.join(chunk.map(([fleet, s]) =>
-      sql`(to_char(${s.at}::timestamptz AT TIME ZONE 'Europe/Bucharest', 'IYYY-"W"IW'), ${fleet},
-           ${s.line ? sql`ARRAY[${s.line}]::text[]` : sql`'{}'::text[]`}, ${s.at}, ${s.at})`), sql`, `);
-    await db.execute(sql`
-      INSERT INTO fleet_week (week, fleet, lines, first_at, last_at)
-      VALUES ${weekValues}
-      ON CONFLICT (week, fleet) DO UPDATE SET
-        lines = ARRAY(SELECT DISTINCT unnest(fleet_week.lines || EXCLUDED.lines) ORDER BY 1),
-        first_at = LEAST(fleet_week.first_at, EXCLUDED.first_at),
-        last_at = GREATEST(fleet_week.last_at, EXCLUDED.last_at)`);
+  // One group per week: a statement can't touch one fleet number twice.
+  const groups = new Map<string, Array<[string, Sighting]>>();
+  for (const [key, s] of retry) {
+    const [week, fleet] = key.split('|');
+    if (!groups.has(week)) groups.set(week, []);
+    groups.get(week)!.push([fleet, s]);
   }
+  retry.clear();
+  if (pending.size) groups.set('', [...pending.entries()]);
+  pending.clear();
+  let failed: unknown = null;
+  for (const batch of groups.values()) {
+    for (let i = 0; i < batch.length; i += 500) {
+      const chunk = batch.slice(i, i + 500);
+      try {
+        if (failed == null) { await writeChunk(chunk); continue; }
+      } catch (err) { failed = err; }
+      // Not written: kept for the next minute (writing twice changes nothing).
+      for (const [fleet, s] of chunk) {
+        const key = `${isoWeekOf(s.at)}|${fleet}`;
+        const o = retry.get(key);
+        retry.set(key, !o ? s : {
+          ...s,
+          line: s.line ?? o.line,
+          lineInfoStb: s.lineInfoStb || (s.line == null && o.lineInfoStb),
+          plate: s.plate ?? o.plate,
+          infoStb: s.infoStb || o.infoStb,
+          mobi: s.mobi || o.mobi,
+          passengers: s.passengers || o.passengers,
+        });
+      }
+    }
+  }
+  if (failed != null) throw failed;
+}
+
+async function writeChunk(chunk: Array<[string, Sighting]>): Promise<void> {
+  const values = sql.join(chunk.map(([fleet, s]) =>
+    sql`(${fleet}, ${s.at}, ${s.at}, ${s.line}, ${s.plate}, ${s.infoStb}, ${s.mobi}, ${s.passengers})`), sql`, `);
+  await db.execute(sql`
+    INSERT INTO fleet_seen (fleet, first_seen, last_seen, last_line, plate, seen_info_stb, seen_mobi, passenger_counts)
+    VALUES ${values}
+    ON CONFLICT (fleet) DO UPDATE SET
+      last_seen = GREATEST(fleet_seen.last_seen, EXCLUDED.last_seen),
+      last_line = COALESCE(EXCLUDED.last_line, fleet_seen.last_line),
+      plate = COALESCE(EXCLUDED.plate, fleet_seen.plate),
+      seen_info_stb = fleet_seen.seen_info_stb OR EXCLUDED.seen_info_stb,
+      seen_mobi = fleet_seen.seen_mobi OR EXCLUDED.seen_mobi,
+      passenger_counts = fleet_seen.passenger_counts OR EXCLUDED.passenger_counts`);
+  const weekValues = sql.join(chunk.map(([fleet, s]) =>
+    sql`(to_char(${s.at}::timestamptz AT TIME ZONE 'Europe/Bucharest', 'IYYY-"W"IW'), ${fleet},
+         ${s.line ? sql`ARRAY[${s.line}]::text[]` : sql`'{}'::text[]`}, ${s.at}, ${s.at})`), sql`, `);
+  await db.execute(sql`
+    INSERT INTO fleet_week (week, fleet, lines, first_at, last_at)
+    VALUES ${weekValues}
+    ON CONFLICT (week, fleet) DO UPDATE SET
+      lines = ARRAY(SELECT DISTINCT unnest(fleet_week.lines || EXCLUDED.lines) ORDER BY 1),
+      first_at = LEAST(fleet_week.first_at, EXCLUDED.first_at),
+      last_at = GREATEST(fleet_week.last_at, EXCLUDED.last_at)`);
 }
 
 export function startFleetRegistry(pollMobi: () => Promise<void>): void {

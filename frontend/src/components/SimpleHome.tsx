@@ -9,6 +9,7 @@ import { useFavourites, findGroup } from '../lib/favourites';
 import { buildStations, searchStations, type Station } from '../lib/stopSearch';
 import { useStopsArrivals } from '../lib/stopsArrivals';
 import { hasEta, lineKey, visibleLines } from '../lib/arrivals';
+import { groupArrivalLines } from '../lib/lineGroups';
 import { useBackCloses } from '../lib/backCloses';
 import { stopGroupTitle } from './FavouriteStops';
 import { useT, type Translate } from '../lib/i18n';
@@ -275,7 +276,8 @@ function StopScreen({ place, onBack, t, stops, stations, onPick }: {
     const seen = new Set<string>();
     const all: ArrivalLine[] = [];
     for (const s of states) {
-      for (const L of visibleLines(s?.data ?? null)) {
+      // M5's two branches as one line, as in the full stop panel.
+      for (const L of groupArrivalLines(visibleLines(s?.data ?? null))) {
         if (seen.has(lineKey(L))) continue;
         seen.add(lineKey(L));
         all.push(L);
@@ -349,7 +351,7 @@ function LineCard({ line, t }: { line: ArrivalLine; t: Translate }) {
       <div className="mt-3 flex flex-wrap gap-x-5 gap-y-1 items-baseline">
         {next.map((u, i) => (
           <span key={i} className={`inline-flex items-center gap-2 ${i === 0 ? 'text-[36px] font-bold' : 'text-[24px] font-semibold text-[color:var(--color-text-2)]'}`}>
-            {minutes(u.arriving_time, t)}
+            {minutes(u.arriving_time, t, line.class === 'metro')}
             {u.is_live && <LiveDot label={t('Live')} />}
           </span>
         ))}
@@ -422,10 +424,10 @@ function Message({ text, muted }: { text: string; muted?: boolean }) {
   );
 }
 
-function minutes(sec: number | null, t: Translate): string {
+function minutes(sec: number | null, t: Translate, metro: boolean): string {
   if (sec == null) return '';
   if (Math.round(sec / 60) < 1) return t('now');
-  return t('{n} min', { n: etaMinutes(sec) });
+  return t('{n} min', { n: etaMinutes(sec, metro) });
 }
 
 const firstEta = (L: ArrivalLine) => L.vehicles_upcoming.find(hasEta)?.arriving_time ?? Infinity;

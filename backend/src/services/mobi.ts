@@ -1,7 +1,7 @@
 import { config } from '../config.js';
 import * as upstreamHealth from './upstreamHealth.js';
 import { Throttle } from './throttle.js';
-import { requestClient } from '../middleware/rateLimit.js';
+import { asServerJob, requestClient } from '../middleware/rateLimit.js';
 
 // Rider calls (API requests) waiting for mo-bi: at most MAX_RIDER_QUEUE
 // queued in all and MAX_PER_RIDER per address; more are refused at once
@@ -151,7 +151,8 @@ function cached<T>(c: Cache<T>, ttlMs: number, load: () => Promise<T>, wait = fa
   const now = Date.now();
   if (c.expiresAt > now) return Promise.resolve(c.value);
   if (c.inflight) return c.settled && !wait ? Promise.resolve(c.value) : c.inflight;
-  c.inflight = load()
+  // A shared load, so no rider's queue cap may refuse it.
+  c.inflight = asServerJob(load)
     .then((v) => {
       c.value = v;
       c.expiresAt = Date.now() + ttlMs;
@@ -180,14 +181,45 @@ function cached<T>(c: Cache<T>, ttlMs: number, load: () => Promise<T>, wait = fa
   return c.settled && !wait ? Promise.resolve(c.value) : c.inflight;
 }
 
+// Each vehicle's positions over the last few minutes, by mo-bi's internal
+// id: which way it is going, for the backup (services/mobiBackup) where
+// both directions share a road. sourceWatch downloads busData every
+// minute, riders' line pages more often.
+const TRAIL_MS = 5 * 60_000;
+const trails = new Map<string, Array<{ at: number; p: readonly [number, number] }>>();
+function noteTrails(list: MobiBusVehicle[]): void {
+  const cut = Date.now() - TRAIL_MS;
+  for (const e of list) {
+    const id = e.vehicle?.vehicle?.id, pos = e.vehicle?.position, ts = e.vehicle?.timestamp;
+    if (id == null || !pos || !ts) continue;
+    const t = trails.get(String(id)) ?? [];
+    if (!t.length || t[t.length - 1].at < ts * 1000) t.push({ at: ts * 1000, p: [pos.latitude, pos.longitude] });
+    while (t.length && t[0].at < cut) t.shift();
+    trails.set(String(id), t);
+  }
+  for (const [id, t] of trails) if (!t.length || t[t.length - 1].at < cut) trails.delete(id);
+}
+// The newest position at least `agoMs` before the vehicle's latest one.
+export function earlierPosition(id: string, agoMs: number): readonly [number, number] | null {
+  const t = trails.get(id);
+  if (!t?.length) return null;
+  const before = t[t.length - 1].at - agoMs;
+  for (let i = t.length - 1; i >= 0; i--) if (t[i].at <= before) return t[i].p;
+  return null;
+}
+
 // Each fresh download is also noted in the fleet register (weekly fleet
 // workbook): fleet numbers, lines, plates, passenger sensors.
 export function fetchBusData(signal?: AbortSignal, wait = false): Promise<MobiBusVehicle[]> {
   return cached(busDataCache, BUS_DATA_TTL_MS, () =>
     getJSON<MobiBusVehicle[]>(config.mobi.busData, signal, { timeoutMs: MOBI_BULK_TIMEOUT_MS })
-      .then((v) => { noteMobiBusData(v); return v; }),
+      .then((v) => { noteMobiBusData(v); noteTrails(v); return v; }),
   wait);
 }
+
+// The last busData download, without starting one (the line sweep: the
+// source watch and riders keep it fresh; isVehicleFresh drops old ones).
+export const lastBusData = (): MobiBusVehicle[] => busDataCache.value;
 
 export function fetchDataset(signal?: AbortSignal): Promise<MobiDatasetEntry[]> {
   return cached(datasetCache, DATASET_TTL_MS, () =>

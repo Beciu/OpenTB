@@ -23,20 +23,8 @@ type Up = { id: symbol; over: boolean };
 const stack: Up[] = [];
 const top = () => stack.reduce<Up | undefined>((t, u) => (!t || u.over || !t.over ? u : t), undefined);
 
-// Steps back OpenTB takes itself (taking an entry off, or stepping off
-// one left behind) close nothing. Only one step off a left-behind entry
-// at a time: after a reload with a panel up, the map and the "what's
-// new" card both arrived on it and each stepped back, going back two
-// entries (to another tab, or out of the app), and the step closed the
-// card that had just opened. Panels opening meanwhile wait for it.
+// Steps back OpenTB takes itself (taking an entry off) close nothing.
 let ownSteps = 0;
-let skipping = false;
-const afterSkip = new Set<() => void>();
-function skipDone() {
-  if (!skipping) return;
-  skipping = false;
-  for (const f of [...afterSkip]) f();
-}
 function stepBack() {
   ownSteps++;
   history.back();
@@ -51,10 +39,7 @@ if (typeof window !== 'undefined') {
   window.addEventListener('popstate', () => {
     popTop = ownSteps > 0 ? undefined : top();
     if (ownSteps === 0) return;
-    setTimeout(() => {
-      ownSteps = Math.max(0, ownSteps - 1);
-      skipDone();
-    }, 0);
+    setTimeout(() => { ownSteps = Math.max(0, ownSteps - 1); }, 0);
   });
 }
 
@@ -70,23 +55,19 @@ export function useBackCloses(open: boolean, close: () => void, over = false) {
   const [pops, setPops] = useState(0);
 
   // Arriving on an entry left behind (a tab was opened with a panel up,
-  // then back, or the page reloaded with one up): skip it, it would only
-  // cost an extra back.
+  // then back, or the page reloaded with one up): its mark comes off in
+  // place. Stepping back off it instead left the page when nothing came
+  // before it, and in an installed app (a Firefox PWA) that closes the
+  // window: the app shut as it opened. Panels opening on it push their own.
   useEffect(() => {
-    if (skipping || stack.length > 0 || !marked() || pendingBack != null) return;
-    skipping = true;
-    stepBack();
-    // A step that never comes (nothing to go back to) holds nobody up.
-    setTimeout(() => { if (skipping) { ownSteps = Math.max(0, ownSteps - 1); skipDone(); } }, 1000);
+    if (stack.length > 0 || !marked() || pendingBack != null) return;
+    const state = { ...(history.state as Record<string, unknown>) };
+    delete state[MARK];
+    history.replaceState(state, '');
   }, []);
 
   useEffect(() => {
     if (!open) return;
-    if (skipping) {
-      const again = () => setPops((n) => n + 1);
-      afterSkip.add(again);
-      return () => { afterSkip.delete(again); };
-    }
     const reuse = pendingBack != null && stack.length === 0;
     if (pendingBack != null) {
       // Mounted again right after closing: the entry is still there.

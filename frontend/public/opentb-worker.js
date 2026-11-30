@@ -19,6 +19,9 @@ self.addEventListener('push', (event) => {
       const shown = self.registration.showNotification(data.title || 'OpenTB', {
         body: data.body || '',
         tag: data.tag,
+        // A newer notice for the same thing replaces the old one and still
+        // makes a sound (renotify needs a tag).
+        renotify: !!data.tag,
         icon: '/brand/icon-a-192.png',
         badge: '/brand/icon-a-192.png',
         data: { url: data.url || '/' },
@@ -38,11 +41,16 @@ self.addEventListener('notificationclick', (event) => {
   event.notification.close();
   const url = new URL((event.notification.data && event.notification.data.url) || '/', self.location.origin).href;
   event.waitUntil((async () => {
-    const wins = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
-    const win = wins.find((w) => new URL(w.url).origin === self.location.origin);
+    // Only a tab this worker controls can be sent elsewhere (navigate()
+    // rejects for one after a hard reload or a first visit), and the tap
+    // allows one window action: focusing such a tab would use it up.
+    const wins = await self.clients.matchAll({ type: 'window' });
+    const win = wins.find((w) => new URL(w.url).origin === self.location.origin && w.navigate);
     if (win) {
-      await win.focus();
-      return win.navigate ? win.navigate(url) : undefined;
+      try {
+        await win.focus();
+        return await win.navigate(url);
+      } catch { /* falls through */ }
     }
     return self.clients.openWindow(url);
   })());

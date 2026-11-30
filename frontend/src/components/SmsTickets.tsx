@@ -143,7 +143,7 @@ function SmsQuestion({ p, t }: { p: SmsPending; t: Translate }) {
     if ((appState === 'sent' || appState === 'delivered') && firstStep) {
       return <ConfirmStep p={p} t={t} sentByApp />;
     }
-    if (appState === 'unknown') return <AskArrived p={p} t={t} />;
+    if (appState === 'unknown') return firstStep ? <ConfirmStep p={p} t={t} /> : <AskArrived p={p} t={t} />;
     return null;
   }
 

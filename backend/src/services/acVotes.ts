@@ -28,6 +28,7 @@ import { and, desc, eq, gte, inArray, sql } from 'drizzle-orm';
 import { db } from '../db/client.js';
 import { acRemoteSummaries, acReportEvents, acReports, serverMeta } from '../db/schema.js';
 import { log } from '../log.js';
+import { onDeviceAlias } from './devices.js';
 import { PROBATION_MS, SERVER_CAP, blockedKeys, openMode, reputations, selectCounted, type Reputation } from './syncPolicy.js';
 
 export type AcReportStatus = 'functional' | 'broken';
@@ -230,7 +231,16 @@ export async function applyRemoteChange(kind: ReportKind, vehicleIds: string[]):
   for (let i = 0; i < vehicleIds.length; i += 500) await recompute(kind, vehicleIds.slice(i, i + 500));
 }
 
-async function recompute(kind: ReportKind, vehicleIds: string[]): Promise<void> {
+// One recompute at a time: two reports at once could each read the votes
+// before the other's insert, and the later write would undo the verdict.
+let recomputing: Promise<void> = Promise.resolve();
+function recompute(kind: ReportKind, vehicleIds: string[]): Promise<void> {
+  const run = recomputing.then(() => recomputeNow(kind, vehicleIds));
+  recomputing = run.catch(() => {});
+  return run;
+}
+
+async function recomputeNow(kind: ReportKind, vehicleIds: string[]): Promise<void> {
   if (vehicleIds.length === 0) return;
   const since = new Date(Date.now() - WINDOW_DAYS * DAY_MS);
   const rows = await db
@@ -276,9 +286,25 @@ export async function recordReport(
   const [row] = await db.insert(acReportEvents)
     .values({ vehicleId, kind, status, origin: await serverId(), reporter })
     .returning({ id: acReportEvents.id, reportedAt: acReportEvents.reportedAt });
-  await recompute(kind, [vehicleId]);
+  // The report is stored: a failed verdict update must not lose it from
+  // the device log (the hourly recompute repairs the verdict).
+  await recompute(kind, [vehicleId]).catch((err) => log.warn('ac verdict update failed', { kind, vehicleId, err: String(err) }));
   return row!;
 }
+
+// A browser handed over to the app is one person: its earlier votes take
+// the app's reporter, or tally() would count it twice for 14 days.
+onDeviceAlias((oldId, newId) => {
+  void (async () => {
+    const [from, to] = await Promise.all([reporterHash(oldId), reporterHash(newId)]);
+    const moved = await db.update(acReportEvents).set({ reporter: to })
+      .where(and(eq(acReportEvents.reporter, from), eq(acReportEvents.origin, await serverId())))
+      .returning({ vehicleId: acReportEvents.vehicleId, kind: acReportEvents.kind });
+    for (const kind of REPORT_KINDS) {
+      await recompute(kind, [...new Set(moved.filter((m) => m.kind === kind).map((m) => m.vehicleId))]);
+    }
+  })().catch((err) => log.warn('ac votes handover failed', { err: String(err) }));
+});
 
 /** Deletes one report made on this server (an admin's call) and updates its vehicle's verdict. */
 export async function deleteLocalReport(id: string): Promise<boolean> {

@@ -1,9 +1,12 @@
 // 60 s background poller mirroring info.stb.ro notifications into the DB.
 // Reads filter on last_seen_at within a 90 s window so an alert that
 // drops out upstream disappears within one missed poll, not flapping on
-// a single transient failure.
+// a single transient failure. The window never reaches past the last
+// successful poll, so an upstream outage keeps the last known alerts.
 
-import { sql, gt, max } from 'drizzle-orm';
+import fs from 'node:fs';
+import path from 'node:path';
+import { sql, gte, max } from 'drizzle-orm';
 import { db } from '../db/client.js';
 import { alerts, routes } from '../db/schema.js';
 import { fetchAlerts, type StbAlert, type StbAlertsResponse } from './stb.js';
@@ -27,6 +30,23 @@ let timer: NodeJS.Timeout | null = null;
 const ALERT_ALIASES = alertAliasesByRouteId();
 
 let polledAt = 0;
+// When the last successful poll wrote its alerts (0: none yet). The active
+// window never reaches past it, so failed polls keep the last known alerts.
+// Kept in local-data, so a restart during an outage keeps the alerts.
+// Older than OK_AT_MAX_AGE_MS it is not used, after a restart or not.
+let okAt = 0;
+const OK_AT_FILE = path.join(config.localDataDir, 'alerts-ok-at.txt');
+const OK_AT_MAX_AGE_MS = 6 * 3_600_000;
+function loadOkAt(): void {
+  try {
+    const t = Number(fs.readFileSync(OK_AT_FILE, 'utf8'));
+    if (Number.isFinite(t) && t > 0 && Date.now() - t < OK_AT_MAX_AGE_MS) okAt = t;
+  } catch { /* none yet */ }
+}
+function activeSince(): Date {
+  const cut = Date.now() - ACTIVE_WINDOW_MS;
+  return new Date(okAt && Date.now() - okAt < OK_AT_MAX_AGE_MS ? Math.min(cut, okAt) : cut);
+}
 /** When the last alerts poll started (0: none yet, or the poller is off). */
 export function alertsPolledAt(): number {
   return polledAt;
@@ -59,6 +79,7 @@ async function pollBody(): Promise<void> {
     return;
   }
 
+  const seenAt = new Date();
   const list = Array.isArray(body.notifications) ? body.notifications : [];
   const rows = list
     .filter((a): a is StbAlert => a != null && typeof a.id === 'number')
@@ -72,6 +93,7 @@ async function pollBody(): Promise<void> {
       // through within one poll cycle; we never carry stale verdicts
       // from a previous deployment.
       deviationState: classifyAlert(a.title, a.message),
+      lastSeenAt: seenAt,
     }));
 
   if (rows.length > 0) {
@@ -86,10 +108,12 @@ async function pollBody(): Promise<void> {
           lines: sql`EXCLUDED.lines`,
           createdAt: sql`EXCLUDED.created_at`,
           deviationState: sql`EXCLUDED.deviation_state`,
-          lastSeenAt: new Date(),
+          lastSeenAt: seenAt,
         },
       });
   }
+  okAt = seenAt.getTime();
+  fs.promises.writeFile(OK_AT_FILE, String(okAt)).catch(() => {});
 
   // Roll the per-route alert verdict forward. Run on every successful
   // poll, including the empty-upstream case — alerts can drop out of
@@ -116,7 +140,7 @@ async function recomputeRouteAlertStates(): Promise<void> {
       createdAt: alerts.createdAt,
     })
     .from(alerts)
-    .where(gt(alerts.lastSeenAt, new Date(Date.now() - ACTIVE_WINDOW_MS)))
+    .where(gte(alerts.lastSeenAt, activeSince()))
     .orderBy(sql`${alerts.createdAt} ASC NULLS FIRST`);
 
   const stateByLine = buildStateByLine(activeAlerts);
@@ -165,6 +189,7 @@ export function startAlertsSync(): void {
     return;
   }
   if (timer) return;
+  loadOkAt();
   // Kick once immediately so /api/alerts has data without waiting the
   // first interval. Subsequent polls fire on config.alertsPollIntervalMs.
   pollOnce().catch((err) => log.warn('initial alerts poll failed', {
@@ -199,7 +224,7 @@ export async function getActiveAlerts(): Promise<StbAlertsResponse> {
       deviation_state: alerts.deviationState,
     })
     .from(alerts)
-    .where(gt(alerts.lastSeenAt, new Date(Date.now() - ACTIVE_WINDOW_MS)))
+    .where(gte(alerts.lastSeenAt, activeSince()))
     .orderBy(sql`${alerts.createdAt} DESC NULLS LAST`);
   return { notifications: rows as StbAlert[] };
 }
@@ -233,6 +258,6 @@ export async function getActiveAlertRowsForClassification(): Promise<Array<{
       createdAt: alerts.createdAt,
     })
     .from(alerts)
-    .where(gt(alerts.lastSeenAt, new Date(Date.now() - ACTIVE_WINDOW_MS)))
+    .where(gte(alerts.lastSeenAt, activeSince()))
     .orderBy(sql`${alerts.createdAt} ASC NULLS FIRST`);
 }

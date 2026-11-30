@@ -23,6 +23,7 @@ import { sql } from 'drizzle-orm';
 import { config } from '../config.js';
 import { db } from '../db/client.js';
 import { log } from '../log.js';
+import { writeOnce } from './writeOnce.js';
 import { serverId, tally } from './acVotes.js';
 import { flushFleetRegistry, normalPlate, PLATE_KEY } from './fleetRegistry.js';
 import { ascii, asciiValue } from './ascii.js';
@@ -292,7 +293,7 @@ export async function exportFinishedFleetWeeks(): Promise<string[]> {
     if (fs.existsSync(xlsxFile) && fs.existsSync(csvFile)) continue;
     const { xlsx, csv } = await buildFleetWorkbook(week);
     for (const [file, data] of [[xlsxFile, xlsx], [csvFile, csv]] as const) {
-      try { await fs.promises.writeFile(file, data, { flag: 'wx' }); }
+      try { await writeOnce(file, data); }
       catch (err) { if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err; }
     }
     written.push(week);

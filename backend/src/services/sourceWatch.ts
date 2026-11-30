@@ -4,8 +4,8 @@
 //   info.stb  the vehicles of a few probe lines (one direction each);
 //   mo-bi     busData (the whole network in one call), and every 10
 //             minutes its dataset (for the fleet numbers).
-// While someone is using the app (an /api call in the last 90 s) the
-// check is skipped: people's calls to both feeds come first.
+// While a person's request is being answered the check waits until none
+// is: people's calls to both feeds come first.
 // and notes, for each feed, whether it answered, how many vehicles it
 // has and how many of them moved since the last check. It also checks
 // the vehicles info.stb last listed on the probe lines in mo-bi: are
@@ -33,7 +33,7 @@ import { fetchBusData, fetchDataset } from './mobi.js';
 import { fetchVehicles, lastGoodVehicles } from './stbInfo.js';
 import * as upstreamHealth from './upstreamHealth.js';
 import { alertsPolledAt } from './alertsSync.js';
-import { msSinceUserRequest } from './userActivity.js';
+import { msSinceUserRequest, userRequestsInFlight } from './userActivity.js';
 
 const DIR = 'source-watch';
 const EVERY_MS = 60_000;
@@ -52,9 +52,12 @@ const DATASET_EVERY_MS = 10 * 60_000;
 // Checks run this long after the alerts poll (also once a minute), so
 // the two never ask info.stb in the same second.
 const AFTER_ALERTS_MS = 30_000;
-// A check waits while someone used the app this recently: their calls
-// to info.stb and mo-bi come first.
-const USER_QUIET_MS = 90_000;
+// A check waits while a person's request is being answered: their calls
+// to info.stb and mo-bi come first. Looked at again this often.
+const BUSY_WAIT_MS = 5_000;
+// shortcut: goes ahead after this much waiting anyway; at STB's volume the
+// flag may rarely be 0, so rework the waiting rule then.
+const MAX_WAIT_MS = 10 * 60_000;
 
 type Feed = 'info_stb' | 'mo_bi';
 type FeedState = 'up' | 'down' | 'frozen';
@@ -122,7 +125,7 @@ let probeFleets = new Map<string, [number, number]>();
 let fleetById = new Map<string, string>();
 let fleetByIdAt = 0;
 // Checks left out because someone was using the app.
-let skippedBusy = 0;
+let delayedBusy = 0;
 
 const dayOf = (d: Date) => d.toLocaleDateString('en-CA', { timeZone: 'Europe/Bucharest' });
 const short = (s: string | null | undefined) => (s ?? '').replace(/https?:\/\/\S+/g, '').replace(/[,\n\r]/g, ' ').trim().slice(0, 120);
@@ -357,11 +360,13 @@ export async function startSourceWatch(): Promise<void> {
   } catch (err) {
     log.warn('source watch: no files (kept in memory only)', { dir, err: String(err) });
   }
-  const tick = () => {
-    // Someone is using the app: skip this minute, try the next one.
-    if (msSinceUserRequest() < USER_QUIET_MS) {
-      skippedBusy++;
-      schedule();
+  const tick = (waitFrom = 0) => {
+    // A person's request is being answered: wait until there is none (at
+    // most MAX_WAIT_MS).
+    if (userRequestsInFlight() > 0 && (!waitFrom || Date.now() - waitFrom < MAX_WAIT_MS)) {
+      if (!waitFrom) delayedBusy++;
+      const from = waitFrom || Date.now();
+      setTimeout(() => tick(from), BUSY_WAIT_MS).unref();
       return;
     }
     check()
@@ -375,7 +380,7 @@ export async function startSourceWatch(): Promise<void> {
     const base = alertsPolledAt() || now;
     let at = base + AFTER_ALERTS_MS;
     while (at < now + EVERY_MS / 2) at += EVERY_MS;
-    setTimeout(tick, at - now).unref();
+    setTimeout(() => tick(), at - now).unref();
   };
   schedule();
   log.info('source watch on', { dir, probeLines: PROBE_LINES.join(' ') });
@@ -388,7 +393,7 @@ export const outageHistory = () => ({ ongoing: Object.values(open), outages: [..
 export function sourceWatchStatus() {
   return {
     last_check: last,
-    skipped_while_in_use: skippedBusy,
+    delayed_while_in_use: delayedBusy,
     user_quiet_s: Math.round(Math.min(msSinceUserRequest(), 864e5) / 1000),
     ongoing: Object.values(open),
     outages: outages.slice(-10),

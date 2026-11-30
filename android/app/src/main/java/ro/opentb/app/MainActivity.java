@@ -461,8 +461,14 @@ public class MainActivity extends Activity {
         }
         if (picked.isEmpty()) { res.complete(p.dismiss()); return; }
         io.execute(() -> {
-            File dir = new File(getCacheDir(), "picked");
-            deleteTree(dir);
+            // Each pick gets its own folder: the page may still hold the files
+            // of an earlier pick. Picks older than a day are cleared here.
+            File root = new File(getCacheDir(), "picked");
+            File[] old = root.listFiles();
+            if (old != null) for (File k : old) {
+                if (System.currentTimeMillis() - k.lastModified() > 86_400_000L) deleteTree(k);
+            }
+            File dir = new File(root, String.valueOf(System.nanoTime()));
             List<Uri> files = new ArrayList<>();
             for (int i = 0; i < picked.size(); i++) {
                 File f = new File(new File(dir, String.valueOf(i)), displayName(picked.get(i)));

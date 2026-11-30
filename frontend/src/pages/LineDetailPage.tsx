@@ -99,7 +99,7 @@ export function LineDetailPage() {
   const [vehiclesSource, setVehiclesSource] = useState<'info_stb' | 'mobi' | null>(null);
   const [vehiclesUpdatedAt, setVehiclesUpdatedAt] = useState<number | null>(null);
   // Whether info.stb is sending positions (types.ts RouteVehiclesResponse).
-  const [vehiclesLive, setVehiclesLive] = useState<{ live: 'ok' | 'stale' | 'unavailable'; asOf: string | null }>({ live: 'ok', asOf: null });
+  const [vehiclesLive, setVehiclesLive] = useState<{ live: 'ok' | 'stale' | 'unavailable' | 'backup'; asOf: string | null }>({ live: 'ok', asOf: null });
   const [direction, setDirection] = useState<Direction>(directionFromUrl);
 
   // Re-sync direction when the URL changes. React Router reuses the
@@ -214,7 +214,9 @@ export function LineDetailPage() {
   // leave the last snapshot in place rather than blanking the panel.
   useEffect(() => {
     if (!selectedVehicle || !vehicles) return;
-    const fresh = vehicles.find((v) => v.id === selectedVehicle.id);
+    // By fleet number too: info.stb and the mo-bi backup give one bus different ids.
+    const fresh = vehicles.find((v) => v.id === selectedVehicle.id)
+      ?? (selectedVehicle.fleet ? vehicles.find((v) => v.fleet === selectedVehicle.fleet) : undefined);
     if (fresh && fresh !== selectedVehicle) setSelectedVehicle(fresh);
   }, [vehicles, selectedVehicle]);
 
@@ -604,9 +606,15 @@ export function LineDetailPage() {
           <p role="status" className="px-4 pt-2 text-[12px] text-[color:var(--color-warn)]">
             {liveDown
               ? t('STB isn’t sending live positions right now, so no vehicles are shown. They’ll come back by themselves.')
+              : vehiclesLive.live === 'backup' && vehiclesLive.asOf
+              ? t('STB isn’t sending live positions right now. Some come from mo-bi.ro, live; the others are shown where they were at {time}.', {
+                  time: new Date(vehiclesLive.asOf).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Bucharest' }),
+                })
+              : vehiclesLive.live === 'backup'
+              ? t('STB isn’t sending live positions right now. These come from mo-bi.ro, live. Some vehicles may be missing.')
               : vehiclesLive.asOf
               ? t('STB isn’t sending live positions right now. Vehicles are shown where they were at {time}.', {
-                  time: new Date(vehiclesLive.asOf).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' }),
+                  time: new Date(vehiclesLive.asOf).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Bucharest' }),
                 })
               : t('STB isn’t sending every vehicle’s position right now. Some may be missing.')}
           </p>
@@ -794,6 +802,7 @@ export function LineDetailPage() {
           directions={timetableDirections}
           initialDir={timetableStart.dir}
           initialStopId={timetableStart.stopId}
+          metro={route.class === 'metro'}
           onClose={() => setTimetableOpen(false)}
         />
       )}

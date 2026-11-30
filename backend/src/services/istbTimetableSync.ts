@@ -167,27 +167,30 @@ export function todayLocalYmd(): string {
   return `${parts.year}${parts.month}${parts.day}`;
 }
 
-// Unix-seconds of 00:00:00 local on the YMD (Europe/Bucharest). Probes
-// noon UTC of that calendar day (always inside the local date — Bucharest
-// is UTC+2/+3, so noon UTC is 14:00/15:00 local) and subtracts the local
-// time-of-day to land on local midnight.
-const _hmsFmt = new Intl.DateTimeFormat('en-CA', {
+// Bucharest's UTC offset (seconds) at an instant.
+const _wallFmt = new Intl.DateTimeFormat('en-CA', {
   timeZone: AGENCY_TZ,
+  year: 'numeric', month: '2-digit', day: '2-digit',
   hour: '2-digit', minute: '2-digit', second: '2-digit',
-  hour12: false,
+  hourCycle: 'h23',
 });
+function offsetSecAt(unix: number): number {
+  const p = Object.fromEntries(_wallFmt.formatToParts(new Date(unix * 1000)).map((x) => [x.type, x.value]));
+  const wall = Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute, +p.second) / 1000;
+  return wall - unix;
+}
+
+// Unix seconds of a Bucharest wall-clock time on the YMD. Each time gets
+// the offset in force at that moment, so the hours after a clock change
+// land right. h may run past 23 (next day).
+export function localWallToUnix(ymd: string, h: number, m: number): number {
+  const wall = Date.UTC(+ymd.slice(0, 4), +ymd.slice(4, 6) - 1, +ymd.slice(6, 8), h, m) / 1000;
+  return wall - offsetSecAt(wall - offsetSecAt(wall));
+}
+
+// Unix-seconds of 00:00:00 local on the YMD (Europe/Bucharest).
 export function localMidnightUnixForYmd(ymd: string): number {
-  const year = parseInt(ymd.slice(0, 4), 10);
-  const month = parseInt(ymd.slice(4, 6), 10) - 1;
-  const day = parseInt(ymd.slice(6, 8), 10);
-  const noonUtc = Math.floor(Date.UTC(year, month, day, 12, 0, 0) / 1000);
-  const parts = Object.fromEntries(
-    _hmsFmt.formatToParts(new Date(noonUtc * 1000)).map((p) => [p.type, p.value]),
-  );
-  const h = parseInt(parts.hour as string, 10);
-  const m = parseInt(parts.minute as string, 10);
-  const s = parseInt(parts.second as string, 10);
-  return noonUtc - (h * 3600 + m * 60 + s);
+  return localWallToUnix(ymd, 0, 0);
 }
 
 // Project a TimetableGrid onto one local day (YYYYMMDD, Bucharest):
@@ -196,15 +199,16 @@ export function localMidnightUnixForYmd(ymd: string): number {
 // Night lines list their hours as 0…5 then 23, 0: the small hours land
 // at the start of the day, the late ones at its end.
 function projectGridOnDay(payload: TimetableGrid, day: string, fromUnix: number, toUnix: number): number[] {
-  const midnightUnix = localMidnightUnixForYmd(day);
   const out = new Set<number>();
   for (const row of payload.hours) {
     const h = parseInt(row.hour, 10);
     if (!Number.isFinite(h)) continue;
+    // Clocks change on the hour, so one lookup per hour is exact.
+    const hourAt = localWallToUnix(day, h, 0);
     for (const minStr of row.minutes) {
       const m = parseInt(minStr, 10);
       if (!Number.isFinite(m)) continue;
-      const t = midnightUnix + h * 3600 + m * 60;
+      const t = hourAt + m * 60;
       if (t >= fromUnix && t <= toUnix) out.add(t);
     }
   }

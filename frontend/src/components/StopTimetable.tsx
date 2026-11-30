@@ -111,6 +111,7 @@ export function StopTimetable({ stops: given, initialStopId, onClose }: {
       accent={accent}
       badge={current.tag?.letter ?? <PinGlyph />}
       title={current.stop.stop_name}
+      metro={serving.length > 0 && serving.every((L) => L.class === 'metro')}
       onClose={onClose}
       // Shown once some line's times are in, or all have answered.
       departures={departures.length > 0 || done ? (failedAll ? null : departures) : null}

@@ -23,6 +23,7 @@ import { sql } from 'drizzle-orm';
 import { config } from '../config.js';
 import { db } from '../db/client.js';
 import { log } from '../log.js';
+import { writeOnce } from './writeOnce.js';
 import { REPORT_KINDS, serverId, type ReportKind } from './acVotes.js';
 
 const HEADER = 'id_raport,data_raport,vehicul,stare\n';
@@ -50,9 +51,9 @@ export async function exportFinishedWeeks(kind: ReportKind = 'ac'): Promise<stri
       WHERE origin = ${origin} AND kind = ${kind} AND ${sql.raw(WEEK)} = ${week}
       ORDER BY reported_at, id`);
     const body = HEADER + rows.rows.map((r) => `${r.id},${new Date(r.at).toISOString()},${r.v},${r.s === 'broken' ? 'defect' : 'functional'}\n`).join('');
-    // 'wx': fails if the file exists, so a published week is never replaced.
+    // writeOnce fails if the file exists, so a published week is never replaced.
     try {
-      await fs.promises.writeFile(file, body, { flag: 'wx' });
+      await writeOnce(file, body);
       written.push(week);
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err;

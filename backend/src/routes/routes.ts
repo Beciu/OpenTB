@@ -49,6 +49,7 @@ import {
   type EquipmentStatus,
 } from '../services/vehicles.js';
 import { registryPlate } from '../services/fleetRegistry.js';
+import { infoStbListsNone, isNightLine, mobiBackupVehicles } from '../services/mobiBackup.js';
 import type { DeviationState } from '../services/alertClassifier.js';
 import { config } from '../config.js';
 import { log } from '../log.js';
@@ -445,9 +446,10 @@ const plateOf = (ds: MobiDatasetEntry | undefined, fleet: string): { plate?: str
 // 2026-10-20), so some or all of them are the last ones it sent, as of
 // `asOf` (null when a direction has none at all); `unavailable` —
 // nothing from info.stb lately. The line page said "0 vehicles" and
-// looked real.
-type LiveStatus = 'ok' | 'stale' | 'unavailable';
-type VehiclesResult = { vehicles: EnrichedVehicle[] | null; live: LiveStatus; asOf: number | null };
+// looked real. `backup`: info.stb isn't sending them, so they come from
+// mo-bi (services/mobiBackup), live.
+type LiveStatus = 'ok' | 'stale' | 'unavailable' | 'backup';
+type VehiclesResult = { vehicles: EnrichedVehicle[] | null; live: LiveStatus; asOf: number | null; source?: 'mobi' };
 // A list older than this is no longer live (info.stb's own cache is
 // 10 s); up to VEHICLES_SHOWN_OLD_MS old it is still shown, marked.
 const VEHICLES_FRESH_MS = 30_000;
@@ -524,6 +526,11 @@ async function enrichedVehiclesFor(
   let missing = 0;
   let old = false;
   let asOf: number | null = null;
+  // Directions with no fresh info.stb list: only these take mo-bi's.
+  const gaps = new Set<number>();
+  const rawDirs: number[] = [];
+  // Directions shown from an old list, and since when.
+  const oldAt = new Map<number, number>();
   for (const [i, d] of dirs.entries()) {
     let v = fetched[i];
     // fetchVehicles serves the last good list for a minute after a
@@ -531,16 +538,47 @@ async function enrichedVehiclesFor(
     const last = lastGoodVehicles(lineId, d);
     const age = last ? Date.now() - last.at : Infinity;
     if (v == null && last && age <= VEHICLES_SHOWN_OLD_MS) v = last.list;
-    if (v == null) { missing++; continue; }
+    if (v == null) { missing++; gaps.add(d); continue; }
     if (last && age > VEHICLES_FRESH_MS) {
       old = true;
+      gaps.add(d);
       asOf = asOf == null ? last.at : Math.min(asOf, last.at);
+      oldAt.set(d, last.at);
     }
     // Copies: the cached list is served again on the next poll.
     rawVehicleResults.push(v.map((vv) => ({ ...vv, __dir: d })));
+    rawDirs.push(d);
   }
-  const live: LiveStatus = missing === dirs.length ? 'unavailable' : missing > 0 || old ? 'stale' : 'ok';
+  let live: LiveStatus = missing === dirs.length ? 'unavailable' : missing > 0 || old ? 'stale' : 'ok';
   if (missing > 0) asOf = null;
+  // info.stb not sending them: mo-bi's live ones instead, for a line mo-bi
+  // has (not all are). Otherwise the old list, marked, as before.
+  let source: 'mobi' | undefined;
+  // Also when info.stb answers but has listed none for a while.
+  const listsNone = live === 'ok' && rawVehicleResults.every((l) => l.length === 0) && infoStbListsNone(lineId, dirs);
+  if (live !== 'ok' || listsNone) {
+    const shape = await getOrFetchPolyline(route.routeId, lineId).catch(() => null);
+    const night = isNightLine(route.routeShortName);
+    if (listsNone) for (const d of dirs) gaps.add(d);
+    const backup = (shape ? await mobiBackupVehicles({ routeId: route.routeId, infoStbLineId: lineId, night, listsNone }, dirs, shape) : [])
+      .filter((b) => gaps.has(b.dir));
+    if (backup.length > 0) {
+      // A direction info.stb still answers keeps its own list.
+      const filled = new Set<number>(backup.map((b) => b.dir));
+      for (let i = rawDirs.length - 1; i >= 0; i--) {
+        if (filled.has(rawDirs[i])) { rawVehicleResults.splice(i, 1); rawDirs.splice(i, 1); }
+      }
+      // A bus info.stb lists in the other direction is not shown twice.
+      const kept = new Set(rawVehicleResults.flat().map((v) => v.fleet));
+      rawVehicleResults.push(backup.filter((b) => !kept.has(b.fleet))
+        .map((b) => ({ id: b.id, lat: b.lat, lon: b.lon, fleet: b.fleet, type: '', __dir: b.dir })));
+      live = 'backup';
+      // A direction still shown from an old list keeps its time.
+      const stillOld = rawDirs.filter((d) => oldAt.has(d)).map((d) => oldAt.get(d)!);
+      asOf = stillOld.length ? Math.min(...stillOld) : null;
+      source = 'mobi';
+    }
+  }
 
   const out: EnrichedVehicle[] = [];
   for (const list of rawVehicleResults) {
@@ -568,7 +606,7 @@ async function enrichedVehiclesFor(
       });
     }
   }
-  return { vehicles: out, live, asOf };
+  return { vehicles: out, live, asOf, source };
 }
 
 // mo-bi-sourced vehicles for mode-B routes. Filters citywide mo-bi
@@ -662,14 +700,14 @@ routesRouter.get('/routes/:routeId/vehicles', async (c) => {
 
   const dirParam = c.req.query('dir');
   const dirs: Array<0 | 1> = dirParam === '0' ? [0] : dirParam === '1' ? [1] : [0, 1];
-  const { vehicles, live, asOf } = await enrichedVehiclesFor(route, dirs);
+  const { vehicles, live, asOf, source: backupSource } = await enrichedVehiclesFor(route, dirs);
   const poly = await getEffectivePolylineFor(route.routeId);
   // Disclosure of which upstream produced the vehicle list. Mode-A
   // routes (info.stb-mapped) source vehicles from info.stb; mode-B
   // routes (no mapping) fall back to mo-bi busData. null when vehicles
   // null — the class doesn't support live vehicles in the first place.
   const source: 'info_stb' | 'mobi' | null =
-    vehicles == null ? null : route.infoStbLineId != null ? 'info_stb' : 'mobi';
+    vehicles == null ? null : backupSource ?? (route.infoStbLineId != null ? 'info_stb' : 'mobi');
   return c.json({
     route: routeShape(route, route.alertDeviationState, poly.isDeviated),
     source,

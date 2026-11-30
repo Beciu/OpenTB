@@ -1,6 +1,6 @@
 // The weekly public files (services/acExport, services/fleetExport), for
 // the data repository's scheduled GitHub workflow to copy:
-//   GET /api/v1/exports                    { "ac-reports": [...], "fleet": [...], "parc": [...] }
+//   GET /api/v1/exports                    { "ac-reports": [...], "heating-reports": [...], "fleet": [...], "parc": [...] }
 //   GET /api/v1/exports/fleet/2026-W44.csv the file itself
 //   GET /api/v1/exports/parc/parc_stb_14.11.2026.csv  the daily fleet list (services/parcExport)
 // Only finished weeks' files and the parc files, by their exact names;
@@ -14,7 +14,7 @@ import { PARC_NAME } from '../services/parcExport.js';
 
 export const exportsRouter = new Hono();
 
-const KINDS = ['ac-reports', 'fleet', 'parc'] as const;
+const KINDS = ['ac-reports', 'heating-reports', 'fleet', 'parc'] as const;
 const WEEKLY = /^\d{4}-W\d{2}\.(csv|xlsx)$/;
 const nameOk = (kind: string, n: string) => (kind === 'parc' ? PARC_NAME : WEEKLY).test(n);
 const TYPE: Record<string, string> = {
