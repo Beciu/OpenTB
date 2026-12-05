@@ -1,12 +1,14 @@
 // The whole STB fleet in one list, in the columns of the original fleet
 // file (data/tramvaie.csv → backend/data/vehicles.csv):
-//   local-data/exports/parc/parc_stb_14.11.2026.csv
+//   local-data/exports/parc/parc_stb_2026-W49.csv
 // Trams come from that file as they are; every bus and trolleybus the live
 // APIs have shown (fleet register) follows, with its model from the ranges
 // (data/ranges.csv) and its plate: mo-bi's, or one riders confirmed
-// (plateReports). Written daily at 00:25, and only when the list changed
-// since the last file; a file is never replaced. Plain ASCII, like the
-// weekly files. The data repository's workflow copies them
+// (plateReports). One file per ISO week, like the other weekly files: on
+// Monday at 00:25 the list as it stands is written for the week that just
+// ended; a file is never replaced. Until 2026-12 the file was daily
+// (parc_stb_DD.MM.YYYY.csv); those stay served as they are. Plain ASCII.
+// The data repository's workflow copies them
 // (GET /api/v1/exports, kind "parc").
 
 import fs from 'node:fs';
@@ -18,10 +20,12 @@ import { db } from '../db/client.js';
 import { log } from '../log.js';
 import { writeOnce } from './writeOnce.js';
 import { ascii } from './ascii.js';
-import { flushFleetRegistry } from './fleetRegistry.js';
+import { flushFleetRegistry, isoWeekOf } from './fleetRegistry.js';
 
 export const parcExportDir = () => path.join(config.localDataDir, 'exports', 'parc');
-export const PARC_NAME = /^parc_stb_\d{2}\.\d{2}\.\d{4}\.csv$/;
+// The weekly name, and the old daily one (files written before the change).
+export const PARC_NAME = /^parc_stb_(\d{4}-W\d{2}|\d{2}\.\d{2}\.\d{4})\.csv$/;
+const WEEK_NAME = /^parc_stb_\d{4}-W\d{2}\.csv$/;
 const COLUMNS = ['fleet_no', 'transport_type', 'model', 'sub_model', 'original_model', 'registration', 'year_built', 'depot', 'history', 'notes'] as const;
 
 const esc = (v: unknown) => {
@@ -54,22 +58,17 @@ export async function buildParc(): Promise<string> {
   return [COLUMNS.join(','), ...lines].join('\n') + '\n';
 }
 
-const dateName = (d: Date) => {
-  const [y, m, day] = d.toLocaleDateString('en-CA', { timeZone: 'Europe/Bucharest' }).split('-');
-  return `parc_stb_${day}.${m}.${y}.csv`;
-};
-const sortKey = (n: string) => n.replace(/^parc_stb_(\d\d)\.(\d\d)\.(\d{4})\.csv$/, '$3$2$1');
+// The week that ended before `now` (any day of the next week).
+export const parcName = (now: Date) => `parc_stb_${isoWeekOf(new Date(now.getTime() - 7 * 864e5))}.csv`;
 
-// Writes today's file when the list differs from the newest one there.
+// Writes the finished week's file if it isn't there yet.
 export async function exportParc(now = new Date()): Promise<string | null> {
   const dir = parcExportDir();
   await fs.promises.mkdir(dir, { recursive: true });
-  const name = dateName(now);
-  const files = (await fs.promises.readdir(dir)).filter((n) => PARC_NAME.test(n)).sort((a, b) => sortKey(a).localeCompare(sortKey(b)));
+  const name = parcName(now);
+  const files = await fs.promises.readdir(dir);
   if (files.includes(name)) return null;
   const csv = await buildParc();
-  const last = files.at(-1);
-  if (last && (await fs.promises.readFile(path.join(dir, last), 'utf8')) === csv) return null;
   try { await writeOnce(path.join(dir, name), csv); }
   catch (err) { if ((err as NodeJS.ErrnoException).code === 'EEXIST') return null; throw err; }
   log.info('parc file exported', { file: name, vehicles: csv.split('\n').length - 2 });
@@ -78,6 +77,11 @@ export async function exportParc(now = new Date()): Promise<string | null> {
 
 export function startParcExport(): void {
   const run = () => { exportParc().catch((err) => log.warn('parc export failed', { err: String(err) })); };
-  setTimeout(run, 120_000).unref();
-  cron.schedule('25 0 * * *', run, { timezone: 'Europe/Bucharest' });
+  // Catch up after a Monday the server was off, but only once the weekly
+  // files have started: the first one comes from a Monday, so the list is
+  // taken right at the end of its week.
+  setTimeout(() => {
+    fs.promises.readdir(parcExportDir()).then((f) => { if (f.some((n) => WEEK_NAME.test(n))) run(); }, () => {});
+  }, 120_000).unref();
+  cron.schedule('25 0 * * 1', run, { timezone: 'Europe/Bucharest' });
 }

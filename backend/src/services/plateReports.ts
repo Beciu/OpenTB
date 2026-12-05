@@ -17,7 +17,7 @@
 //      ones have none of that; two days alone could be faked across one
 //      midnight)
 //      (fleet_seen, fleetRegistry.confirmPlate): the arrivals cards, the
-//      weekly fleet workbook and the daily parc file (parcExport) use it.
+//      weekly fleet workbook and the weekly parc file (parcExport) use it.
 // Until then the vehicle has no plate and other riders are still asked.
 // Writing the files can fail (a read-only folder) without losing what is
 // in memory for this run.

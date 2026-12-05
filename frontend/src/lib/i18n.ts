@@ -235,6 +235,7 @@ const RO: Record<string, string> = {
     'Serverele OpenTB care contează deja la rapoartele de AC contează acum și la cele de încălzire, fără o nouă așteptare de 48 de ore.',
   'The vehicle card shows clear messages instead of error codes when a report can’t be sent.':
     'Fișa vehiculului arată mesaje clare, nu coduri de eroare, când un raport nu poate fi trimis.',
+  'The STB fleet list in the public data repository is now written once a week, as it stood at the end of the week, like the other weekly files. Files already published stay as they are.': 'Lista parcului STB din depozitul public de date se scrie acum o dată pe săptămână, așa cum era la sfârșitul săptămânii, ca celelalte fișiere săptămânale. Fișierele deja publicate rămân cum sunt.',
   'The info.stb limits page loads much faster and shows when a change is still loading.':
     'Pagina Limitele info.stb se încarcă mult mai repede și arată când o schimbare încă se încarcă.',
   'When it is cold outside, the AC tab becomes the Heating tab. Report whether a vehicle’s heating works, the same way as the AC. Heating and AC reports are kept apart.':

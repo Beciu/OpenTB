@@ -2,7 +2,7 @@
 // the data repository's scheduled GitHub workflow to copy:
 //   GET /api/v1/exports                    { "ac-reports": [...], "heating-reports": [...], "fleet": [...], "parc": [...] }
 //   GET /api/v1/exports/fleet/2026-W44.csv the file itself
-//   GET /api/v1/exports/parc/parc_stb_14.11.2026.csv  the daily fleet list (services/parcExport)
+//   GET /api/v1/exports/parc/parc_stb_2026-W49.csv   the weekly fleet list (services/parcExport; older files are daily, parc_stb_14.11.2026.csv)
 // Only finished weeks' files and the parc files, by their exact names;
 // nothing else in local-data is reachable from here.
 

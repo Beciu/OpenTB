@@ -30,13 +30,16 @@ type Release = { version: string; date: string; before?: boolean; changes: Chang
 
 // English is the key; the Romanian is in lib/i18n.
 const RELEASES: Release[] = [
+{ version: '0.5.4', date: '2026-12-05', changes: [
+  { icon: 'pin', text: 'Your location shows faster when you open OpenTB and stays ready when you switch tabs or lines. A rough first position shows as a circle until the GPS finds you exactly.' },
+  { icon: 'pin', text: 'With battery saver on, the GPS stops as soon as you leave the map or a line, to save battery. In the Android app this follows the phone’s battery saver; in a browser, a battery under 20% that isn’t charging counts as battery saver.' },
+  { icon: 'pin', text: 'Fixed: on a line page, the location button did nothing after you had moved the map.' },
+  { icon: 'bus', text: 'A vehicle you tap on the map keeps its size, marked by its gold frame, so a long tram no longer covers the streets and stops around it.' },
+  { icon: 'stop', text: 'Fixed: a vehicle that had just turned round at the end of its line could drop off a stop’s arrivals for a few minutes.' },
+  { icon: 'bus', text: 'On the map, the dashed path of a vehicle that first finishes its trip the other way has a slightly different colour from the line’s solid path.' },
+  { icon: 'clock', admin: true, text: 'The STB fleet list in the public data repository is now written once a week, as it stood at the end of the week, like the other weekly files. Files already published stay as they are.' },
+] },
 { version: '0.5.3', date: '2026-11-30', changes: [
-  { icon: 'pin', added: 1, text: 'Your location shows faster when you open OpenTB and stays ready when you switch tabs or lines. A rough first position shows as a circle until the GPS finds you exactly.' },
-  { icon: 'pin', added: 1, text: 'With battery saver on, the GPS stops as soon as you leave the map or a line, to save battery. In the Android app this follows the phone’s battery saver; in a browser, a battery under 20% that isn’t charging counts as battery saver.' },
-  { icon: 'pin', added: 1, text: 'Fixed: on a line page, the location button did nothing after you had moved the map.' },
-  { icon: 'bus', added: 1, text: 'A vehicle you tap on the map keeps its size, marked by its gold frame, so a long tram no longer covers the streets and stops around it.' },
-  { icon: 'stop', added: 1, text: 'Fixed: a vehicle that had just turned round at the end of its line could drop off a stop’s arrivals for a few minutes.' },
-  { icon: 'bus', added: 1, text: 'On the map, the dashed path of a vehicle that first finishes its trip the other way has a slightly different colour from the line’s solid path.' },
   { icon: 'bus', text: 'When STB stops sending a line’s live positions, the line page shows its vehicles from mo-bi.ro instead, and says so.' },
   { icon: 'bell', text: 'Alerts stay on screen when STB’s alerts feed stops answering for a while.' },
   { icon: 'bell', text: 'Tapping a notification opens the stop or line it is about. A repeated notification makes a sound again.' },
