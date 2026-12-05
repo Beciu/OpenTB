@@ -31,6 +31,8 @@ type Release = { version: string; date: string; before?: boolean; changes: Chang
 // English is the key; the Romanian is in lib/i18n.
 const RELEASES: Release[] = [
 { version: '0.5.4', date: '2026-12-05', changes: [
+  { icon: 'bell', added: 1, text: 'Fixed: line disruption marks, the alerts on a line’s page and disruption notifications work again. STB’s alerts no longer list the lines they affect, so OpenTB now reads the lines from the alert text.' },
+  { icon: 'bell', added: 1, text: 'A disruption STB has said nothing more about for 36 hours no longer shows on its lines. The alert itself stays in Alerts.' },
   { icon: 'pin', text: 'Your location shows faster when you open OpenTB and stays ready when you switch tabs or lines. A rough first position shows as a circle until the GPS finds you exactly.' },
   { icon: 'pin', text: 'With battery saver on, the GPS stops as soon as you leave the map or a line, to save battery. In the Android app this follows the phone’s battery saver; in a browser, a battery under 20% that isn’t charging counts as battery saver.' },
   { icon: 'pin', text: 'Fixed: on a line page, the location button did nothing after you had moved the map.' },

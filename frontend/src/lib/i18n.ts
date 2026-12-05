@@ -235,6 +235,8 @@ const RO: Record<string, string> = {
     'Serverele OpenTB care contează deja la rapoartele de AC contează acum și la cele de încălzire, fără o nouă așteptare de 48 de ore.',
   'The vehicle card shows clear messages instead of error codes when a report can’t be sent.':
     'Fișa vehiculului arată mesaje clare, nu coduri de eroare, când un raport nu poate fi trimis.',
+  'Fixed: line disruption marks, the alerts on a line’s page and disruption notifications work again. STB’s alerts no longer list the lines they affect, so OpenTB now reads the lines from the alert text.': 'Reparat: marcajele de perturbare de pe linii, anunțurile de pe pagina unei linii și notificările despre perturbări funcționează din nou. Anunțurile STB nu mai indică liniile afectate, așa că OpenTB le citește acum din textul anunțului.',
+  'A disruption STB has said nothing more about for 36 hours no longer shows on its lines. The alert itself stays in Alerts.': 'O perturbare despre care STB nu a mai anunțat nimic de 36 de ore nu mai apare pe liniile ei. Anunțul rămâne în pagina Anunțuri.',
   'The STB fleet list in the public data repository is now written once a week, as it stood at the end of the week, like the other weekly files. Files already published stay as they are.': 'Lista parcului STB din depozitul public de date se scrie acum o dată pe săptămână, așa cum era la sfârșitul săptămânii, ca celelalte fișiere săptămânale. Fișierele deja publicate rămân cum sunt.',
   'The info.stb limits page loads much faster and shows when a change is still loading.':
     'Pagina Limitele info.stb se încarcă mult mai repede și arată când o schimbare încă se încarcă.',

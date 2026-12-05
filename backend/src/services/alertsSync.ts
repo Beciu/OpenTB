@@ -9,9 +9,10 @@ import path from 'node:path';
 import { sql, gte, max } from 'drizzle-orm';
 import { db } from '../db/client.js';
 import { alerts, routes } from '../db/schema.js';
-import { fetchAlerts, type StbAlert, type StbAlertsResponse } from './stb.js';
+import { fetchAlerts, type StbAlert, type StbAlertLine, type StbAlertsResponse } from './stb.js';
 import {
   classifyAlert,
+  linesInText,
   buildStateByLine,
   routeDeviationState,
   type DeviationState,
@@ -81,13 +82,14 @@ async function pollBody(): Promise<void> {
 
   const seenAt = new Date();
   const list = Array.isArray(body.notifications) ? body.notifications : [];
+  const known = list.some((a) => !a?.lines?.length) ? await knownLines() : new Map<string, string>();
   const rows = list
     .filter((a): a is StbAlert => a != null && typeof a.id === 'number')
     .map((a) => ({
       id: a.id,
       title: a.title ?? null,
       message: a.message ?? null,
-      lines: a.lines ?? null,
+      lines: a.lines?.length ? a.lines : linesNamed(a, known),
       createdAt: typeof a.created_at === 'number' ? a.created_at : null,
       // Classify on every upsert so a classifier-rule change flows
       // through within one poll cycle; we never carry stale verdicts
@@ -123,6 +125,28 @@ async function pollBody(): Promise<void> {
   // Announce the alerts not handled yet to whoever follows a stop on
   // their lines. A failure here must not fail the poll.
   await notifyNewAlerts().catch((err) => log.warn('push notify failed', { err: String(err) }));
+}
+
+// Every line name an alert can name (short names and their alert
+// aliases, upper case) → its colour, for the lines read from the text.
+async function knownLines(): Promise<Map<string, string>> {
+  const rows = await db.select({ routeId: routes.routeId, name: routes.routeShortName, color: routes.routeColor }).from(routes);
+  const out = new Map<string, string>();
+  for (const r of rows) {
+    for (const n of [r.name, ...(ALERT_ALIASES.get(r.routeId) ?? [])]) {
+      if (n && !out.has(n.toUpperCase())) out.set(n.toUpperCase(), r.color ? `#${r.color.replace(/^#/, '')}` : '');
+    }
+  }
+  return out;
+}
+
+// info.stb's list of affected lines has come empty since November 2026:
+// the lines the text names stand in, real lines only, in info.stb's shape.
+function linesNamed(a: StbAlert, known: Map<string, string>): StbAlertLine[] | null {
+  const lines = linesInText(a.title, a.message)
+    .filter((n) => known.has(n))
+    .map((n) => ({ name: n, color: known.get(n)! }));
+  return lines.length ? lines : null;
 }
 
 // Reads alerts active within the 90 s window, computes a per-route

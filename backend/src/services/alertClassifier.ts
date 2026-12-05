@@ -74,6 +74,33 @@ function normalize(s: string): string {
   return decodeHtmlEntities(s).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
 }
 
+/* ============================ lines named in the text ==================== */
+
+// The lines an alert names in its text, upper case ("21", "N101", "125B").
+// info.stb's own list of affected lines (`lines`) has come empty since
+// November 2026, and the per-line states and the push notifications need
+// one. A name counts only right after a word for line or vehicle
+// ("Liniile 1, 85 și 90", "troleibuzele liniei 79", "linia de noapte N109",
+// "Linia 331 (respectiv 331B)", STB's typo "linei 605"), so times, dates and street numbers never do.
+// Callers keep only names of real lines.
+const LINE_WORDS = 'linia|liniei|liniile|liniilor|linei|linie|(?:tramvai|autobuz|troleibuz)(?:ul|ele|elor)';
+const LINE_NAME = '[nm]?\\d{1,3}b?(?![\\w]|[.:]\\d)';
+const LINE_SEP = '\\s*(?:,|\\/|\\(|\\s(?:si|sau|respectiv)\\s)(?:\\s*respectiv)?\\s*';
+const RE_LINE_LIST = new RegExp(
+  `\\b(?:${LINE_WORDS})(?:\\s+(?:de\\s+(?:noapte|autobuz|tramvai|troleibuz)|naveta|expres))?\\s+(${LINE_NAME}(?:${LINE_SEP}${LINE_NAME})*)`,
+  'g',
+);
+const RE_LINE_NAME = new RegExp(LINE_NAME, 'g');
+
+export function linesInText(title?: string | null, message?: string | null): string[] {
+  const text = normalize(`${title ?? ''} ${message ?? ''}`).replace(/<[^>]+>/g, ' ');
+  const out = new Set<string>();
+  for (const m of text.matchAll(RE_LINE_LIST)) {
+    for (const name of m[1].match(RE_LINE_NAME) ?? []) out.add(name.toUpperCase());
+  }
+  return [...out];
+}
+
 /* ============================ per-alert classifier ======================= */
 
 // "<verb> normal" where the verb is `functioneaza` (3rd person present
@@ -366,7 +393,14 @@ type LineEvent<A> = {
 //     is fully back to normal.
 //   - `unknown` alerts are inert — they don't open events and don't
 //     close them, but they do count as "we saw an alert".
-function walkLine<A extends AlertForAggregation>(alerts: A[]): {
+//   - An event nothing has been said about for OPEN_MAX_AGE_MS is no
+//     longer open: STB leaves old notices in its feed for weeks (a race
+//     notice of 8 November was still there on 5 December) and rarely
+//     ends a planned one with "funcționează normal". A line still blocked
+//     gets "în continuare" alerts, and each one keeps its event open.
+const OPEN_MAX_AGE_MS = 36 * 3_600_000;
+
+function walkLine<A extends AlertForAggregation>(alerts: A[], now = Date.now()): {
   open: LineEvent<A>[];
   closed: LineEvent<A>[];
   sawAlert: boolean;
@@ -414,6 +448,7 @@ function walkLine<A extends AlertForAggregation>(alerts: A[]): {
       open = still;
     }
   }
+  open = open.filter((o) => now - (o.alerts[o.alerts.length - 1].createdAt ?? now) <= OPEN_MAX_AGE_MS);
   return { open, closed, sawAlert, sawClassifiable };
 }
 
