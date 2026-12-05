@@ -15,6 +15,9 @@
 // A colour has room for 3-8 clearly different shades; past that, lines
 // share them (the numbers on the lines still tell them apart). A line
 // keeps its shade while it stays on the map (shadeLines' memory).
+// Vehicles still finishing the other direction (dashed paths) count as a
+// line of their own, so their dashes get a shade apart from the line's
+// solid path.
 
 import { CITY_TOUR_COLOR, MODE_COLOR, NIGHT_BUS_COLOR, REGIONAL_BUS_COLOR } from '../components/mapConfig';
 
@@ -155,23 +158,26 @@ export type ShadeMemory = Map<string, string>;
 //     use does it share the least-used one;
 //   - with `nightBorrowsBus` (no regular bus left in the stop's timetable),
 //     night lines may also use shades of the regular bus blue.
-export function shadeLines<T extends { route_id: string; route_name: string; line_color: string }>(
+export function shadeLines<T extends { route_id: string; route_name: string; line_color: string; returning?: true }>(
   vehicles: T[],
   memory: ShadeMemory = new Map(),
   opts: { nightBorrowsBus?: boolean } = {},
 ): (T & { mode_color: string })[] {
-  const lines = new Map<string, Map<string, string>>(); // colour → route_id → name
+  const keyOf = (v: T) => (v.returning ? `${v.route_id}|turning` : v.route_id);
+  const lines = new Map<string, Map<string, string>>(); // colour → line key → name
   for (const v of vehicles) {
     let m = lines.get(v.line_color);
     if (!m) lines.set(v.line_color, (m = new Map()));
-    m.set(v.route_id, v.route_name);
+    m.set(keyOf(v), v.route_name);
   }
   const shadeOf = new Map<string, string>();
   for (const [color, routes] of lines) {
     const borrow = opts.nightBorrowsBus && color.toLowerCase() === NIGHT_BUS_COLOR.toLowerCase() ? [MODE_COLOR.bus] : [];
     const palette = shadesOf(color, borrow);
     const used = new Map<string, number>(palette.map((h) => [h, 0]));
-    const sorted = [...routes.entries()].sort((a, b) => byNumber(a[1], b[1]));
+    // The solid path keeps the line's usual shade; its dashes come after.
+    const turning = (k: string) => (k.endsWith('|turning') ? 1 : 0);
+    const sorted = [...routes.entries()].sort((a, b) => byNumber(a[1], b[1]) || turning(a[0]) - turning(b[0]));
     const fresh: string[] = [];
     for (const [routeId] of sorted) {
       const had = memory.get(routeId);
@@ -186,5 +192,5 @@ export function shadeLines<T extends { route_id: string; route_name: string; lin
     }
   }
   for (const [routeId, hex] of shadeOf) memory.set(routeId, hex);
-  return vehicles.map((v) => ({ ...v, mode_color: v.line_color, line_color: shadeOf.get(v.route_id) ?? v.line_color }));
+  return vehicles.map((v) => ({ ...v, mode_color: v.line_color, line_color: shadeOf.get(keyOf(v)) ?? v.line_color }));
 }

@@ -332,6 +332,30 @@ const RETURN_MIN_GAP_S = 60;
 // stands for minutes at Nicolae Teclu).
 const RETURN_TURN_MS = 2 * 60_000;
 const atJoinSince = new Map<string, { since: number; last: number }>();
+// Vehicles timed here on their way back, by line + direction + fleet: when
+// last. See keepsEstimate.
+const carried = new Map<string, number>();
+const CARRY_GAP_MS = 2 * 60_000;
+
+// A vehicle timed on its way back keeps OpenTB's estimate once it is listed
+// in this direction, until info.stb times it: info.stb gives it no time for
+// its first minutes, and a live vehicle with no time is hidden (627,
+// 2026-12-03: the bus that had turned round dropped off the stop list while
+// the one still on its way back stayed). At the start of the route only
+// while it is turning round (RETURN_TURN_MS); after that it is waiting out
+// a layover.
+function keepsEstimate(key: string, atStart: boolean): boolean {
+  const now = Date.now();
+  const last = carried.get(key);
+  if (last == null || now - last > CARRY_GAP_MS) return false;
+  if (atStart) {
+    const j = atJoinSince.get(key) ?? { since: now, last: now };
+    atJoinSince.set(key, { since: j.since, last: now });
+    if (now - j.since > RETURN_TURN_MS) return false;
+  }
+  carried.set(key, now);
+  return true;
+}
 
 async function returningVehicles(
   routeId: string,
@@ -363,6 +387,7 @@ async function returningVehicles(
   const here = new Set(vehicles.map((v) => v.fleet));
   const now = Date.now();
   for (const [k, w] of atJoinSince) if (now - w.last > WAIT_FORGET_MS) atJoinSince.delete(k);
+  for (const [k, last] of carried) if (now - last > CARRY_GAP_MS) carried.delete(k);
   const found: Array<{ v: StbVehicle; toEnd: number; distance: number }> = [];
   for (const v of others) {
     if (!v.fleet || here.has(v.fleet)) continue;
@@ -411,6 +436,7 @@ async function returningVehicles(
     const ac = await resolveAc(Number.isFinite(fleetNum) ? fleetNum : null, info);
     const ds = options.datasetByThId?.get(v.fleet);
     const plate = getPlate(ds) ?? knownPlate(v.fleet);
+    carried.set(`${ctx.infoStbId}:${ctx.direction}:${v.fleet}`, Date.now());
     out.push({
       arriving_time: t,
       arriving_unix: nowUnix + t,
@@ -731,7 +757,9 @@ async function addLiveEntries(
     let arriving_time: number | null = liveEtas[i] ?? null;
     let eta_source: 'info_stb' | 'estimate' | undefined = arriving_time != null ? 'info_stb' : undefined;
     let beyond = false;
-    if (arriving_time == null && canEstimate && !atTerminus(filtered[i].distance)) {
+    const atStart = atTerminus(filtered[i].distance);
+    if (arriving_time == null && ((canEstimate && !atStart)
+      || keepsEstimate(`${ctx.infoStbId}:${ctx.direction}:${v.fleet}`, atStart))) {
       const e = estimateFor(filtered[i].distance);
       if (e) {
         const t = Math.max(etaEstimate.roundLikeInfoStb(e.seconds), lastEta);

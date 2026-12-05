@@ -54,7 +54,6 @@ type Props = {
   onSelectOffice?: (office: TicketOffice) => void;
   // Click on the map itself — not on a stop, ticket office or vehicle.
   onMapClick?: () => void;
-  userLocation?: { lat: number; lon: number } | null;
   // Bump to re-fly the map to the user's location.
   flyToUserVersion?: number;
   // Bumped by the locate button only (FollowApproach hands the camera over).
@@ -650,7 +649,6 @@ export const MapView = memo(function MapView({
   selectedOfficeId,
   onSelectOffice,
   onMapClick,
-  userLocation,
   flyToUserVersion = 0,
   locateTapVersion = 0,
   focusTarget,
@@ -730,10 +728,9 @@ export const MapView = memo(function MapView({
         drawn={drawn}
       />
       {openTags && openTags.length >= 2 && <OpenStopTags tags={openTags} />}
-      <UserMarker pos={userLocation ?? null} />
+      <UserMarker />
       <TrackSize />
       <FlyToUser
-        pos={userLocation ?? null}
         version={flyToUserVersion}
         tapVersion={locateTapVersion}
         busy={selectedId != null || focusVehicle != null || selectedOfficeId != null}

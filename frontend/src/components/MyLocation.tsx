@@ -4,6 +4,7 @@ import { useMap } from 'react-leaflet';
 import { BUCHAREST_CENTER, inServiceArea } from './mapConfig';
 import { isAndroidApp } from '../lib/androidApp';
 import { phoneOs } from '../lib/device';
+import { savingPower } from '../lib/powerSave';
 import { useT } from '../lib/i18n';
 
 // The phone's position on a map: the blue dot, the locate-me button's
@@ -29,25 +30,48 @@ const geo = {
   lastRefresh: 0,
   // The pages showing the position.
   users: new Set<(p: GeolocationPosition) => void>(),
+  // The blue dots on screen (UserMarker): moved on every fix directly,
+  // without re-rendering the pages.
+  dots: new Set<(p: GeolocationPosition) => void>(),
+  // Stops the watch a while after the last page showing the position
+  // closed (stopWatchSoon).
+  idleStop: null as ReturnType<typeof setTimeout> | null,
 };
 
 function takeFix(p: GeolocationPosition): boolean {
   // A clock running ahead could otherwise hold every later fix back.
   const at = Math.min(p.timestamp, Date.now());
   if (at < geo.lastTime) return false;
-  // GPS jitter (a few metres, no better accuracy) is not passed on: every
-  // fix redraws the pages showing the position. Still one every 15 s.
   const prev = geo.last;
+  // GPS jitter (a few metres, no better accuracy) is not passed on. Still
+  // one every 15 s.
   if (prev && at - geo.lastTime < 15_000 && p.coords.accuracy >= prev.coords.accuracy - 5
     && metresBetween(prev.coords, p.coords) < 4) {
+    geo.seen = Date.now();
+    return true;
+  }
+  // A much rougher fix right after a good one (the network position
+  // answering after the GPS, or the GPS losing the sky for a moment) would
+  // throw the dot hundreds of metres away. It's skipped while good fixes
+  // are recent.
+  if (prev && at - geo.lastTime < WORSE_HOLD_MS && p.coords.accuracy > prev.coords.accuracy * 2 + 30) {
     geo.seen = Date.now();
     return true;
   }
   geo.lastTime = at;
   geo.seen = Date.now();
   geo.last = p;
+  for (const f of [...geo.dots]) f(p);
   for (const f of [...geo.users]) f(p);
   return true;
+}
+
+// The newest fix, where the map can show it (null outside the map's pan
+// limit, as for the pages).
+function latestFix(): { lat: number; lon: number; accuracy: number } | null {
+  const p = geo.last;
+  if (!p || !inServiceArea(p.coords.latitude, p.coords.longitude)) return null;
+  return { lat: p.coords.latitude, lon: p.coords.longitude, accuracy: p.coords.accuracy };
 }
 
 function metresBetween(a: GeolocationCoordinates, b: GeolocationCoordinates): number {
@@ -62,8 +86,10 @@ const ROUGH_M = 100;
 const ROUGH_AGE_MS = 30_000;
 const isRough = (p: GeolocationPosition) =>
   p.coords.accuracy > ROUGH_M || Date.now() - p.timestamp > ROUGH_AGE_MS;
-// How long after a rough centring a precise fix may still centre.
-const REFINE_MS = 20_000;
+// How long after a rough centring a precise fix may still centre: a GPS
+// starting cold indoors often needs more than 20 s. FlyToUser still skips
+// it once the rider has moved the map or opened something.
+const REFINE_MS = 60_000;
 
 // Whether a new request asks the rider nothing: the Android app (it has
 // its own permission), or the browser keeps the permission as given.
@@ -81,6 +107,7 @@ async function askFree(): Promise<boolean> {
 }
 
 function stopWatch() {
+  if (geo.idleStop) { clearTimeout(geo.idleStop); geo.idleStop = null; }
   if (geo.rewatch) { clearTimeout(geo.rewatch); geo.rewatch = null; }
   if (geo.watchId != null) {
     navigator.geolocation.clearWatch(geo.watchId);
@@ -95,6 +122,7 @@ function stopWatch() {
 // moment), but in case the browser let it die, no fix within
 // REWATCH_MS of one starts it again, where that asks nothing.
 function startWatch() {
+  if (geo.idleStop) { clearTimeout(geo.idleStop); geo.idleStop = null; }
   if (geo.watchId != null) return;
   geo.watchId = navigator.geolocation.watchPosition(
     (pp) => {
@@ -115,6 +143,20 @@ function startWatch() {
     },
     { enableHighAccuracy: true, maximumAge: 5_000 },
   );
+}
+
+// The last page showing the position closed. The watch keeps going for
+// IDLE_STOP_MS, so a rider switching tabs, lines or vehicles comes back
+// to a GPS already locked on instead of one starting cold; with battery
+// saver on (lib/powerSave) it stops at once. It stops only where starting
+// it again asks nothing.
+function stopWatchSoon() {
+  if (geo.idleStop) clearTimeout(geo.idleStop);
+  geo.idleStop = setTimeout(() => {
+    geo.idleStop = null;
+    if (geo.users.size > 0) return;
+    void askFree().then((free) => { if (free && geo.users.size === 0) stopWatch(); });
+  }, savingPower() ? 0 : IDLE_STOP_MS);
 }
 
 /**
@@ -208,10 +250,20 @@ export function useMyLocation({ centreOnOpen }: { centreOnOpen: boolean }) {
   // This page hears the shared watch's fixes (geo). React can run this
   // cleanup and the setup again while the page stays (seen in WebKit), so
   // the setup marks it alive afresh.
+  // The position the page last re-rendered for (hear).
+  const shownRef = useRef<GeolocationCoordinates | null>(null);
   useEffect(() => {
     aliveRef.current = true;
     const hear = (p: GeolocationPosition) => {
-      setUserLoc({ lat: p.coords.latitude, lon: p.coords.longitude });
+      // The dot follows every fix by itself (UserMarker). The page uses the
+      // position for what's near (search ranking, ticket offices, the last
+      // line), so it re-renders only every PAGE_STEP_M: a whole map page
+      // redrawn once a second on a moving bus made the map stutter.
+      const was = shownRef.current;
+      if (!was || metresBetween(was, p.coords) >= PAGE_STEP_M) {
+        shownRef.current = p.coords;
+        setUserLoc({ lat: p.coords.latitude, lon: p.coords.longitude });
+      }
       if (roughAtRef.current && !isRough(p)) {
         if (Date.now() - roughAtRef.current < REFINE_MS) setUserVersion((v) => v + 1);
         roughAtRef.current = 0;
@@ -224,8 +276,10 @@ export function useMyLocation({ centreOnOpen }: { centreOnOpen: boolean }) {
     // may have paused or dropped the watch. Some don't tell the page it
     // was hidden at all (an app's web view can stay "visible"), so a
     // watch with no fix for STALE_MS is refreshed too.
+    // A watch that is still delivering is left alone: restarting it
+    // sends some phones' GPS back to a cold start.
     const onVisible = () => {
-      if (document.visibilityState === 'visible') refresh();
+      if (document.visibilityState === 'visible' && Date.now() - geo.seen > QUIET_MS) refresh();
     };
     document.addEventListener('visibilitychange', onVisible);
     window.addEventListener('focus', onVisible);
@@ -243,9 +297,8 @@ export function useMyLocation({ centreOnOpen }: { centreOnOpen: boolean }) {
       clearInterval(staleCheck);
       if (errorTimer.current) clearTimeout(errorTimer.current);
       if (watchdogRef.current) clearTimeout(watchdogRef.current);
-      // The next page showing the position takes the watch over. It
-      // stops only where starting it again asks nothing.
-      void askFree().then((free) => { if (free && geo.users.size === 0) stopWatch(); });
+      // The next page showing the position takes the watch over.
+      if (geo.users.size === 0) stopWatchSoon();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -335,11 +388,14 @@ export function useMyLocation({ centreOnOpen }: { centreOnOpen: boolean }) {
     // Alongside, where it asks nothing more (`watchNow`: allowed already):
     // the network or a recent cached position, usually there within a
     // second while the GPS can take ten or more. Far off ones are dropped.
+    // It shows with its accuracy circle and frames that circle (FlyToUser);
+    // the GPS fix that follows takes over. Two minutes old was up to a
+    // kilometre off for a rider who had just been on a bus.
     if (watchNow) {
       navigator.geolocation.getCurrentPosition(
         (p) => { if (p.coords.accuracy <= 1_500) got(p); },
         () => {},
-        { enableHighAccuracy: false, timeout: 5_000, maximumAge: 120_000 },
+        { enableHighAccuracy: false, timeout: 5_000, maximumAge: 60_000 },
       );
     }
   }
@@ -360,6 +416,7 @@ export function useMyLocation({ centreOnOpen }: { centreOnOpen: boolean }) {
     if (geo.watchId != null) {
       const p = geo.last;
       if (p) {
+        shownRef.current = p.coords;
         setUserLoc({ lat: p.coords.latitude, lon: p.coords.longitude });
         centreOnFirstFix();
       } else {
@@ -413,6 +470,18 @@ const REWATCH_MS = 15_000;
 const STALE_MS = 30_000;
 const STALE_CHECK_MS = 5_000;
 const REFRESH_GAP_MS = 5_000;
+// Back on the page (focus, visible), a watch quiet for this long is
+// refreshed; one still delivering is left running.
+const QUIET_MS = 10_000;
+// The watch keeps running this long after the last page showing the
+// position closed (stopWatchSoon).
+const IDLE_STOP_MS = 120_000;
+// A fix much rougher than the last good one is skipped for this long
+// after it (takeFix).
+const WORSE_HOLD_MS = 30_000;
+// The page re-renders for a move of at least this much (useMyLocation's
+// hear); the dot itself follows every fix.
+const PAGE_STEP_M = 20;
 
 // What a tap on the locate button that found nothing says, at the top of
 // the screen. A refusal points at the setting that refuses: on Apple
@@ -451,12 +520,41 @@ export function LocateError({ error }: { error: LocateFailure | null }) {
   );
 }
 
-export function UserMarker({ pos }: { pos: LatLon | null | undefined }) {
+// The blue dot. It hears the fixes itself (geo.dots) and is only moved,
+// never rebuilt: a new marker per fix restarted its pulse every second and
+// re-rendered the whole page around it. A rough fix (network, cached)
+// shows how far off it may be as a circle.
+export function UserMarker() {
   const map = useMap();
-  const ref = useRef<L.Marker | null>(null);
   useEffect(() => {
-    if (!pos) return;
-    const html = `
+    const icon = L.divIcon({ html: DOT_HTML, className: '', iconSize: [18, 18], iconAnchor: [9, 9] });
+    let marker: L.Marker | null = null;
+    let halo: L.Circle | null = null;
+    const show = () => {
+      const f = latestFix();
+      if (!f) { marker?.remove(); halo?.remove(); marker = halo = null; return; }
+      const at: L.LatLngExpression = [f.lat, f.lon];
+      if (!marker) marker = L.marker(at, { icon, interactive: false, keyboard: false }).addTo(map);
+      else marker.setLatLng(at);
+      if (f.accuracy >= HALO_MIN_M) {
+        if (!halo) {
+          halo = L.circle(at, {
+            radius: f.accuracy, interactive: false, weight: 1,
+            color: '#5DD3FA', opacity: 0.5, fillColor: '#5DD3FA', fillOpacity: 0.1,
+          }).addTo(map);
+        } else halo.setLatLng(at).setRadius(f.accuracy);
+      } else if (halo) { halo.remove(); halo = null; }
+    };
+    show();
+    geo.dots.add(show);
+    return () => { geo.dots.delete(show); marker?.remove(); halo?.remove(); };
+  }, [map]);
+  return null;
+}
+
+// Below this, the fix's accuracy circle would hide under the dot.
+const HALO_MIN_M = 30;
+const DOT_HTML = `
       <div style="
         position: relative; width: 18px; height: 18px;
         display: flex; align-items: center; justify-content: center;
@@ -484,45 +582,25 @@ export function UserMarker({ pos }: { pos: LatLon | null | undefined }) {
         }
       </style>
     `;
-    const icon = L.divIcon({ html, className: '', iconSize: [18, 18], iconAnchor: [9, 9] });
-    if (!ref.current) {
-      ref.current = L.marker([pos.lat, pos.lon], { icon, interactive: false }).addTo(map);
-    } else {
-      ref.current.setLatLng([pos.lat, pos.lon]);
-      ref.current.setIcon(icon);
-    }
-    return () => {
-      if (ref.current) {
-        map.removeLayer(ref.current);
-        ref.current = null;
-      }
-    };
-  }, [pos, map]);
-  return null;
-}
 
-// Fires a one-shot map.flyTo each time `version` changes — i.e. each
-// time the user presses the locate-me button. Deliberately does NOT
-// depend on `pos` in the effect deps array, because pos updates several
-// times per second from navigator.geolocation.watchPosition: depending
-// on it would re-fire the flyTo on every GPS reading, locking the map
-// to the user's location and dragging it back whenever they panned
-// away. The ref keeps pos current without making it a trigger.
+// Fires a one-shot map flight each time `version` changes: the locate
+// button, or the centring on open. It flies to the newest fix (geo), not
+// to a position the page re-renders for, so it never lands on one a few
+// fixes old.
 //
 // Every bump follows a GPS fix, so no position at that moment means the
-// fix fell outside the service area (useMyLocation drops those): the map
-// then shows the whole city, centred, one step in from the furthest zoom
-// out.
+// fix fell outside the service area: the map then shows the whole city,
+// centred, one step in from the furthest zoom out. A rough fix frames its
+// accuracy circle instead of zooming in on a spot that may be a street or
+// two off; the precise fix that follows centres again (useMyLocation).
 //
 // The centring on open (a bump without `tapVersion`) is skipped when the
 // fix came late: the rider has already moved the map, or has something
 // open (`busy`: a stop, a vehicle, a ticket office). The dot still shows.
-export function FlyToUser({ pos, version, tapVersion = 0, busy = false }: {
-  pos: LatLon | null | undefined; version: number; tapVersion?: number; busy?: boolean;
+export function FlyToUser({ version, tapVersion = 0, busy = false }: {
+  version: number; tapVersion?: number; busy?: boolean;
 }) {
   const map = useMap();
-  const posRef = useRef(pos);
-  posRef.current = pos;
   const busyRef = useRef(busy);
   busyRef.current = busy;
   const lastVersion = useRef(version);
@@ -542,12 +620,13 @@ export function FlyToUser({ pos, version, tapVersion = 0, busy = false }: {
     const tapped = tapVersion !== lastTap.current;
     lastTap.current = tapVersion;
     if (!tapped && (busyRef.current || touched.current)) return;
-    const p = posRef.current;
+    const p = latestFix();
     if (!p) {
       map.flyTo(BUCHAREST_CENTER, map.getMinZoom() + 1, { duration: 0.8 });
       return;
     }
-    map.flyTo([p.lat, p.lon], 16, { duration: 0.8 });
+    if (p.accuracy > ROUGH_M) map.flyToBounds(L.latLng(p.lat, p.lon).toBounds(p.accuracy * 2), { maxZoom: 16, duration: 0.8 });
+    else map.flyTo([p.lat, p.lon], 16, { duration: 0.8 });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [version, map]);
   return null;

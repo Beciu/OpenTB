@@ -57,7 +57,7 @@ function glideTo(marker: L.Marker, to: L.LatLng) {
 }
 
 function iconFor(v: MarkerVehicle, selected: boolean, mirrored: boolean, label: LineLabel | null): L.DivIcon {
-  const { w, h, anchorX, anchorY } = markerSize(v.model, v.class, selected, v.fleet);
+  const { w, h, anchorX, anchorY } = markerSize(v.model, v.class, v.fleet);
   return L.divIcon({
     html: vehicleIconHtml(v.model, v.class, selected, mirrored, v.fleet, label),
     className: 'opentb-bus-wrapper',

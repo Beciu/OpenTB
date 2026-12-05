@@ -120,7 +120,7 @@ export function LineDetailPage() {
   // Right-panel state — only one open at a time
   // The phone's position: the dot shows once location is allowed; the
   // view stays on the route until the locate button is tapped.
-  const { userLoc, userVersion, locating, canLocate, onLocateTap, locateError } = useMyLocation({ centreOnOpen: false });
+  const { userLoc, userVersion, tapVersion, locating, canLocate, onLocateTap, locateError } = useMyLocation({ centreOnOpen: false });
   const [selectedStop, setSelectedStop] = useState<Stop | null>(null);
   const [selectedVehicle, setSelectedVehicle] = useState<RouteVehicle | null>(null);
   // The open panel folded to its header, or (phones) pulled up to fill
@@ -748,8 +748,8 @@ export function LineDetailPage() {
                 retourShape={retourShape}
               />
             )}
-            <UserMarker pos={userLoc} />
-            <FlyToUser pos={userLoc} version={userVersion} />
+            <UserMarker />
+            <FlyToUser version={userVersion} tapVersion={tapVersion} />
             {focusVehicle && <FocusVehicle target={focusVehicle} sheetFolded={sheetMin} />}
           </MapContainer>
           <LocateError error={locateError} />

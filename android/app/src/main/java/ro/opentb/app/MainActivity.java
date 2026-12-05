@@ -2,6 +2,9 @@ package ro.opentb.app;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.IntentFilter;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.pm.PackageManager;
@@ -14,6 +17,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.PowerManager;
 import android.provider.OpenableColumns;
 import android.webkit.MimeTypeMap;
 import android.text.InputType;
@@ -88,6 +92,7 @@ public class MainActivity extends Activity {
     private GeckoResult<PromptDelegate.PromptResponse> fileResult;
     private boolean checkedLocation;   // asked about Location once this open
     private ConnectivityManager.NetworkCallback netCallback;
+    private BroadcastReceiver saverReceiver;   // battery saver switched on or off
     private OnBackInvokedCallback backCallback;
     private SmsTicket sms;   // SMS tickets the app sends itself
 
@@ -117,6 +122,15 @@ public class MainActivity extends Activity {
         };
         ConnectivityManager cm = getSystemService(ConnectivityManager.class);
         if (cm != null) cm.registerDefaultNetworkCallback(netCallback);
+
+        // Battery saver switched on or off: the page hears it at once
+        // (sendSaver), and stops keeping the GPS on between its pages.
+        saverReceiver = new BroadcastReceiver() {
+            @Override public void onReceive(Context c, Intent i) { sendSaver(); }
+        };
+        IntentFilter saverFilter = new IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED);
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(saverReceiver, saverFilter, Context.RECEIVER_NOT_EXPORTED);
+        else registerReceiver(saverReceiver, saverFilter);
 
         openPath = pathOnly(getIntent().getStringExtra(PushCheck.EXTRA_PATH));
         adminLink = adminLinkCode(getIntent());
@@ -346,6 +360,9 @@ public class MainActivity extends Activity {
                     if (hash.length() > 0) hash.append('&');
                     hash.append("opentb-id=").append(id);
                 }
+                // Every page: whether battery saver is on (lib/powerSave).
+                if (hash.length() > 0) hash.append('&');
+                hash.append("opentb-saver=").append(saverFlag());
                 String state = AppState.get(MainActivity.this);
                 if (state != null) {
                     if (hash.length() > 0) hash.append('&');
@@ -583,10 +600,34 @@ public class MainActivity extends Activity {
         pendingPerms = null;
     }
 
+    /** "1" with Android's battery saver on, else "0". */
+    private String saverFlag() {
+        PowerManager pm = getSystemService(PowerManager.class);
+        return pm != null && pm.isPowerSaveMode() ? "1" : "0";
+    }
+
+    /**
+     * Tells the page showing now that battery saver changed: the same page
+     * with a new #fragment, which doesn't load again (the page reads it on
+     * hashchange), in place of the current history entry so Back is not
+     * spent on it. A page still loading is told a little later: its own
+     * #fragment (the phone's name, the device id) must reach it first.
+     */
+    private void sendSaver() {
+        if (session == null || currentUrl == null || !ServerPrefs.isServer(this, currentUrl)) return;
+        if (loading.getVisibility() == View.VISIBLE) { main.postDelayed(this::sendSaver, 2000); return; }
+        int i = currentUrl.indexOf('#');
+        String page = i >= 0 ? currentUrl.substring(0, i) : currentUrl;
+        session.load(new GeckoSession.Loader()
+                .uri(page + "#opentb-saver=" + saverFlag())
+                .flags(GeckoSession.LOAD_FLAGS_REPLACE_HISTORY));
+    }
+
     @Override
     protected void onDestroy() {
         ConnectivityManager cm = getSystemService(ConnectivityManager.class);
         if (cm != null && netCallback != null) cm.unregisterNetworkCallback(netCallback);
+        if (saverReceiver != null) unregisterReceiver(saverReceiver);
         if (Build.VERSION.SDK_INT >= 33 && backCallback != null)
             getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(backCallback);
         if (session != null) session.close();

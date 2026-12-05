@@ -7,6 +7,8 @@ import './lib/appState';
 import './lib/deviceId';
 // A link carrying an admin link code is redeemed as the page opens.
 import './lib/adminKey';
+// Battery saver, as the Android app reports it in the #fragment.
+import './lib/powerSave';
 import './lib/purifyLinks';
 // No page zoom in the installed app; the map still zooms.
 import './lib/noPageZoom';

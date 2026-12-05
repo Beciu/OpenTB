@@ -18,11 +18,11 @@ import sprites from 'virtual:vehicle-sprites';
 import type { VehicleClass } from '../types';
 import { imageScale } from '../lib/imageScaling';
 
-// Body height of an unselected map marker, in screen pixels. Scaled by
-// MARKER_SELECTED_SCALE on selection and by the per-image override
-// from image-scaling.json.
+// Body height of a map marker, in screen pixels, scaled by the per-image
+// override from image-scaling.json. A selected vehicle keeps its size:
+// 1.4 times a long tram (an Imperio is 157 px wide) covered whole streets
+// and the stops on them. The gold halo and being drawn on top mark it.
 export const MARKER_BODY_PX = 14;
-export const MARKER_SELECTED_SCALE = 1.4;
 
 type Sprite = { url: string; w: number; h: number; bodyTop: number; bodyHeight: number };
 
@@ -82,10 +82,9 @@ export function spriteBox(
 export function markerSize(
   model: string | null | undefined,
   cls: VehicleClass | null | undefined,
-  selected: boolean,
   fleet?: string | null,
 ): SpriteBox {
-  return spriteBox(model, cls, MARKER_BODY_PX * (selected ? MARKER_SELECTED_SCALE : 1), fleet);
+  return spriteBox(model, cls, MARKER_BODY_PX, fleet);
 }
 
 // Smallest box that fits every sprite at `bodyPx`, so a list can give

@@ -697,7 +697,6 @@ export function MapPage() {
           selectedOfficeId={selectedOffice?.id ?? null}
           onSelectOffice={handleOfficeSelect}
           onMapClick={handleMapClick}
-          userLocation={userLoc}
           flyToUserVersion={userVersion}
           locateTapVersion={tapVersion}
           focusTarget={focusTarget}

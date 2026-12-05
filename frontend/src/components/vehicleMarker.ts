@@ -14,8 +14,7 @@ import type { VehicleClass } from '../types';
 // HTML for a single vehicle's Leaflet divIcon. Prefers the
 // model-specific photo, falls back to a per-class generic SVG, then
 // to an inline silhouette if neither image is reachable. `selected`
-// adds a gold halo + uses the size multiplier from
-// `markerSize`. `mirrored` flips the image horizontally so the vehicle
+// adds a gold halo. `mirrored` flips the image horizontally so the vehicle
 // faces its direction of travel (see lib/facing).
 export type LineLabel = { text: string; color: string };
 
@@ -37,7 +36,7 @@ export function vehicleIconHtml(
 ): string {
   const body = spriteHtml(model, cls, selected, mirrored, fleet);
   if (!label) return body;
-  const { w: W, h: H } = markerSize(model, cls, selected, fleet);
+  const { w: W, h: H } = markerSize(model, cls, fleet);
   return `
     <div style="position:relative;width:${W}px;height:${H}px">
       ${body}
@@ -54,7 +53,7 @@ function spriteHtml(
   fleet?: string,
 ): string {
   const url = modelImage(model, fleet) ?? classImage(cls);
-  const { w: W, h: H } = markerSize(model, cls, selected, fleet);
+  const { w: W, h: H } = markerSize(model, cls, fleet);
   const flip = mirrored ? 'transform: scaleX(-1);' : '';
 
   // No CSS filter (drop-shadow) here: Firefox and Chrome draw a filtered

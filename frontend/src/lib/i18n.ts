@@ -201,6 +201,18 @@ const RO: Record<string, string> = {
     'Logo-ul aplicației: în aplicația Android, butonul Repornește OpenTB schimbă imediat pictograma de pe ecranul principal. Pe site, Setările explică cum schimbă telefonul pictograma.',
   'Just added': 'Adăugat acum',
   'For administrators': 'Pentru administratori',
+  'A vehicle you tap on the map keeps its size, marked by its gold frame, so a long tram no longer covers the streets and stops around it.':
+    'Un vehicul pe care îl atingi pe hartă își păstrează mărimea și are un chenar auriu. Astfel, un tramvai lung nu mai acoperă străzile și stațiile din jur.',
+  'Your location shows faster when you open OpenTB and stays ready when you switch tabs or lines. A rough first position shows as a circle until the GPS finds you exactly.':
+    'Locația ta apare mai repede când deschizi OpenTB și rămâne gata când treci de la o filă sau o linie la alta. O primă poziție aproximativă apare ca un cerc, până când GPS-ul te găsește exact.',
+  'With battery saver on, the GPS stops as soon as you leave the map or a line, to save battery. In the Android app this follows the phone’s battery saver; in a browser, a battery under 20% that isn’t charging counts as battery saver.':
+    'Cu economisirea bateriei pornită, GPS-ul se oprește imediat ce ieși de pe hartă sau de pe o linie. În aplicația Android, asta urmează setarea telefonului. În browser, o baterie sub 20% care nu se încarcă contează ca economisire.',
+  'Fixed: on a line page, the location button did nothing after you had moved the map.':
+    'Reparat: pe pagina unei linii, butonul de locație nu făcea nimic după ce mutai harta.',
+  'Fixed: a vehicle that had just turned round at the end of its line could drop off a stop’s arrivals for a few minutes.':
+    'Reparat: un vehicul care tocmai se întorsese la capătul liniei putea dispărea câteva minute din sosirile unei stații.',
+  'On the map, the dashed path of a vehicle that first finishes its trip the other way has a slightly different colour from the line’s solid path.':
+    'Pe hartă, traseul punctat al unui vehicul care termină întâi cursa în sens invers are o culoare puțin diferită de traseul plin al liniei.',
   'When STB stops sending a line’s live positions, the line page shows its vehicles from mo-bi.ro instead, and says so.':
     'Când STB nu mai trimite pozițiile în timp real ale unei linii, pagina liniei arată vehiculele de la mo-bi.ro și spune asta.',
   'Alerts stay on screen when STB’s alerts feed stops answering for a while.':

@@ -72,7 +72,6 @@ export function SimpleMap({ stops, stations, place, lines, onPick, onBack, t }: 
           selectedId={mine[0]?.stop_id ?? null}
           groupIds={place?.stopIds}
           onSelect={pick}
-          userLocation={userLoc}
           flyToUserVersion={userVersion}
           locateTapVersion={tapVersion}
           focusTarget={place ? focus : near}
