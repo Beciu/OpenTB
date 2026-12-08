@@ -54,7 +54,7 @@ const OBSTACLE_CLEARANCE = 4;
 const PINNED_CLEARANCE = 14;
 const STAGGER_MS = 70;
 // Match the transitions in styles.css.
-const GLIDE_MS = 420;
+const GLIDE_MS = 320;
 const RETRACT_MS = 140;
 // A press this close to a stop's dot or sign is a tap on it.
 const TAP_SLOP = 6;

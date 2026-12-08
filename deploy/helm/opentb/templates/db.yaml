@@ -1,0 +1,55 @@
+{{- $env := fromYaml (include "opentb.env" .) -}}
+{{- $tz := $env.TZ | default .Values.timezone -}}
+# Named `db` as in docker-compose.yml: the backend reaches Postgres there.
+apiVersion: v1
+kind: Service
+metadata:
+  name: db
+  labels: {{- include "opentb.labels" . | nindent 4 }}
+spec:
+  selector: { app: opentb-db }
+  ports:
+    - port: 5432
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: opentb-db
+  labels: {{- include "opentb.labels" . | nindent 4 }}
+spec:
+  serviceName: db
+  replicas: 1
+  selector:
+    matchLabels: { app: opentb-db }
+  template:
+    metadata:
+      labels: { app: opentb-db }
+    spec:
+      containers:
+        - name: postgres
+          image: {{ .Values.postgres.image }}
+          envFrom:
+            - secretRef: { name: opentb-db }
+          env:
+            - { name: TZ, value: {{ $tz | quote }} }
+            - { name: PGTZ, value: {{ $tz | quote }} }
+          ports:
+            - containerPort: 5432
+          readinessProbe:
+            exec:
+              command: ["sh", "-c", "pg_isready -U \"$POSTGRES_USER\" -d \"$POSTGRES_DB\""]
+            periodSeconds: 5
+          volumeMounts:
+            # Postgres 18 keeps its data in a version subfolder under this path.
+            - { name: pg-data, mountPath: /var/lib/postgresql }
+  volumeClaimTemplates:
+    - metadata:
+        name: pg-data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        {{- with .Values.postgres.storageClass }}
+        storageClassName: {{ . }}
+        {{- end }}
+        resources:
+          requests:
+            storage: {{ .Values.postgres.storage }}

@@ -512,8 +512,10 @@ body,
      ring, its band of a metro sign); --s shrinks it when zoomed out. */
   transform: translate(var(--sx, 0px), var(--sy, 0px)) scale(calc(0.25 * var(--s, 1)));
   opacity: 0;
+  /* No overshoot: a bouncing curve left the badge creeping back by
+     sub-pixels for ~250 ms after it arrived, which read as a drift. */
   transition:
-    transform 420ms cubic-bezier(0.2, 0.9, 0.3, 1.12),
+    transform 320ms cubic-bezier(0.22, 1, 0.36, 1),
     opacity 180ms ease-out,
     box-shadow 300ms ease-out;
 }
@@ -547,7 +549,7 @@ body,
 
 /* ---------- Pop-out hint (FavouriteStops' EmptyHint) ----------
  * Grows out of the star's bottom edge (--origin-x across, the 10 px gap
- * up) with the mode badges' overshooting glide, and snaps back into it
+ * up) with an overshooting glide, and snaps back into it
  * as fast as they retract. */
 .opentb-pop {
   transform-origin: var(--origin-x, 20px) -10px;

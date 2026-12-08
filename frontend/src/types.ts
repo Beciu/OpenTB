@@ -143,6 +143,9 @@ export type UpcomingEntry = {
   arriving_unix?: number | null;
   // True ⇔ entry came from live AVL data. False ⇔ from schedule.
   is_live: boolean;
+  // Live entries: the vehicle is step-free (low floor or ramp), as
+  // info.stb has told it for this fleet number; absent while not known.
+  step_free?: boolean;
   // Live entries: registration plate from mo-bi when it matched the
   // vehicle, and how far it still travels to the stop along the route.
   plate?: string;
@@ -230,6 +233,9 @@ export type RouteVehicle = {
   on_board: number | null;
   ac: AcStatus;
   plate?: string;
+  // Step-free (low floor or ramp), as info.stb has told it for this
+  // fleet number; absent while not known. Also on mo-bi's vehicles.
+  step_free?: boolean;
 };
 
 // `vehicles: null` ⇔ the route's class doesn't support live vehicles

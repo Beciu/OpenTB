@@ -24,6 +24,8 @@ import {
 } from '../db/schema.js';
 import { applyRouteSplits, sourceRouteIds } from './routeOverrides.js';
 import { classifyRouteType, type VehicleClass } from './dataPolicy.js';
+import { driftedRoutes, readStbGtfs } from './stbGtfs.js';
+import { mergeStb } from './stbGtfsMerge.js';
 import type { LatLon } from './geo.js';
 
 let inFlight: Promise<void> | null = null;
@@ -149,7 +151,14 @@ export async function refreshGtfs(): Promise<void> {
   if (inFlight) return inFlight;
   inFlight = (async () => {
     try {
-      const { buf, hash, storedHash } = await downloadZip();
+      const { buf, hash: tpbiHash, storedHash } = await downloadZip();
+      // STB's one-time copy and the lines it no longer matches are part
+      // of what was loaded: a change to either reloads like a new feed.
+      const stb = readStbGtfs();
+      const drifted = driftedRoutes();
+      const hash = stb
+        ? crypto.createHash('sha256').update(`${tpbiHash}|${stb.hash}|${[...drifted].sort().join(',')}`).digest('hex')
+        : tpbiHash;
       if (storedHash && storedHash === hash) {
         log.info('GTFS zip unchanged (hash matches DB), skipping parse', { hash });
         return;
@@ -175,7 +184,7 @@ export async function refreshGtfs(): Promise<void> {
         parseCsv(dec.decode(raw), { columns: true, skip_empty_lines: true }) as Array<Record<string, string>>;
 
       // Parse outside the transaction — only the writes need to be atomic.
-      const stops = csv(files['stops.txt']).map((r) => ({
+      let stops = csv(files['stops.txt']).map((r) => ({
         stopId: (r.stop_id ?? '').trim(),
         stopName: r.stop_name ?? '',
         stopDesc: r.stop_desc ?? '',
@@ -196,7 +205,7 @@ export async function refreshGtfs(): Promise<void> {
       })).filter((r) => r.routeId);
 
       const shapeRows = csv(files['shapes.txt']);
-      const shapePoints = shapeRows.map((r) => ({
+      let shapePoints = shapeRows.map((r) => ({
         shapeId: r.shape_id,
         seq: parseInt(r.shape_pt_sequence ?? '0', 10),
         lat: parseFloat(r.shape_pt_lat),
@@ -205,7 +214,7 @@ export async function refreshGtfs(): Promise<void> {
         (s) => s.shapeId && Number.isFinite(s.seq) && Number.isFinite(s.lat) && Number.isFinite(s.lon),
       );
 
-      const trips = files['trips.txt']
+      let trips = files['trips.txt']
         ? csv(files['trips.txt']).map((r) => ({
             tripId: (r.trip_id ?? '').trim(),
             routeId: (r.route_id ?? '').trim(),
@@ -218,7 +227,7 @@ export async function refreshGtfs(): Promise<void> {
           })).filter((t) => t.tripId && t.routeId)
         : [];
 
-      const stopTimes = files['stop_times.txt']
+      let stopTimes = files['stop_times.txt']
         ? csv(files['stop_times.txt']).map((r) => ({
             tripId: (r.trip_id ?? '').trim(),
             stopSequence: parseInt(r.stop_sequence ?? '0', 10),
@@ -245,7 +254,7 @@ export async function refreshGtfs(): Promise<void> {
       const tInterpStart = Date.now();
       const interpolated = interpolateMissingStopTimes(stopTimes);
 
-      const calendar = files['calendar.txt']
+      let calendar = files['calendar.txt']
         ? csv(files['calendar.txt']).map((r) => ({
             serviceId: (r.service_id ?? '').trim(),
             monday: r.monday === '1',
@@ -267,6 +276,18 @@ export async function refreshGtfs(): Promise<void> {
             exceptionType: r.exception_type ? Number(r.exception_type) : 1,
           })).filter((c) => c.serviceId && c.date)
         : [];
+
+      // Bus, tram and trolleybus lines run on STB's own copy (services/stbGtfsMerge).
+      const feed = { stops, routes, trips, stopTimes, calendar, shapePoints };
+      let stbLines = 0;
+      if (stb) {
+        const f = await unzipFiles(stb.buf, ['routes.txt', 'trips.txt', 'stop_times.txt', 'calendar.txt', 'shapes.txt', 'stops.txt']);
+        stbLines = mergeStb(feed, {
+          routes: csv(f['routes.txt']), trips: csv(f['trips.txt']), stopTimes: csv(f['stop_times.txt']),
+          calendar: csv(f['calendar.txt']), shapes: csv(f['shapes.txt']), stops: csv(f['stops.txt']),
+        }, drifted).length;
+      }
+      ({ stops, trips, stopTimes, calendar, shapePoints } = feed);
 
       // Apply configured route splits (e.g. M5's Y-branch → two synthetic
       // routes). Mutates `routes` and `trips` in place — we run it BEFORE
@@ -304,6 +325,8 @@ export async function refreshGtfs(): Promise<void> {
         calendarDates: calendarDates.length,
         routeShapeDirs: routeShapeDirs.length,
         splits: splitResult,
+        stbLines,
+        stbLinesLeftToTpbi: drifted.size,
         ms: tParse,
       });
 

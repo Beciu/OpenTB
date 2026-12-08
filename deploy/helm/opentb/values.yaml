@@ -1,0 +1,54 @@
+# OpenTB's Helm chart. Most people only pass their .env:
+#   helm upgrade --install opentb deploy/helm/opentb -n opentb --create-namespace --set-file env=.env
+# README.md › "Kubernetes" has the rest.
+
+# The whole .env file as text (--set-file env=.env). Every variable goes to
+# the backend, POSTGRES_* also to the database, and FRONTEND_PORT /
+# BACKEND_PORT (plain numbers) become the Service ports below.
+env: ""
+# Single variables on top of the .env, e.g. --set extraEnv.LOG_LEVEL=debug.
+extraEnv: {}
+
+timezone: Europe/Bucharest
+
+# Used when the .env has no POSTGRES_* (as docker-compose.yml does).
+# Postgres reads them only when it first creates its data.
+postgres:
+  user: opentb
+  password: change-me
+  database: opentb
+  image: postgres:18-alpine
+  storage: 5Gi
+  storageClass: ""   # empty: the cluster's default
+
+backend:
+  image: ghcr.io/beciu/opentb-backend
+  tag: latest
+  # Always: the newest image from ghcr.io on every start. IfNotPresent for your own build.
+  pullPolicy: Always
+  port: 3000          # Service port inside the cluster (BACKEND_PORT in .env wins)
+  storage: 1Gi        # local-data: device names, exports, logs
+  storageClass: ""
+  resources: {}
+
+frontend:
+  image: ghcr.io/beciu/opentb-frontend
+  tag: latest
+  pullPolicy: Always
+  port: 8080          # FRONTEND_PORT in .env wins
+  service:
+    # LoadBalancer: k3s, Docker Desktop and cloud clusters publish it on
+    # http://<node>:<port>. Behind the Ingress below, ClusterIP is enough.
+    type: LoadBalancer
+    nodePort: 30080   # also open on every node; empty for a random one
+  resources: {}
+
+# Optional: a name and HTTPS through the cluster's Ingress controller.
+# Set TRUSTED_PROXY_HOPS=2 in .env too, so the backend sees riders' addresses.
+ingress:
+  enabled: false
+  className: ""
+  host: opentb.example.com
+  annotations: {}
+  tls: []   # - secretName: opentb-tls
+            #   hosts: [opentb.example.com]

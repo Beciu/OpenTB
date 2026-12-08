@@ -1,0 +1,8 @@
+apiVersion: v2
+name: opentb
+description: OpenTB, live Bucharest transit (Postgres, API and web app), the same three services as docker-compose.yml.
+type: application
+version: 0.1.0
+appVersion: "0.5.4"
+home: https://github.com/Beciu/OpenTB
+sources: [https://github.com/Beciu/OpenTB]

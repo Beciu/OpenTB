@@ -228,9 +228,9 @@ export function FavouritesButton({ stops, selectedId, onPick, onPickGroup }: {
 }
 
 // "No favourite stops yet", sent out from under the star when it is
-// tapped with nothing saved. It grows out of the star with the mode
-// badges' overshooting glide, stays HINT_MS, then snaps back into it as
-// fast as they retract. Placed from the star itself: just below it,
+// tapped with nothing saved. It grows out of the star with an
+// overshooting glide, stays HINT_MS, then snaps back into it as
+// fast as the mode badges retract. Placed from the star itself: just below it,
 // centred on it, and slid sideways only as far as the screen edge needs;
 // the caret and the point it grows from stay under the star.
 function EmptyHint({ star, onDone }: { star: React.RefObject<HTMLButtonElement | null>; onDone: () => void }) {

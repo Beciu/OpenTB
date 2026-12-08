@@ -43,7 +43,7 @@ export type ApproachingVehicle = {
   ac?: AcStatus;
   // For the vehicle card: when and how far, as on the arrivals card.
   arrival?: VehicleArrival;
-  wheelchair?: boolean | null;
+  step_free?: boolean;
 };
 
 // The line number badge above each sprite, in the line's colour.
@@ -158,7 +158,7 @@ export function approachingFor(lines: ArrivalLine[], perLine: number): Approachi
         plate: e.plate,
         ac: e.ac,
         arrival: { arriving_time: e.arriving_time, arriving_unix: e.arriving_unix ?? null, distance_m: e.distance_m ?? null, eta_source: e.eta_source, returning: e.returning === true },
-        wheelchair: line.has_disability,
+        step_free: e.step_free,
       });
       taken++;
     }

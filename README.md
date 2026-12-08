@@ -434,7 +434,7 @@ boots are sub-second when the GTFS feed and CSV are unchanged.
 
 Docker Compose (above) is the main way and the one `setup.sh` and the
 start-up updater use. OpenTB also runs on nerdctl (containerd) and on
-Kubernetes, with the same `.env`.
+Kubernetes (Helm), with the same `.env`.
 
 ### nerdctl (containerd)
 
@@ -460,37 +460,42 @@ nerdctl compose up -d --build
   talk to Docker, so with nerdctl fill in `.env` by hand and update with
   the command above.
 
-### Kubernetes
+### Kubernetes (Helm)
 
-Everything is in files: `kustomization.yaml` (in the repository's folder)
-and `deploy/kubernetes/`. They create the namespace `opentb`, store your
-`.env` as a Secret, and publish the web app on `FRONTEND_PORT`; the API
-stays inside the cluster, reached through the web app's nginx. From the repository's folder:
+A Helm chart is in `deploy/helm/opentb`. It runs the same three services
+as Docker, with your `.env`: the web app is published on `FRONTEND_PORT`,
+and the API stays inside the cluster, reached through the web app's nginx.
+From the repository's folder:
 
 ```bash
 cp .env.example .env    # then edit it
-kubectl apply -k .
+helm upgrade --install opentb deploy/helm/opentb -n opentb --create-namespace --set-file env=.env
 ```
 
 The backend is ready about 40 s after the first start
 (`kubectl -n opentb get pods -w`). OpenTB is then at
 `http://<node address>:<FRONTEND_PORT>`: k3s, Docker Desktop and cloud
-clusters publish it there (Services of type LoadBalancer). Port 30080 of
+clusters publish it there (Service of type LoadBalancer). Port 30080 of
 every node works too, also on clusters without a load balancer.
 
-- **Without `.env`:** `kubectl create namespace opentb` and
-  `kubectl apply -n opentb -f deploy/kubernetes/opentb.yaml` run it with the
-  defaults (ports 8080 / 3000, no info.stb keys).
-- **After changing `.env` or `git pull`:** `kubectl apply -k .` again. A
-  changed `.env` restarts the backend by itself; the database keeps
-  running (it reads `POSTGRES_*` only when it first creates its data).
-- **Ports:** plain numbers in `.env` (`FRONTEND_PORT=8080`). The
-  `127.0.0.1:1112` form of the server install does not work here.
+- **Update** after `git pull` or a change to `.env`: run the same command
+  again. A changed `.env` restarts only the backend; the database reads
+  `POSTGRES_*` only when it first creates its data.
 - **Newer images:** `kubectl -n opentb rollout restart deployment/opentb-backend deployment/opentb-frontend`.
-- **Images.** The cluster downloads them from GitHub's registry
-  (`ghcr.io/beciu/opentb-backend`, `-frontend`). To run your own build,
-  build it under the same name where the cluster's container runtime sees
-  it and set `imagePullPolicy: IfNotPresent` in `deploy/kubernetes/opentb.yaml`.
+- **Without `.env`:** leave out `--set-file env=.env`. It runs with the
+  defaults (ports 8080 / 3000, no info.stb keys).
+- **One setting** without editing `.env`: `--set extraEnv.LOG_LEVEL=debug`.
+  Every option is explained in `deploy/helm/opentb/values.yaml`.
+- **Ports:** plain numbers in `.env` (`FRONTEND_PORT=8080`). The
+  `127.0.0.1:1112` form of the server install is ignored here, and the
+  default port is used.
+- **Name and HTTPS** through the cluster's Ingress controller:
+  `--set ingress.enabled=true --set ingress.host=opentb.example.com --set frontend.service.type=ClusterIP`
+  (add `ingress.className` and `ingress.tls` as your cluster needs), and
+  set `TRUSTED_PROXY_HOPS=2` in `.env`.
+- **Your own build:** build the images under the same names where the
+  cluster's container runtime sees them, and add
+  `--set backend.pullPolicy=IfNotPresent --set frontend.pullPolicy=IfNotPresent`.
   On k3s, build straight into its containerd:
 
   ```bash
@@ -498,17 +503,15 @@ every node works too, also on clusters without a load balancer.
   sudo nerdctl --address /run/k3s/containerd/containerd.sock --namespace k8s.io build -t ghcr.io/beciu/opentb-frontend:latest ./frontend
   ```
 
-- **Check the files without a cluster:**
-  `kubectl kustomize . | docker run --rm -i ghcr.io/yannh/kubeconform:v0.6.7 -strict -summary -`.
-- **Behind an Ingress** (for a name and HTTPS): change the `frontend`
-  Service to `type: ClusterIP` (and drop `nodePort`), point the Ingress at
-  `frontend` port `FRONTEND_PORT`, and set `TRUSTED_PROXY_HOPS=2` in `.env`.
-- Keep the backend at **one replica**: it holds the info.stb throttle and
-  other state in memory, and its `local-data` volume can be mounted by one
-  pod at a time.
-- The database and `local-data` live on the two volumes, so deleting the
-  pods or re-applying the manifest keeps them. `kubectl delete namespace
-  opentb` deletes everything, data included.
+- Keep the backend at **one replica** (the chart does): it holds the
+  info.stb throttle and other state in memory, and its `local-data` volume
+  can be mounted by one pod at a time.
+- **Data:** the database and `local-data` live on two volumes.
+  `helm uninstall opentb -n opentb` keeps both, and installing again
+  uses them. `kubectl delete namespace opentb` deletes everything, data
+  included.
+- **Check the chart without a cluster:**
+  `helm lint deploy/helm/opentb --set-file env=.env`.
 
 ## Publishing the AC reports weekly
 

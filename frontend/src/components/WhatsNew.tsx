@@ -30,6 +30,13 @@ type Release = { version: string; date: string; before?: boolean; changes: Chang
 
 // English is the key; the Romanian is in lib/i18n.
 const RELEASES: Release[] = [
+{ version: '0.5.5', date: '2026-12-08', changes: [
+  { icon: 'bus', text: 'Fixed: at the first stops of a line, vehicles still coming back from the other end showed as arriving in 0 to 2 minutes, even when they were kilometres away. They now show when they can really arrive.' },
+  { icon: 'clock', text: 'The times OpenTB works out itself, for vehicles STB gives no time for, now use the running times from STB’s own timetable data, so they are closer to when the vehicle really comes.' },
+  { icon: 'bus', text: 'The wheelchair sign now shows for each vehicle that has a low floor or a ramp, not for every vehicle of a line. It also shows when the vehicle positions come from the backup source.' },
+  { icon: 'stop', text: 'The bus, tram and trolleybus filters at a stop now slide into place smoothly, without the small wobble at the end.' },
+  { icon: 'clock', admin: true, text: 'For people who run their own OpenTB server: the Kubernetes setup is now a Helm chart that reads the same .env file as Docker. The README explains how to install and update it.' },
+] },
 { version: '0.5.4', date: '2026-12-05', changes: [
   { icon: 'bell', added: 1, text: 'Fixed: line disruption marks, the alerts on a line’s page and disruption notifications work again. STB’s alerts no longer list the lines they affect, so OpenTB now reads the lines from the alert text.' },
   { icon: 'bell', added: 1, text: 'A disruption STB has said nothing more about for 36 hours no longer shows on its lines. The alert itself stays in Alerts.' },

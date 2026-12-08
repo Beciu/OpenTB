@@ -32,8 +32,8 @@ import { openStopTag } from '../lib/openStops';
 // Where it differs: the pill wears the line's mode colour and icon (as on
 // the map and the Lines tab); the direction and operator sit beside it;
 // a line folds away with its chevron; live cards add the distance still
-// to go, the plate, the model and a wheelchair sign beside the vehicle
-// on accessible lines, on one fixed three-row template; timetable departures are slim
+// to go, the plate, the model and a wheelchair sign beside a step-free
+// vehicle, on one fixed three-row template; timetable departures are slim
 // rows so live vehicles stand out; and a line's STB warning shows under
 // its pill.
 //
@@ -768,9 +768,9 @@ function VehicleCard({ entry, line, t }: { entry: UpcomingEntry; line: ArrivalLi
   const atStop = entry.distance_m != null && entry.distance_m <= 30;
   const model = entry.model && entry.model !== 'Unknown' ? entry.model : null;
   const acKnown = acTone(entry.ac) !== 'unknown';
-  // Wheelchair access is STB's per-line flag (info.stb has none per
-  // vehicle), so every vehicle of an accessible line wears it.
-  const wheelchair = line.has_disability ? (
+  // Each vehicle's own step-free flag (info.stb tells it per arrival,
+  // backend stepFree); a vehicle not known yet shows no sign.
+  const wheelchair = entry.step_free ? (
     <span title={t('Wheelchair accessible')} role="img" aria-label={t('Wheelchair accessible')} className="inline-flex text-[#1565C0]">
       <WheelchairIcon size={12} />
     </span>

@@ -1,6 +1,7 @@
 // Route endpoints. `:routeId` is the GTFS route_id; info.stb.ro internal
 // ids are an implementation detail and never appear in URLs.
 
+import { stepFreeField } from '../services/stepFree.js';
 import { Hono } from 'hono';
 import { eq, sql } from 'drizzle-orm';
 import {
@@ -434,6 +435,10 @@ type EnrichedVehicle = {
   ac: AcStatus;
   // Registration plate: mo-bi's, else the one on record (fleetRegistry).
   plate?: string;
+  // Step-free (low floor or ramp), as info.stb has told it for this
+  // fleet number at the stops (stepFree); absent while not known. Kept
+  // for mo-bi's vehicles too, which carry no such data.
+  step_free?: boolean;
 };
 
 const plateOf = (ds: MobiDatasetEntry | undefined, fleet: string): { plate?: string } => {
@@ -603,6 +608,7 @@ async function enrichedVehiclesFor(
         on_board: getOnBoard(ds),
         ac,
         ...plateOf(ds, v.fleet),
+        ...stepFreeField(v.fleet),
       });
     }
   }
@@ -688,6 +694,7 @@ async function mobiVehiclesFor(
       on_board: getOnBoard(ds),
       ac,
       ...plateOf(ds, fleet),
+      ...stepFreeField(fleet),
     });
   }
   return out;

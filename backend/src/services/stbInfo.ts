@@ -928,8 +928,10 @@ export type StopArrivalsRaw = {
     direction: number;
     direction_name?: string;
     arriving_time: number | null;
-    arriving_times?: Array<{ sec: number; is_timetable: boolean }> | null;
+    // step_free: the arriving vehicle's own step-free flag (live times only).
+    arriving_times?: Array<{ sec: number; is_timetable: boolean; step_free?: boolean }> | null;
     is_timetable: boolean;
+    // Only the first arrival's step-free flag, not the line's (stepFree.ts).
     has_disability?: boolean | null;
   }>;
 };
@@ -1006,7 +1008,7 @@ function parseStopArrivalsLineBlock(buf: Uint8Array): StopArrivalsRaw['lines'] e
   let direction: number | null = null;
   let directionName: string | null = null;
   let arrivingTime: number | null = null;
-  const arrivingTimes: Array<{ sec: number; is_timetable: boolean }> = [];
+  const arrivingTimes: Array<{ sec: number; is_timetable: boolean; step_free?: boolean }> = [];
   let leadIsTimetable = false;
   let hasDisability = false;
   for (const f of parseMessage(buf)) {
@@ -1019,16 +1021,19 @@ function parseStopArrivalsLineBlock(buf: Uint8Array): StopArrivalsRaw['lines'] e
       case 6: if (f.varint != null) arrivingTime = f.varint; break;
       case 7: if (f.varint != null) direction = f.varint; break;
       case 9: if (f.bytes) {
-        // upcoming entry: { fn=1 is_timetable, fn=2 seconds, fn=3 flag }
+        // upcoming entry: { fn=1 is_timetable, fn=2 seconds, fn=3 step-free
+        // vehicle (1) or not (0), on live times only (stepFree.ts) }
         let secs: number | null = null;
         let isTt = false;
+        let stepFree: boolean | undefined;
         for (const inner of parseMessage(f.bytes)) {
           if (inner.fn === 1 && inner.varint != null) isTt = inner.varint !== 0;
           else if (inner.fn === 2 && inner.varint != null) secs = inner.varint;
+          else if (inner.fn === 3 && inner.varint != null) stepFree = inner.varint === 1;
         }
         if (secs != null && secs >= 0) {
           if (arrivingTimes.length === 0) leadIsTimetable = isTt;
-          arrivingTimes.push({ sec: secs, is_timetable: isTt });
+          arrivingTimes.push({ sec: secs, is_timetable: isTt, ...(stepFree != null && !isTt ? { step_free: stepFree } : {}) });
         }
       } break;
       case 13: if (f.varint === 1) hasDisability = true; break;

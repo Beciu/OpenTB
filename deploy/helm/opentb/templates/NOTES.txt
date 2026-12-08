@@ -1,0 +1,18 @@
+{{- $env := fromYaml (include "opentb.env" .) -}}
+{{- $port := include "opentb.port" (dict "env" $env "key" "FRONTEND_PORT" "fallback" .Values.frontend.port) -}}
+OpenTB is starting. The backend is ready about 40 s after its first start:
+  kubectl -n {{ .Release.Namespace }} get pods -w
+
+{{- if .Values.ingress.enabled }}
+Then open: http{{ if .Values.ingress.tls }}s{{ end }}://{{ .Values.ingress.host }}
+{{- else if eq .Values.frontend.service.type "LoadBalancer" }}
+Then open: http://<node address>:{{ $port }}{{ with .Values.frontend.service.nodePort }} (or port {{ . }} of any node){{ end }}
+{{- else if eq .Values.frontend.service.type "NodePort" }}
+Then open: http://<node address>:{{ .Values.frontend.service.nodePort | default "<nodePort>" }}
+{{- else }}
+Then try it: kubectl -n {{ .Release.Namespace }} port-forward svc/frontend 8080:{{ $port }}  ->  http://localhost:8080
+{{- end }}
+{{- if not .Values.env }}
+
+No .env was given (--set-file env=.env), so info.stb keys and other settings are at their defaults.
+{{- end }}

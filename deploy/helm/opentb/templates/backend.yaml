@@ -1,0 +1,88 @@
+{{- $env := fromYaml (include "opentb.env" .) -}}
+{{- $port := include "opentb.port" (dict "env" $env "key" "BACKEND_PORT" "fallback" .Values.backend.port) -}}
+# One replica only: the backend keeps state in memory (info.stb throttle,
+# lead tracking) and its local-data volume mounts on one pod at a time.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: opentb-local-data
+  labels: {{- include "opentb.labels" . | nindent 4 }}
+  annotations:
+    # `helm uninstall` keeps the device names and exports.
+    helm.sh/resource-policy: keep
+spec:
+  accessModes: ["ReadWriteOnce"]
+  {{- with .Values.backend.storageClass }}
+  storageClassName: {{ . }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ .Values.backend.storage }}
+---
+# Inside the cluster only: riders reach the API through the web app's nginx.
+apiVersion: v1
+kind: Service
+metadata:
+  name: backend
+  labels: {{- include "opentb.labels" . | nindent 4 }}
+spec:
+  type: ClusterIP
+  selector: { app: opentb-backend }
+  ports:
+    - port: {{ $port }}
+      targetPort: 3000
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: opentb-backend
+  labels: {{- include "opentb.labels" . | nindent 4 }}
+spec:
+  replicas: 1
+  strategy: { type: Recreate }
+  selector:
+    matchLabels: { app: opentb-backend }
+  template:
+    metadata:
+      labels: { app: opentb-backend }
+      annotations:
+        checksum/env: {{ include (print $.Template.BasePath "/secrets.yaml") . | sha256sum }}
+    spec:
+      securityContext:
+        # The image runs as `node` (uid 1000); this lets it write local-data.
+        fsGroup: 1000
+      # Start once Postgres answers, as depends_on does with Docker.
+      initContainers:
+        - name: wait-for-db
+          image: {{ .Values.postgres.image }}
+          command: ["sh", "-c", "until pg_isready -h db -p 5432; do sleep 2; done"]
+      containers:
+        - name: backend
+          image: "{{ .Values.backend.image }}:{{ .Values.backend.tag }}"
+          imagePullPolicy: {{ .Values.backend.pullPolicy }}
+          # Every .env variable, then the ones docker-compose.yml sets itself.
+          envFrom:
+            - secretRef: { name: opentb-env }
+          env:
+            - { name: PORT, value: "3000" }
+            - { name: TZ, value: {{ $env.TZ | default .Values.timezone | quote }} }
+            - { name: INFO_STB_WORKERS, value: "1" }
+            - { name: DATABASE_URL, value: "postgresql://$(POSTGRES_USER):$(POSTGRES_PASSWORD)@db:5432/$(POSTGRES_DB)" }
+          ports:
+            - containerPort: 3000
+          readinessProbe:
+            httpGet: { path: /health, port: 3000 }
+            periodSeconds: 10
+          # The first start downloads the GTFS feed (~40 s).
+          startupProbe:
+            httpGet: { path: /health, port: 3000 }
+            periodSeconds: 5
+            failureThreshold: 36
+          {{- with .Values.backend.resources }}
+          resources: {{- toYaml . | nindent 12 }}
+          {{- end }}
+          volumeMounts:
+            - { name: local-data, mountPath: /app/local-data }
+      volumes:
+        - name: local-data
+          persistentVolumeClaim: { claimName: opentb-local-data }

@@ -28,6 +28,7 @@ import * as upstreamHealth from './upstreamHealth.js';
 import { makeSingleFlight } from './singleFlight.js';
 import { fetchWithBackoff } from './stbInfo.js';
 import { dayTypeOf, type DayType } from './dayType.js';
+import { checkStbTimetable } from './stbGtfs.js';
 
 const decoder = new TextDecoder('utf8');
 
@@ -400,6 +401,9 @@ export async function getTimetable(
     upstreamHealth.assertHealthy('info_stb');
     const fresh = await fetchOnce(lineId, stopId, direction);
     await upsertRow(lineId, stopId, direction, fresh);
+    // Does STB's GTFS copy still have this line's timetable? (services/stbGtfs)
+    void checkStbTimetable(lineId, stopId, fresh.hours.flatMap((row) =>
+      row.minutes.map((m) => parseInt(row.hour, 10) * 60 + parseInt(m, 10)).filter(Number.isFinite)));
     return fresh;
   }).catch((err) => {
     log.warn('timetable refresh failed', { lineId, stopId, direction, err: String(err) });

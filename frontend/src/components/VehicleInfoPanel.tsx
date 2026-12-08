@@ -36,8 +36,8 @@ export type VehicleInfo = {
   ac?: AcStatus;
   plate?: string;
   arrival?: VehicleArrival;
-  // The line's wheelchair flag (STB's, per line); null or absent when not known.
-  wheelchair?: boolean | null;
+  // This vehicle is step-free (info.stb's per-vehicle flag); absent when not known.
+  step_free?: boolean;
 };
 
 export function VehicleInfoPanel({
@@ -142,7 +142,7 @@ export function VehicleInfoPanel({
           })()}
           <Row
             label={t('Wheelchair accessible')}
-            value={vehicle.wheelchair == null ? t('Unknown') : vehicle.wheelchair ? t('yes') : t('no')}
+            value={vehicle.step_free == null ? t('Unknown') : vehicle.step_free ? t('yes') : t('no')}
           />
           {showDirection && vehicle.direction != null && (
             <Row label={t('Direction')} value={vehicle.direction === 0 ? t('Tour') : t('Retour')} />

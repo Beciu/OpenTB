@@ -1,0 +1,46 @@
+{{- $env := fromYaml (include "opentb.env" .) -}}
+{{- $port := include "opentb.port" (dict "env" $env "key" "FRONTEND_PORT" "fallback" .Values.frontend.port) -}}
+{{- $apiPort := include "opentb.port" (dict "env" $env "key" "BACKEND_PORT" "fallback" .Values.backend.port) -}}
+apiVersion: v1
+kind: Service
+metadata:
+  name: frontend
+  labels: {{- include "opentb.labels" . | nindent 4 }}
+spec:
+  type: {{ .Values.frontend.service.type }}
+  selector: { app: opentb-frontend }
+  ports:
+    - port: {{ $port }}
+      targetPort: 8080
+      {{- if and (ne .Values.frontend.service.type "ClusterIP") .Values.frontend.service.nodePort }}
+      nodePort: {{ .Values.frontend.service.nodePort }}
+      {{- end }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: opentb-frontend
+  labels: {{- include "opentb.labels" . | nindent 4 }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: opentb-frontend }
+  template:
+    metadata:
+      labels: { app: opentb-frontend }
+    spec:
+      containers:
+        - name: frontend
+          image: "{{ .Values.frontend.image }}:{{ .Values.frontend.tag }}"
+          imagePullPolicy: {{ .Values.frontend.pullPolicy }}
+          env:
+            - { name: API_UPSTREAM, value: "http://backend:{{ $apiPort }}" }
+            - { name: TZ, value: {{ $env.TZ | default .Values.timezone | quote }} }
+          ports:
+            - containerPort: 8080
+          readinessProbe:
+            httpGet: { path: /, port: 8080 }
+            periodSeconds: 10
+          {{- with .Values.frontend.resources }}
+          resources: {{- toYaml . | nindent 12 }}
+          {{- end }}

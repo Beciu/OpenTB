@@ -5,6 +5,7 @@
 // afterwards, filtered to arrive after the last live one, for trips with
 // no vehicle on the road yet. Capped at MAX_PER_LINE.
 
+import { noteStepFree, stepFreeField } from './stepFree.js';
 import { sql } from 'drizzle-orm';
 import { db } from '../db/client.js';
 import { routes as routesTable } from '../db/schema.js';
@@ -63,6 +64,10 @@ export type UpcomingEntry = {
   // Registration plate: mo-bi's dataset, else the one OpenTB has on
   // record for this fleet number (fleetRegistry, plateReports).
   plate?: string;
+  // Live entries: the vehicle is step-free (low floor or ramp), as
+  // info.stb has told it for this fleet number (stepFree); absent while
+  // not known.
+  step_free?: boolean;
   // Live entries: a vehicle still finishing the other direction, which
   // turns round where this one starts (see returningVehicles). Its time
   // is OpenTB's estimate and the soonest it can be here.
@@ -99,6 +104,9 @@ type LineCtx = {
   // ranked-order. [0] is the lead (also used by leadTracker for jump
   // detection). Empty/null when /lines/v2 didn't carry data.
   upstreamLiveEtas: number[] | null;
+  // Each live ETA's step-free flag, by its seconds; null where two of
+  // the same seconds disagree.
+  stepFreeBySec: Map<number, boolean | null>;
 };
 
 // Look up our route_id + operator from an info.stb.ro line id.
@@ -419,16 +427,25 @@ async function returningVehicles(
   let floor = 0;
   for (const u of upcoming) if (u.is_live && u.arriving_time != null) floor = Math.max(floor, u.arriving_time);
   if (floor > 0) floor += RETURN_MIN_GAP_S;
-  // The time from this direction's start to the stop, at the same pace for
-  // the rest of the other direction: the estimator alone switches from
-  // planned times to plain speed past the end of the run profile, and put
-  // a bus 1.6 km further back only 3 minutes later.
+  // The time from this direction's start to the stop, plus the rest of the
+  // other direction timed by that direction's own running times (to the
+  // stop where it ends). The estimator on this direction alone switches to
+  // plain speed past the end of its run profile, and put a bus 1.6 km
+  // further back only 3 minutes later. Stretching this direction's first
+  // stretch over the other one failed too: at a stop 511 m from the start
+  // (90, Universitatea Politehnica, 2026-12-08) those 55 planned seconds,
+  // pulled towards 0 by info.stb's "now" near the start, timed buses 6.5
+  // and 8.3 km away at 1 and 2 min.
   const fromStartEst = etaEstimate.estimate(lineKey, histKey, ctx.cls, fromStart, profile);
   if (!fromStartEst || fromStart <= FIRST_STOP_M) return [];
-  const pace = fromStartEst.seconds / fromStart;
+  const otherProfile = await etaEstimate.getRunProfile(routeId, otherDir, '', end, other, nowUnix);
+  const otherLineKey = etaEstimate.calibKey(ctx.infoStbId, otherDir);
+  const otherHistKey = etaEstimate.stopKey(ctx.infoStbId, otherDir, '');
   const out: UpcomingEntry[] = [];
   for (const { v, toEnd, distance } of found) {
-    const t = Math.max(etaEstimate.roundLikeInfoStb(fromStartEst.seconds + toEnd * pace), floor);
+    const rest = toEnd > 0 ? etaEstimate.estimate(otherLineKey, otherHistKey, ctx.cls, toEnd, otherProfile) : { seconds: 0 };
+    if (!rest) continue;
+    const t = Math.max(etaEstimate.roundLikeInfoStb(fromStartEst.seconds + rest.seconds), floor);
     if (t > horizonEnd) break;
     floor = t + RETURN_MIN_GAP_S;      // and two of them may not share a minute either
     const fleetNum = parseInt(v.fleet, 10);
@@ -449,6 +466,7 @@ async function returningVehicles(
       on_board: getOnBoard(ds),
       ac,
       ...(plate ? { plate } : {}),
+      ...stepFreeField(v.fleet),
       distance_m: Math.round(distance),
       ...(options.wantsPositions ? { lat: v.lat, lon: v.lon } : {}),
     });
@@ -730,6 +748,8 @@ async function addLiveEntries(
   for (let i = 0; i < Math.min(liveEtas.length, filtered.length); i++) {
     if (i === 0 && syntheticLead) continue;
     const d = filtered[i].distance;
+    const free = ctx.stepFreeBySec.get(liveEtas[i]);
+    if (free != null) noteStepFree(filtered[i].v.fleet, free);
     etaEstimate.observe(histKey, d, liveEtas[i]);
     etaEstimate.teach(lineKey, liveEtas[i], d, profile ? etaEstimate.plannedRun(profile, d) : null);
   }
@@ -789,6 +809,7 @@ async function addLiveEntries(
       on_board: getOnBoard(ds),
       ac,
       ...(plate ? { plate } : {}),
+      ...stepFreeField(v.fleet),
       distance_m: Math.round(filtered[i].distance),
       ...(options.wantsPositions ? { lat: v.lat, lon: v.lon } : {}),
     };
@@ -837,6 +858,7 @@ async function addLiveEntries(
       on_board: null,
       ac,
       ...(plate ? { plate } : {}),
+      ...stepFreeField(grace),
     });
   }
 }
@@ -855,9 +877,15 @@ export function ctxFromInfoStbLine(
     arriving_time: number | null;
     is_timetable: boolean;
   },
-  multiEta?: Array<{ sec: number; is_timetable: boolean }> | null,
+  multiEta?: Array<{ sec: number; is_timetable: boolean; step_free?: boolean }> | null,
 ): LineCtx {
   let upstreamLiveEtas: number[] | null = null;
+  const stepFreeBySec = new Map<number, boolean | null>();
+  for (const e of multiEta ?? []) {
+    if (e.is_timetable || e.step_free == null) continue;
+    const had = stepFreeBySec.get(e.sec);
+    stepFreeBySec.set(e.sec, had === undefined || had === e.step_free ? e.step_free : null);
+  }
   if (multiEta && multiEta.length > 0) {
     // Sorted because the ETAs are zipped onto vehicles nearest-first, and
     // info.stb doesn't always send them in order: with two buses bunched
@@ -874,5 +902,6 @@ export function ctxFromInfoStbLine(
     cls: classifyInfoStbType(L.type),
     direction: L.direction,
     upstreamLiveEtas,
+    stepFreeBySec,
   };
 }
