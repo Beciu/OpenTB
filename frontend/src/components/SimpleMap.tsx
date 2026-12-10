@@ -4,7 +4,7 @@
 // tickets: one tap on a stop opens its times in big letters.
 import { useEffect, useMemo, useState } from 'react';
 import { MapView, type FocusTarget } from './MapView';
-import { approachingFor, type ApproachingVehicle } from './ApproachingVehiclesLayer';
+import { approachingFor } from './ApproachingVehiclesLayer';
 import { useMyLocation } from './MyLocation';
 import { useRouteShapes } from '../lib/routeShapes';
 import type { Translate } from '../lib/i18n';
@@ -13,19 +13,21 @@ import type { ArrivalLine, Stop } from '../types';
 
 export type SimplePlace = { title: string; stopIds: string[] };
 
-const NONE: ApproachingVehicle[] = [];
 const NO_LINES: ArrivalLine[] = [];
+const NO_GROUPS: { stopId: string; lines: ArrivalLine[] }[] = [];
 // Tapping a bus does nothing here: its line number is on it already.
 const ignore = () => {};
 // The next 2 of each line, so the map doesn't fill up with buses.
 const PER_LINE = 2;
 
-export function SimpleMap({ stops, stations, place, lines, onPick, onBack, t }: {
+export function SimpleMap({ stops, stations, place, lines, perStop = NO_GROUPS, onPick, onBack, t }: {
   stops: Stop[];
   stations: Station[];
   // Opened from a stop: that stop and the buses coming to it.
   place?: SimplePlace;
   lines?: ArrivalLine[];
+  // The same lines under the stop each came from: a bus's path ends at its own stop.
+  perStop?: { stopId: string; lines: ArrivalLine[] }[];
   onPick: (p: SimplePlace) => void;
   onBack: () => void;
   t: Translate;
@@ -35,7 +37,16 @@ export function SimpleMap({ stops, stations, place, lines, onPick, onBack, t }: 
     () => (place ? stops.filter((s) => place.stopIds.includes(s.stop_id)) : []),
     [stops, place],
   );
-  const vehicles = useMemo(() => (lines ? approachingFor(lines, PER_LINE) : NONE), [lines]);
+  // Each of the station's stops with the buses coming to it; the first with
+  // any leads (the camera follows it), the others are drawn the same way.
+  const approaches = useMemo(() => perStop.flatMap((g) => {
+    const s = mine.find((x) => x.stop_id === g.stopId);
+    const vehicles = s ? approachingFor(g.lines, PER_LINE) : [];
+    return s && vehicles.length ? [{ stopId: g.stopId, stop: { lat: s.stop_lat, lon: s.stop_lon }, vehicles }] : [];
+  }), [perStop, mine]);
+  const lead = approaches[0] ?? null;
+  const others = useMemo(() => approaches.slice(1), [approaches]);
+  const anyVehicles = approaches.length > 0;
   const { getShape, shapesVersion } = useRouteShapes(lines ?? NO_LINES, !!lines);
   const focus = useMemo<FocusTarget | null>(() => {
     if (!mine.length) return null;
@@ -77,17 +88,18 @@ export function SimpleMap({ stops, stations, place, lines, onPick, onBack, t }: 
           focusTarget={place ? focus : near}
           followKey={1}
           sheetFolded
-          approachingVehicles={vehicles}
+          approachingVehicles={lead?.vehicles}
+          otherApproaches={others}
           onApproachingVehicleSelect={ignore}
           getShape={getShape}
           shapesVersion={shapesVersion}
-          selectedStopLatLon={mine[0] ? { lat: mine[0].stop_lat, lon: mine[0].stop_lon } : null}
+          selectedStopLatLon={lead?.stop ?? (mine[0] ? { lat: mine[0].stop_lat, lon: mine[0].stop_lon } : null)}
         />
       </div>
       <div className="shrink-0 px-4 pt-3 pb-[max(16px,env(safe-area-inset-bottom))] space-y-3">
         <p className="text-[19px] leading-snug">
           {place
-            ? (vehicles.length
+            ? (anyVehicles
                 ? t('The buses coming to this stop, with their line number. They move on their own.')
                 : t('No bus coming to this stop has a live position right now.'))
             : t('Tap a stop to see when the buses come.')}

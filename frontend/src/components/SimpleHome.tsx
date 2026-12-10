@@ -271,19 +271,25 @@ function StopScreen({ place, onBack, t, stops, stations, onPick }: {
   const anyData = states.some((s) => s?.data);
   const waiting = states.some((s) => !s || (s.loading && !s.data && !s.error));
   const allFailed = states.length > 0 && states.every((s) => s?.error && !s.data);
-  // Every stop's lines together, the soonest first.
-  const lines = useMemo(() => {
+  // Every stop's lines together, the soonest first; and, for the map, each
+  // line under the stop it came from, so its buses' paths end at that stop
+  // (a station's other platform can be across the road).
+  const { lines, perStop } = useMemo(() => {
     const seen = new Set<string>();
     const all: ArrivalLine[] = [];
-    for (const s of states) {
+    const groups: { stopId: string; lines: ArrivalLine[] }[] = [];
+    states.forEach((s, i) => {
+      const mine: ArrivalLine[] = [];
       // M5's two branches as one line, as in the full stop panel.
       for (const L of groupArrivalLines(visibleLines(s?.data ?? null))) {
         if (seen.has(lineKey(L))) continue;
         seen.add(lineKey(L));
         all.push(L);
+        mine.push(L);
       }
-    }
-    return all.sort((a, b) => firstEta(a) - firstEta(b));
+      groups.push({ stopId: place.stopIds[i], lines: mine });
+    });
+    return { lines: all.sort((a, b) => firstEta(a) - firstEta(b)), perStop: groups };
   }, [byStop, place]);
 
   const single = place.stopIds.length === 1;
@@ -328,7 +334,7 @@ function StopScreen({ place, onBack, t, stops, stations, onPick }: {
         </>
       )}
       {mapOpen && (
-        <SimpleMap stops={stops} stations={stations} place={place} lines={lines} onPick={onPick} onBack={closeMap} t={t} />
+        <SimpleMap stops={stops} stations={stations} place={place} lines={lines} perStop={perStop} onPick={onPick} onBack={closeMap} t={t} />
       )}
     </>
   );

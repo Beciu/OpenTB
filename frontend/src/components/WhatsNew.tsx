@@ -31,6 +31,7 @@ type Release = { version: string; date: string; before?: boolean; changes: Chang
 // English is the key; the Romanian is in lib/i18n.
 const RELEASES: Release[] = [
 { version: '0.6.0', date: '2026-12-10', changes: [
+  { icon: 'pin', text: 'Fixed: in simple mode, the map sometimes drew a straight line across the road, from a bus’s path to the stop on the other side. Each bus’s path now ends at the stop it really comes to.' },
   { icon: 'phone', admin: true, text: 'Admins now sign in with a passkey: your fingerprint, face or phone screen lock. There is no password. Passkeys work at the server’s https address.' },
   { icon: 'phone', admin: true, text: 'A device without your passkey can still sign in. It shows a number, and you pick that number in Settings → Admins on a device where you are signed in.' },
   { icon: 'phone', admin: true, text: 'Being on the server’s home network no longer makes a device an admin. Devices that were admins before stay signed in for 14 days, so add a passkey before then. If you lose access, the README explains how to get a one-time owner code at the server.' },
