@@ -6,7 +6,7 @@ import { ADMIN_CHANGED } from './adminAuth';
 // routes/admins), as whom, and whether its session is fresh. Asked again
 // whenever Settings opens, the connection comes back, the app returns to
 // the front or the sign-in changes (lib/adminAuth).
-const NONE: AdminMe = { admin: false, person: null, session: null, passkeys: 0, unclaimed: false };
+const NONE: AdminMe = { admin: false, person: null, session: null, passkeys: 0, passkeys_here: 0, unclaimed: false };
 let last: AdminMe = NONE;
 
 export function useAdminMe(): AdminMe {

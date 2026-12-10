@@ -98,7 +98,7 @@ function SignIn({ unclaimed, say, t }: { unclaimed: boolean; say: (ok: boolean, 
         <Section title={t('Sign in')}>
           {canPasskey && (
             <Action onClick={passkey} disabled={busy} title={t('Sign in with a passkey')}
-              text={t('With your fingerprint, face or screen lock. No password.')} />
+              text={t('With your fingerprint, face or screen lock. No password. Passkey on your phone? Choose the phone in the window that opens.')} />
           )}
           {!asking && (
             <Action onClick={ask} disabled={busy} title={t('Ask another device to approve this one')}
@@ -193,7 +193,7 @@ function SignedIn({ me, say }: { me: ReturnType<typeof useAdminMe>; say: (ok: bo
     setBusy(true);
     try {
       try { await fn(); } catch (e) {
-        if (codeOf(e) !== 'FRESH_REQUIRED' || !canPasskey || me.passkeys === 0) throw e;
+        if (codeOf(e) !== 'FRESH_REQUIRED' || !canPasskey || me.passkeys_here === 0) throw e;
         if (!(await freshen())) { setBusy(false); return; }
         await fn();
       }
@@ -239,14 +239,27 @@ function SignedIn({ me, say }: { me: ReturnType<typeof useAdminMe>; say: (ok: bo
           {person.owner && <Badge>{t('Owner')}</Badge>}
           <span className="block text-[11px] text-[color:var(--color-text-3)]">
             {session.how === 'legacy'
-              ? t('With the old admin key, until {date}. Add a passkey to stay signed in.', { date: until })
+              ? (me.passkeys_here === 0
+                ? t('With the old admin key, until {date}. Add a passkey to stay signed in.', { date: until })
+                : t('With the old admin key, until {date}. After that, sign in with your passkey.', { date: until }))
               : t('Signed out on {date} if not used before then.', { date: until })}
           </span>
         </p>
-        {canPasskey && (
+        {canPasskey && me.passkeys_here === 0 && (
           <Action onClick={() => act(async () => { if (await addPasskey()) say(true, t('Passkey added. Next time, sign in with it.')); })} disabled={busy}
-            title={me.passkeys === 0 ? t('Add a passkey') : t('Add a passkey on this device')}
+            title={t('Add a passkey')}
             text={t('Sign in with your fingerprint, face or screen lock. Your phone’s password manager keeps it on your other devices too.')} />
+        )}
+        {/* One passkey is enough: a phone's passkey signs in on any other device too. */}
+        {canPasskey && me.passkeys_here > 0 && (
+          <p className="px-4 py-3 text-[12px] leading-snug text-[color:var(--color-text-2)]">
+            {t('You don’t need a passkey on every device. To sign in here, choose your phone in the passkey window and confirm on the phone.')}
+            {' '}
+            <button type="button" disabled={busy} className="underline text-[color:var(--color-text-3)] disabled:opacity-60"
+              onClick={() => act(async () => { if (await addPasskey()) say(true, t('Passkey added. Next time, sign in with it.')); })}>
+              {t('Add one on this device anyway')}
+            </button>
+          </p>
         )}
         {!canPasskey && me.passkeys === 0 && (
           <p className="px-4 py-3 text-[12px] leading-relaxed text-[color:var(--color-warn)]">

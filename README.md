@@ -194,8 +194,9 @@ logo*. Building it yourself:
   the owner. The owner invites other admins with a link that works once, for
   a day. Lost every device? `docker compose exec backend node
   dist/tools/adminCode.js` prints a new owner code.
-  A reverse proxy in front of OpenTB must pass the Host header (nginx:
-  `proxy_set_header Host $host;`).
+  A reverse proxy in front of OpenTB must pass the Host header with its port
+  (nginx: `proxy_set_header Host $http_host;`): browsers treat other apps on
+  the same name at other ports as the same site, and the port tells them apart.
 
   <img src="docs/screenshots/ac.webp" alt="Faulty AC list" width="100%">
 

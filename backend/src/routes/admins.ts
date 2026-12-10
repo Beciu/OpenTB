@@ -28,7 +28,7 @@ import {
   type Caller, addPerson, adminLog, answerApproval, callerOf, cleanPersonName, denyApproval, findPerson,
   finishLogin, finishRegistration, isFreshCaller, listPeople, loginOptions, makeInvite, mayAddPasskey, missed,
   pendingApprovals, pollApproval, redeemCode, registrationOptions, removePasskey, removePerson, removeSession,
-  requestApproval, signOut, swapLegacyKey, tooManyMisses, unclaimed,
+  requestApproval, servedName, signOut, swapLegacyKey, tooManyMisses, unclaimed,
 } from '../services/admins.js';
 import { notifyAdminsOfRequest } from '../services/pushNotify.js';
 
@@ -44,6 +44,8 @@ adminsRouter.get('/admin/me', (c) => {
     person: me ? who(me.person) : null,
     session: me ? { id: me.session.id, how: me.session.how, fresh: isFreshCaller(me), until: new Date(me.session.exp).toISOString() } : null,
     passkeys: me ? me.person.passkeys.length : 0,
+    // A passkey works only at the name it was made for.
+    passkeys_here: me ? me.person.passkeys.filter((k) => k.rp === servedName(c)).length : 0,
     unclaimed: unclaimed(),
   });
 });

@@ -240,6 +240,9 @@ export default defineConfig(({ mode }) => {
         '/api': {
           target: apiTarget,
           changeOrigin: true,
+          // changeOrigin rewrites Host to the backend's; admin calls are
+          // checked against the page's own address, port included.
+          configure: (proxy) => proxy.on('proxyReq', (p, req) => p.setHeader('x-forwarded-host', req.headers.host ?? '')),
         },
       },
     },

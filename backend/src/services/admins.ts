@@ -398,9 +398,33 @@ export function makeInvite(by: Person, person: Person): { code: string; expires_
 
 /* ---- Passkeys ---- */
 
+/**
+ * The page at `origin` is this server's own: same name, and the same port
+ * when the proxy passes it (nginx `proxy_set_header Host $http_host;`).
+ * Browsers treat every port of a name as one site, so another app on the
+ * same name at another port only differs by its port.
+ */
+export function sameServer(c: Context, origin: string | undefined): boolean {
+  if (!origin) return false;
+  let o: URL;
+  try { o = new URL(origin); } catch { return false; }
+  const m = served(c);
+  if (!m || m[1] !== o.hostname.toLowerCase()) return false;
+  // shortcut: a proxy that drops the port (Host $host) leaves only the name to check.
+  return !m[2] || m[2] === (o.port || (o.protocol === 'https:' ? '443' : '80'));
+}
+
+// The address this request came to, split into name and port (if passed).
+const served = (c: Context) =>
+  /^(\[[^\]]*\]|[^:]*)(?::(\d+))?$/.exec((c.req.header('x-forwarded-host') ?? c.req.header('host') ?? '').split(',')[0].trim().toLowerCase());
+
+/** The name this request came to, without the port. */
+export const servedName = (c: Context): string => served(c)?.[1] ?? '';
+
 // Where passkeys work: a page served under a name (not an address), over
 // https or on localhost. The name is the passkey's "relying party": a
 // passkey made here works nowhere else.
+
 export function passkeyPlace(c: Context): { rpID: string; origin: string } | null {
   const origin = c.req.header('origin');
   if (!origin) return null;
@@ -409,9 +433,8 @@ export function passkeyPlace(c: Context): { rpID: string; origin: string } | nul
   const host = u.hostname.toLowerCase();
   if (!host || /^\d{1,3}(\.\d{1,3}){3}$/.test(host) || host.includes(':')) return null;
   if (u.protocol !== 'https:' && host !== 'localhost') return null;
-  // The page that asks is this server's own.
-  const served = (c.req.header('x-forwarded-host') ?? c.req.header('host') ?? '').split(',')[0].trim().replace(/:\d+$/, '').toLowerCase();
-  if (served && served !== host) return null;
+  // The page that asks is this server's own (name and, when passed, port).
+  if (!sameServer(c, origin)) return null;
   return { rpID: host, origin: u.origin };
 }
 

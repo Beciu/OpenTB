@@ -325,7 +325,7 @@ export type AdminPerson = { id: string; name: string; owner: boolean };
 export type AdminMe = {
   admin: boolean; person: AdminPerson | null;
   session: { id: string; how: 'passkey' | 'approved' | 'code' | 'legacy'; fresh: boolean; until: string } | null;
-  passkeys: number; unclaimed: boolean;
+  passkeys: number; passkeys_here: number; unclaimed: boolean;
 };
 export function fetchAdminMe(signal?: AbortSignal): Promise<AdminMe> {
   return getJSON<AdminMe>('/api/v1/admin/me', { signal });
