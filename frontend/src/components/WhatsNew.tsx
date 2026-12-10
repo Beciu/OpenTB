@@ -30,6 +30,12 @@ type Release = { version: string; date: string; before?: boolean; changes: Chang
 
 // English is the key; the Romanian is in lib/i18n.
 const RELEASES: Release[] = [
+{ version: '0.6.0', date: '2026-12-10', changes: [
+  { icon: 'phone', admin: true, text: 'Admins now sign in with a passkey: your fingerprint, face or phone screen lock. There is no password. Passkeys work at the server’s https address.' },
+  { icon: 'phone', admin: true, text: 'A device without your passkey can still sign in. It shows a number, and you pick that number in Settings → Admins on a device where you are signed in.' },
+  { icon: 'phone', admin: true, text: 'Being on the server’s home network no longer makes a device an admin. Devices that were admins before stay signed in for 14 days, so add a passkey before then. If you lose access, the README explains how to get a one-time owner code at the server.' },
+  { icon: 'phone', admin: true, text: 'The owner adds a new admin with an invite link that works once, for one day. Approving a device, adding or removing an admin, and removing a passkey ask for your fingerprint again.' },
+] },
 { version: '0.5.5', date: '2026-12-08', changes: [
   { icon: 'bus', text: 'Fixed: at the first stops of a line, vehicles still coming back from the other end showed as arriving in 0 to 2 minutes, even when they were kilometres away. They now show when they can really arrive.' },
   { icon: 'clock', text: 'The times OpenTB works out itself, for vehicles STB gives no time for, now use the running times from STB’s own timetable data, so they are closer to when the vehicle really comes.' },

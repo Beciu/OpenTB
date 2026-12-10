@@ -17,6 +17,7 @@
 import webpush from 'web-push';
 import { and, eq, inArray, isNotNull, isNull, lt, sql } from 'drizzle-orm';
 import { canonicalDevice } from './devices.js';
+import { adminDeviceIds } from './admins.js';
 import { noteSeen } from './deviceSeen.js';
 import { db } from '../db/client.js';
 import { alerts, pushInbox, pushSubscriptions, routeStops, routes } from '../db/schema.js';
@@ -293,6 +294,27 @@ export async function notifyDevice(deviceId: string, messageId: string, preview:
     }), 'high');
   }
   return subs.length;
+}
+
+// A device asks to be signed in as an admin (services/admins): every admin
+// device with notifications on hears of it, to answer in Settings > Admins.
+// At most once a minute: anyone may ask, so a flood of requests must not
+// become a flood of notifications.
+let lastAdminRequestPush = 0;
+export async function notifyAdminsOfRequest(): Promise<void> {
+  if (!pushEnabled() || Date.now() - lastAdminRequestPush < 60_000) return;
+  lastAdminRequestPush = Date.now();
+  for (const id of adminDeviceIds()) {
+    for (const sub of await deviceSubscriptions(id)) {
+      const en = sub.lang === 'en';
+      await send(sub.endpoint, sub.p256dh, sub.auth, JSON.stringify({
+        title: en ? 'Admin sign-in request' : 'Cerere de conectare ca administrator',
+        body: en ? 'A device asks to sign in as an admin. Open to answer.' : 'Un dispozitiv cere să se conecteze ca administrator. Deschide ca să răspunzi.',
+        url: '/settings/admins',
+        tag: 'admin-approve',
+      }), 'high');
+    }
+  }
 }
 
 // For tests and the API: announce one test notification to a browser.

@@ -183,12 +183,19 @@ logo*. Building it yourself:
   the app or a browser: an Admin section in Settings with every bug report
   and feedback sent, and the info.stb limits (every time info.stb throttled
   the server, how many calls the token had made, and which devices the calls
-  in the minute before came from, each marked APK or PWA). The first person
-  claims the server in *Settings → About → Admins* from a device on its own
-  network and becomes its owner; they add other admins, and each admin links
-  their own devices with a one-time code (the app and the phone's browser
-  link each other with one tap). `ADMIN_LAN=on` in `.env` also makes every
-  device on the server's own network an admin, as before (off by default).
+  in the minute before came from, each marked APK or PWA). Admins
+  sign in with a **passkey** (fingerprint, face or the phone's screen lock;
+  no password), which works only on the server's own https address. A device
+  without one (the home address over plain http, the Android app) asks to be
+  approved: it shows a number, and the admin picks it on a device already
+  signed in. Risky changes ask for the fingerprint again. While nobody runs
+  the server, the backend prints a one-time setup code in its log
+  (`docker compose logs backend`): enter it in *Settings → Admins* to become
+  the owner. The owner invites other admins with a link that works once, for
+  a day. Lost every device? `docker compose exec backend node
+  dist/tools/adminCode.js` prints a new owner code.
+  A reverse proxy in front of OpenTB must pass the Host header (nginx:
+  `proxy_set_header Host $host;`).
 
   <img src="docs/screenshots/ac.webp" alt="Faulty AC list" width="100%">
 

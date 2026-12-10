@@ -83,7 +83,6 @@ public class MainActivity extends Activity {
         int i = p.indexOf('#');
         return i >= 0 ? p.substring(0, i) : p;
     }
-    private String adminLink;     // an admin link code to hand the page (opentb://admin-link)
     private boolean sentName;     // the phone's name went to the page
     private boolean canGoBack;
     private GeckoSession.PermissionDelegate.Callback pendingPerms;
@@ -133,8 +132,6 @@ public class MainActivity extends Activity {
         else registerReceiver(saverReceiver, saverFilter);
 
         openPath = pathOnly(getIntent().getStringExtra(PushCheck.EXTRA_PATH));
-        adminLink = adminLinkCode(getIntent());
-        if (adminLink != null) openPath = ADMIN_PAGE;
         if (ServerPrefs.configured(this)) { startBrowser(); connect(true); }
         else openSetup();
     }
@@ -177,28 +174,10 @@ public class MainActivity extends Activity {
         }
     }
 
-    /**
-     * opentb://admin-link?code=…: the phone's browser handing its admin to
-     * the app (the web app's Settings → Admins). The page redeems the code.
-     */
-    private static final String ADMIN_PAGE = "/settings/admins";
-    private static String adminLinkCode(Intent i) {
-        Uri d = i == null ? null : i.getData();
-        if (d == null || !"opentb".equals(d.getScheme()) || !"admin-link".equals(d.getHost())) return null;
-        String code = d.getQueryParameter("code");
-        return code != null && code.matches("[A-Za-z0-9-]{12,20}") ? code : null;
-    }
-
-    /** A notification tapped, or an admin link opened, while the app is open. */
+    /** A notification tapped while the app is open. */
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
-        String code = adminLinkCode(intent);
-        if (code != null) {
-            if (session != null && base != null) session.loadUri(base + ADMIN_PAGE + "#opentb-admin-link=" + Uri.encode(code));
-            else { adminLink = code; openPath = ADMIN_PAGE; }
-            return;
-        }
         String path = pathOnly(intent.getStringExtra(PushCheck.EXTRA_PATH));
         if (path != null && path.startsWith("/") && session != null && base != null) session.loadUri(base + path);
     }
@@ -263,12 +242,6 @@ public class MainActivity extends Activity {
             case "notify/check": main.postDelayed(() -> io.execute(() -> PushCheck.run(this)), 800); break;
             case "state": AppState.offer(this, u.getQueryParameter("d")); break;
             case "restart": AppIcon.restart(this); break;
-            case "browser": {
-                // A page of this server in the phone's browser (an admin link).
-                String url = u.getQueryParameter("url");
-                if (url != null && ServerPrefs.isServer(this, url)) openExternal(url);
-                break;
-            }
             default:
                 if (what.startsWith("icon/")) AppIcon.want(this, what.substring(5));
         }
@@ -281,10 +254,8 @@ public class MainActivity extends Activity {
                 // Lets the web app know it runs inside the Android app.
                 // "OpenTBRestart": this app understands opentb-app://restart.
                 // "OpenTBServerUpdate": it updates itself from the OpenTB server (Updater).
-                // "OpenTBAdminLink": it opens a server page in the phone's browser
-                // (opentb-app://browser) and takes opentb://admin-link links.
                 .userAgentOverride(GeckoSession.getDefaultUserAgent() + " OpenTBAndroid/" + versionName()
-                        + " OpenTBRestart OpenTBServerUpdate OpenTBAdminLink")
+                        + " OpenTBRestart OpenTBServerUpdate")
                 .build());
         session.setNavigationDelegate(new Navigation());
         session.setProgressDelegate(new Progress());
@@ -367,11 +338,6 @@ public class MainActivity extends Activity {
                 if (state != null) {
                     if (hash.length() > 0) hash.append('&');
                     hash.append("opentb-state=").append(Uri.encode(state));
-                }
-                if (adminLink != null) {
-                    if (hash.length() > 0) hash.append('&');
-                    hash.append("opentb-admin-link=").append(Uri.encode(adminLink));
-                    adminLink = null;
                 }
                 session.loadUri(base + path + (path.contains("#") || hash.length() == 0 ? "" : "#" + hash));
             });

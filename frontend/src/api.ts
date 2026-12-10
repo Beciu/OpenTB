@@ -18,7 +18,6 @@ import type {
 } from './types';
 import { MAX_WEATHER_HOURS, useSettings } from './store';
 import { DEVICE_HEADER, deviceId } from './lib/deviceId';
-import { adminHeaders } from './lib/adminKey';
 import { metroColorOf } from './components/mapConfig';
 
 class HttpError extends Error {
@@ -51,8 +50,6 @@ async function getJSON<T>(url: string, init?: RequestInit & { timeoutMs?: number
     headers: {
       Accept: 'application/json',
       [DEVICE_HEADER]: deviceId,
-      // The admin key goes to the admin pages only.
-      ...(url.startsWith('/api/v1/admin/') ? adminHeaders() : {}),
       ...(rest.headers || {}),
     },
   });
@@ -301,8 +298,8 @@ export function fetchAcCounts(kind: ReportKind, signal?: AbortSignal): Promise<A
 // or every report made on this server ('server').
 export function fetchAcReportList(which: 'device' | 'server', kind: ReportKind, signal?: AbortSignal): Promise<AcReportList> {
   const qs = `?kind=${kind}${which === 'device' ? `&device=${encodeURIComponent(deviceId)}` : ''}`;
-  // The admin key, so an admin's server list carries report and device ids.
-  return getJSON<AcReportList>(`/api/v1/ac-reports/list${qs}`, { signal, headers: which === 'server' ? adminHeaders() : {} });
+  // An admin's server list carries report and device ids (the session cookie says who asks).
+  return getJSON<AcReportList>(`/api/v1/ac-reports/list${qs}`, { signal });
 }
 // Admins: delete a report made here; stop a device reporting for `hours`
 // (null = for good), or let it again.
@@ -323,30 +320,28 @@ export async function postDeviceName(name: string, was: string | null): Promise<
   if (!res.ok) throw new Error(`devices ${res.status}`);
 }
 
-// Whether this device sees the admin pages (backend services/admin), and
-// how: as an admin person's client, or through ADMIN_LAN.
+// Whether this device is signed in as an admin (backend routes/admins).
 export type AdminPerson = { id: string; name: string; owner: boolean };
 export type AdminMe = {
-  admin: boolean; via: 'person' | 'lan' | null; person: AdminPerson | null; client: string | null;
-  can_claim: boolean; own_network: boolean; lan_admin: boolean;
+  admin: boolean; person: AdminPerson | null;
+  session: { id: string; how: 'passkey' | 'approved' | 'code' | 'legacy'; fresh: boolean; until: string } | null;
+  passkeys: number; unclaimed: boolean;
 };
 export function fetchAdminMe(signal?: AbortSignal): Promise<AdminMe> {
   return getJSON<AdminMe>('/api/v1/admin/me', { signal });
 }
 
-// The admin people and their clients (backend routes/admins).
-export type AdminClient = {
-  id: string; kind: 'apk' | 'pwa'; device_id: string | null; device_name: string | null;
+// The admin people, their passkeys and signed-in devices (backend routes/admins).
+export type AdminPasskey = { id: string; label: string; rp: string; created: string; last_used: string | null };
+export type AdminSession = {
+  id: string; how: 'passkey' | 'approved' | 'code' | 'legacy'; kind: 'apk' | 'pwa'; label: string;
   host: string | null; created: string; last_seen: string; me: boolean;
 };
-export type AdminPeople = Array<AdminPerson & { created: string; me: boolean; clients: AdminClient[] }>;
-export type AdminLink = { id: string; code: string; expires_at: string };
-// A link code as the admins page lists it: time left, or who used it.
-export type AdminLinkRow = AdminLink & {
-  person: { id: string; name: string }; by: string | null; created: string;
-  state: 'live' | 'used' | 'expired';
-  used: { at: string; device_name: string | null; kind: 'apk' | 'pwa' } | null;
-};
+export type AdminPeople = Array<AdminPerson & {
+  created: string; me: boolean; invite_until: string | null; passkeys: AdminPasskey[]; sessions: AdminSession[];
+}>;
+export type AdminInvite = { code: string; expires_at: string };
+export type AdminApproval = { id: string; label: string; kind: 'apk' | 'pwa'; ip: string | null; created: string; expires_at: string; choices: number[] };
 export type AdminLogEntry = { at: string; what: string; by: string | null; device: string | null; target: string | null };
 
 const sendJSON = <T,>(method: string, url: string, body?: unknown) =>
@@ -356,18 +351,16 @@ const sendJSON = <T,>(method: string, url: string, body?: unknown) =>
   });
 
 export const fetchAdminPeople = () => getJSON<{ people: AdminPeople }>('/api/v1/admin/people').then((r) => r.people);
-export const fetchAdminLinks = () => getJSON<{ links: AdminLinkRow[] }>('/api/v1/admin/links').then((r) => r.links);
-export const deleteAdminLink = (id: string) => sendJSON<void>('DELETE', `/api/v1/admin/links/${encodeURIComponent(id)}`);
 export const fetchAdminLog = () => getJSON<{ entries: AdminLogEntry[] }>('/api/v1/admin/log').then((r) => r.entries);
-/** A one-time code that links another client: to yourself, or (owner) to `person`. */
-export const makeAdminLink = (person?: string) => sendJSON<AdminLink>('POST', '/api/v1/admin/link', person ? { person } : {});
+export const fetchApprovals = () => getJSON<{ requests: AdminApproval[] }>('/api/v1/admin/approvals').then((r) => r.requests);
+export const answerApproval = (id: string, number: number) => sendJSON<void>('POST', `/api/v1/admin/approvals/${encodeURIComponent(id)}`, { number });
+export const refuseApproval = (id: string) => sendJSON<void>('DELETE', `/api/v1/admin/approvals/${encodeURIComponent(id)}`);
 export const addAdminPerson = (name: string) =>
-  sendJSON<{ person: AdminPerson } & AdminLink>('POST', '/api/v1/admin/people', { name });
+  sendJSON<{ person: AdminPerson } & AdminInvite>('POST', '/api/v1/admin/people', { name });
+export const newAdminInvite = (id: string) => sendJSON<AdminInvite>('POST', `/api/v1/admin/people/${encodeURIComponent(id)}/invite`);
 export const removeAdminPerson = (id: string) => sendJSON<void>('DELETE', `/api/v1/admin/people/${encodeURIComponent(id)}`);
-export const removeAdminClient = (id: string) => sendJSON<void>('DELETE', `/api/v1/admin/clients/${encodeURIComponent(id)}`);
-/** The first person claims the server, from its own network. */
-export const claimServer = (name: string) =>
-  sendJSON<{ key: string; person: AdminPerson }>('POST', '/api/v1/admins/claim', { name });
+export const removeAdminPasskey = (id: string) => sendJSON<void>('DELETE', `/api/v1/admin/passkeys/${encodeURIComponent(id)}`);
+export const removeAdminSession = (id: string) => sendJSON<void>('DELETE', `/api/v1/admin/sessions/${encodeURIComponent(id)}`);
 
 // A bug report or feedback, kept on the server for its owner, with the
 // files picked for it (sent as form data then, given longer to upload).
@@ -418,7 +411,7 @@ export function fetchFeedback(signal?: AbortSignal): Promise<{ total: number; it
 // One file sent with feedback (devices on the server's own network only).
 export async function fetchFeedbackFile(feedbackId: string, fileId: string): Promise<Blob> {
   const res = await fetch(`/api/v1/admin/feedback/${feedbackId}/files/${fileId}`, {
-    headers: { [DEVICE_HEADER]: deviceId, ...adminHeaders() },
+    headers: { [DEVICE_HEADER]: deviceId },
     signal: AbortSignal.timeout(UPLOAD_TIMEOUT_MS),
   });
   if (!res.ok) throw new HttpError(res.status, null, `feedback file → HTTP ${res.status}`);
@@ -459,7 +452,7 @@ export async function sendDeviceMessage(to: string, text: string, media: File | 
 export async function fetchMessageMedia(id: string, admin = false): Promise<Blob> {
   const url = admin ? `/api/v1/admin/device-messages/${id}/media` : `/api/v1/device-messages/${id}/media`;
   const res = await fetch(url, {
-    headers: { [DEVICE_HEADER]: deviceId, ...(admin ? adminHeaders() : {}) },
+    headers: { [DEVICE_HEADER]: deviceId },
     signal: AbortSignal.timeout(UPLOAD_TIMEOUT_MS),
   });
   if (!res.ok) throw new HttpError(res.status, null, `message picture → HTTP ${res.status}`);

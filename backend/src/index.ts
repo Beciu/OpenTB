@@ -53,7 +53,8 @@ import { devicesRouter } from './routes/devices.js';
 import { appUpdateRouter } from './routes/appUpdate.js';
 import { exportsRouter } from './routes/exports.js';
 import { adminsRouter } from './routes/admins.js';
-import { ADMIN_HEADER, initAdmins } from './services/admins.js';
+import { initAdmins } from './services/admins.js';
+import { fromOwnPage } from './services/admin.js';
 
 // Boot stage gates the API. Until we're `ready`, /api/* returns 503 and
 // /health reports the current stage so external probes can distinguish
@@ -75,21 +76,21 @@ app.use(
   cors({
     origin: config.corsOrigin,
     allowMethods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
-    allowHeaders: ['Content-Type', DEVICE_HEADER, ADMIN_HEADER, 'X-OpenTB-Version'],
+    allowHeaders: ['Content-Type', DEVICE_HEADER, 'X-OpenTB-Version'],
     maxAge: 600,
   }),
 );
 
-// Admin calls only from OpenTB's own pages. With ADMIN_LAN on, being on
-// the home network is enough to be an admin, so any website opened there
-// could otherwise call these and, with CORS open to every origin, read the
-// answers. Browsers mark a call made by another site's page with
-// Sec-Fetch-Site: cross-site; the app and OpenTB's own pages never are.
+// Admin calls only from OpenTB's own pages. The admin session is a
+// SameSite=Strict cookie, so another site's page never sends it, but a
+// neighbour under the same site would: a call that changes something must
+// carry this server's own address as its Origin (services/admin), and
+// reads are refused to any page marked cross-site.
 const ADMIN_PATH = /^\/api\/v1\/admins?\//;
 app.use('/api/v1/*', async (c, next) => {
-  if (ADMIN_PATH.test(c.req.path) && c.req.method !== 'OPTIONS'
-    && c.req.header('sec-fetch-site') === 'cross-site') {
-    return c.json({ error: 'ADMIN_ONLY' }, 403);
+  if (ADMIN_PATH.test(c.req.path) && c.req.method !== 'OPTIONS') {
+    if (c.req.header('sec-fetch-site') === 'cross-site') return c.json({ error: 'ADMIN_ONLY' }, 403);
+    if (c.req.method !== 'GET' && c.req.method !== 'HEAD' && !fromOwnPage(c)) return c.json({ error: 'OWN_PAGE_ONLY' }, 403);
   }
   await next();
 });

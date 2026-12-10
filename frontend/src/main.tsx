@@ -6,7 +6,7 @@ import './lib/appState';
 // phone's name is read from it.
 import './lib/deviceId';
 // A link carrying an admin link code is redeemed as the page opens.
-import './lib/adminKey';
+import './lib/adminAuth';
 // Battery saver, as the Android app reports it in the #fragment.
 import './lib/powerSave';
 import './lib/purifyLinks';

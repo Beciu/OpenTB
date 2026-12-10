@@ -21,7 +21,7 @@
 import fs from 'node:fs';
 import { Hono, type Context } from 'hono';
 import { DEVICE_HEADER, aliasDevice, canAlias, cleanDeviceId, cleanDeviceName, deviceName, namedDevices, nameDevice } from '../services/devices.js';
-import { adminAccess, isAdmin } from '../services/admin.js';
+import { isAdmin } from '../services/admin.js';
 import {
   MAX_MEDIA_BYTES, MAX_TEXT as MAX_MESSAGE_TEXT, MEDIA_TYPES,
   addDeviceMessage, allDeviceMessages, deleteDeviceMessage, markSeen, messageFor, readMedia, unseenFor,
@@ -37,7 +37,7 @@ import { addToday, countToday, limitKey } from '../middleware/rateLimit.js';
 import { KEPT_DAYS, NO_DEVICE, SERVER, throttleEvents } from '../services/throttleLog.js';
 import { allSeen, noteSeen, serverDaysAfter, setKeep } from '../services/deviceSeen.js';
 import { cleanupState, recentRemovals, runCleanup } from '../services/deviceCleanup.js';
-import { deviceKind } from '../services/admins.js';
+import { callerOf, deviceKind } from '../services/admins.js';
 import * as upstreamHealth from '../services/upstreamHealth.js';
 import { outageHistory } from '../services/sourceWatch.js';
 import { unknownModelRuns } from '../services/fleetRegistry.js';
@@ -257,7 +257,7 @@ devicesRouter.post('/admin/device-messages', async (c) => {
     return c.json({ error: 'BAD_MEDIA', max_bytes: MAX_MEDIA_BYTES }, 400);
   }
   const push = form?.push === '1';
-  const by = (await adminAccess(c))?.caller?.person.name ?? null;
+  const by = callerOf(c)?.person.name ?? null;
   const m = await addDeviceMessage(to, text, media, by, push);
   const notified = push ? await notifyDevice(to, m.id, text) : 0;
   return c.json({ message: m, notified }, 201);

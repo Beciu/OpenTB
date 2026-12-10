@@ -95,14 +95,6 @@ export const config = {
   // Files this server keeps for its owner, outside the database (e.g. the
   // AC reports by device, services/acDeviceLog). ./local-data on the host.
   localDataDir: process.env.LOCAL_DATA_DIR || path.resolve('./local-data'),
-  // The server's internet name (e.g. example.ro). A call coming from the
-  // address it points at is from the server's own network: the router
-  // handing a home device's call to that name back inside (services/admin).
-  publicHost: (process.env.PUBLIC_HOST ?? '').trim(),
-  // ADMIN_LAN=on: every device on the server's own network is an admin too,
-  // as before admin people existed (services/admins). Off by default: it
-  // makes guests on your Wi-Fi admins.
-  adminLan: /^(1|true|yes|on)$/i.test(process.env.ADMIN_LAN ?? ''),
   rateLimit: {
     windowMs: num(process.env.RATE_LIMIT_WINDOW_MS, 60_000),
     max: num(process.env.RATE_LIMIT_MAX, 1800),

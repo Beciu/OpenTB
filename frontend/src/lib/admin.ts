@@ -1,13 +1,12 @@
 import { useEffect, useState } from 'react';
 import { fetchAdminMe, type AdminMe } from '../api';
-import { ADMIN_CHANGED } from './adminKey';
+import { ADMIN_CHANGED } from './adminAuth';
 
-// Whether this device sees the admin pages on this server, and how
-// (backend services/admin): as an admin person's client (lib/adminKey),
-// from anywhere, or with ADMIN_LAN on, on the server's own network. Asked
-// again whenever Settings opens, the connection comes back, the app
-// returns to the front or this client's admin key changes.
-const NONE: AdminMe = { admin: false, via: null, person: null, client: null, can_claim: false, own_network: false, lan_admin: false };
+// Whether this device is signed in as an admin on this server (backend
+// routes/admins), as whom, and whether its session is fresh. Asked again
+// whenever Settings opens, the connection comes back, the app returns to
+// the front or the sign-in changes (lib/adminAuth).
+const NONE: AdminMe = { admin: false, person: null, session: null, passkeys: 0, unclaimed: false };
 let last: AdminMe = NONE;
 
 export function useAdminMe(): AdminMe {

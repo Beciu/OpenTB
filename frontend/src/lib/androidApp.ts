@@ -109,15 +109,3 @@ export async function checkAppUpdate(): Promise<AppUpdate> {
 
 // The app downloads the release's APK and opens Android's installer.
 export const installAppUpdate = (tag: string) => tellApp(`update/install?tag=${encodeURIComponent(tag)}`);
-
-// ---- Admin links between the app and the phone's browser ------------------
-// Apps that open a page of this server in the phone's browser
-// (opentb-app://browser) add "OpenTBAdminLink"; the browser opens the app
-// with opentb://admin-link?code=… (MainActivity).
-export const canOpenBrowser = (): boolean =>
-  isAndroidApp() && /\bOpenTBAdminLink\b/.test(navigator.userAgent);
-export const openInBrowser = (url: string) => tellApp(`browser?url=${encodeURIComponent(url)}`);
-/** A browser on an Android phone, where the OpenTB app may be installed too. */
-export const androidBrowser = (): boolean =>
-  !isAndroidApp() && /Android/i.test(navigator.userAgent);
-export const appLinkUrl = (code: string) => `opentb://admin-link?code=${encodeURIComponent(code)}`;

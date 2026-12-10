@@ -707,7 +707,7 @@ function DeviceNameRow() {
   );
 }
 
-// Not an admin here: the way in, to claim the server or enter a link code.
+// Not an admin here: the way in, to sign in or set the server up.
 function AdminEntryRow() {
   const t = useT();
   const navigate = useNavigate();
@@ -716,9 +716,9 @@ function AdminEntryRow() {
   return (
     <Row
       title={t('Admins')}
-      description={me.can_claim
-        ? t('Nobody runs this server yet: claim it from this device.')
-        : t('Got a link code from an admin? Enter it here.')}
+      description={me.unclaimed
+        ? t('Nobody runs this server yet: set it up with the code from the server.')
+        : t('Run this server? Sign in here.')}
     >
       <button type="button" onClick={() => navigate('/settings/admins')} className="btn-secondary px-3 py-1.5 text-[13px]">
         {t('Open')}
