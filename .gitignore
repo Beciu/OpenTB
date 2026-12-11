@@ -28,3 +28,7 @@ android/dist/
 android/local.properties
 *.jks
 *.keystore
+
+# Playwright output (frontend/e2e)
+frontend/e2e/.results/
+frontend/e2e/screenshots/

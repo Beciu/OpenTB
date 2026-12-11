@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { blockAcReporter, deleteAcReport, fetchAcReportList, unblockAcReporter } from '../api';
 import type { AcReportList as List, AcReportListItem } from '../types';
 import { useIsAdmin } from '../lib/admin';
@@ -91,7 +92,10 @@ export function AcReportList({ which, kind, title, onClose }: {
     );
   };
 
-  return (
+  // On document.body, not inside the AC page: that page is a scroll box,
+  // and Firefox moved this full-window list along with the page's scroll
+  // (title cut off at the top, tab bar showing under it at the bottom).
+  return createPortal(
     <div
       role="dialog"
       aria-modal="true"
@@ -186,6 +190,7 @@ export function AcReportList({ which, kind, title, onClose }: {
           </ul>
         )}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

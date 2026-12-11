@@ -31,8 +31,9 @@ type Release = { version: string; date: string; before?: boolean; changes: Chang
 // English is the key; the Romanian is in lib/i18n.
 const RELEASES: Release[] = [
 { version: '0.6.1', date: '2026-12-10', changes: [
-  { icon: 'phone', admin: true, text: 'One passkey is enough. On a computer, sign in with the passkey on your phone: choose the phone in the window that opens and confirm on the phone. A passkey on each device is optional.' },
-  { icon: 'phone', admin: true, text: 'Admin changes are accepted only from OpenTB’s own page, port included, so other apps at the same server address cannot act as it. If you run your own server, pass the port to OpenTB (nginx: proxy_set_header Host $http_host;).' },
+  { icon: 'phone', admin: true, text: 'One passkey is enough. On a computer, sign in with the passkey on your phone: choose the phone in the window that opens, then confirm on the phone.' },
+  { icon: 'phone', admin: true, text: 'OpenTB now accepts admin changes only from its own page, port included, so other apps at the same server address cannot pose as it. If you run your own server, pass the port on to OpenTB (nginx: proxy_set_header Host $http_host;).' },
+  { icon: 'snow', text: 'Fixed: in Firefox, the list of AC or heating reports could open too high, with its title cut off and the tab bar showing below it.' },
 ] },
 { version: '0.6.0', date: '2026-12-10', changes: [
   { icon: 'pin', text: 'Fixed: in simple mode, the map sometimes drew a straight line across the road, from a bus’s path to the stop on the other side. Each bus’s path now ends at the stop it really comes to.' },

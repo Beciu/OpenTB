@@ -1,0 +1,36 @@
+# Type checks, lint (oxlint) and unit tests (vitest) for the backend and
+# the frontend, on every push to main and every pull request.
+
+name: checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [backend, frontend]
+    defaults:
+      run:
+        working-directory: ${{ matrix.part }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: ${{ matrix.part }}/package-lock.json
+      - run: npm ci
+      - name: Type check
+        run: ${{ matrix.part == 'backend' && 'npm run typecheck' || 'npm run build' }}
+      - run: npm run lint
+      - run: npm test
