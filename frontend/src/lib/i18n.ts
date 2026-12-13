@@ -243,6 +243,8 @@ const RO: Record<string, string> = {
     'O singură cheie de acces ajunge. Pe calculator, conectează-te cu cheia de acces de pe telefon. Alege telefonul în fereastra care se deschide, apoi confirmă pe telefon.',
   'OpenTB now accepts admin changes only from its own page, port included, so other apps at the same server address cannot pose as it. If you run your own server, pass the port on to OpenTB (nginx: proxy_set_header Host $http_host;).':
     'OpenTB acceptă schimbări de administrare doar de pe propria pagină, cu tot cu port. Astfel, alte aplicații de la aceeași adresă de server nu se pot da drept OpenTB. Dacă ai propriul server, transmite portul către OpenTB (nginx: proxy_set_header Host $http_host;).',
+  'Fixed: from about 1 pm until late evening, stops showed only the vehicles tracked live, without the times from the timetable. STB’s site now sends only part of each day’s timetable, so OpenTB fills in the missing hours from STB’s own timetable data.':
+    'Reparat: cam de la ora 13 până seara târziu, stațiile arătau doar vehiculele urmărite în timp real, fără orele din program. Site-ul STB trimite acum doar o parte din programul zilei. OpenTB completează orele lipsă din datele de orar publicate de STB.',
   'Fixed: in Firefox, the list of AC or heating reports could open too high, with its title cut off and the tab bar showing below it.':
     'Reparat: în Firefox, lista rapoartelor despre aer condiționat sau încălzire se putea deschide prea sus. Titlul listei era tăiat, iar sub listă se vedea bara de jos.',
   'Admins now sign in with a passkey: your fingerprint, face or phone screen lock. There is no password. Passkeys work at the server’s https address.': 'Administratorii se conectează acum cu o cheie de acces: amprenta, fața sau blocarea ecranului telefonului. Nu există parolă. Cheile de acces merg la adresa https a serverului.',
@@ -1108,6 +1110,8 @@ const RO: Record<string, string> = {
     'Scrie numărul vehiculului: e pe vehicul și pe cardul lui din sosiri.',
   'Tap whether the AC works or is broken. Everyone sees it on that vehicle.':
     'Alege dacă AC-ul merge sau e defect. Toată lumea vede asta la acel vehicul.',
+  'Tap a counter below the form to see its reports: one counts the reports sent from your device, the other every report on this server.':
+    'Atinge un număr de sub formular ca să vezi rapoartele lui. Un număr arată rapoartele trimise de pe dispozitivul tău, celălalt toate rapoartele de pe acest server.',
   'A time for every vehicle':
     'Un timp pentru fiecare vehicul',
   'STB gives live times for about three vehicles per line. OpenTB times the others from where they are, marked “estimated”.':

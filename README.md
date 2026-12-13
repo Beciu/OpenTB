@@ -41,6 +41,11 @@ internet, or a server not yet open to it); change them any time in
 **Settings → About → Server address**. The app shows the server's
 own OpenTB, so server updates reach it without a new APK.
 
+The APKs are only in [OpenTB-APK](https://github.com/Beciu/OpenTB-APK/releases),
+not in this repository's Releases: open the latest release there, scroll
+down to **Assets** and tap the file for your phone (see below). The
+Releases here describe each version and link back to it.
+
 ### Which APK do I need?
 
 There are two, one per processor type. Most phones need **arm64-v8a**.
@@ -167,7 +172,18 @@ logo*. Building it yourself:
   server; device names never leave it. Reports count per device: one vote
   per vehicle, and per day at most 2 reports about one vehicle and 20 in
   all. The report page fills in the vehicle that was next to you, from the
-  stop you were watching on the map or the line you were following.
+  stop you were watching on the map or the line you were following. On cold
+  days, when the day's typical temperature in Bucharest is below 18 °C, the
+  AC tab becomes the Heating tab and the same reports cover the heating.
+
+  <img src="docs/screenshots/ac.webp" alt="Report heating status" width="100%">
+
+  Each counter opens its reports, newest first: the vehicle, its model, when
+  it was reported, whether the AC worked, and the name of the device that
+  sent it. On the server's list an admin can delete a report, or stop the
+  device it came from reporting, for a while or for good.
+
+  <img src="docs/screenshots/ac-reports.webp" alt="All heating reports on this server" width="100%">
 
 - **Device names** — every device using OpenTB has a name, confirmed when
   the app first opens under a "mandatory for testing purposes" banner (the
@@ -197,8 +213,6 @@ logo*. Building it yourself:
   A reverse proxy in front of OpenTB must pass the Host header with its port
   (nginx: `proxy_set_header Host $http_host;`): browsers treat other apps on
   the same name at other ports as the same site, and the port tells them apart.
-
-  <img src="docs/screenshots/ac.webp" alt="Faulty AC list" width="100%">
 
 - **PWA** — installable to a phone home-screen or a desktop dock. Service
   worker caches the app shell and OSM tiles; live API responses are never
@@ -597,6 +611,27 @@ npm run dev          # listens on :5173, proxies /api to :3000
 
 The frontend dev server speaks plain HTTP and won't register the service
 worker (PWA features only kick in on the production build).
+
+### Checks
+
+Run these before you push. CI (`.github/workflows/checks.yml`) runs the
+first two lines on every push to main and on every pull request.
+
+```bash
+cd backend  && npm run typecheck && npm run lint && npm test
+cd frontend && npm run build && npm run lint && npm test
+cd frontend && npm run test:e2e   # browser tests, see below
+```
+
+`npm run lint` is [oxlint](https://oxc.rs/docs/guide/usage/linter.html) and
+`npm test` is [vitest](https://vitest.dev/); unit tests sit next to the
+code as `*.test.ts`. `npm run test:e2e` runs the
+[Playwright](https://playwright.dev/) tests in `frontend/e2e/` on a phone,
+a desktop and Firefox, and saves a screenshot of each screen to
+`frontend/e2e/screenshots/`. Install the browsers once with
+`npx playwright install chromium firefox`. The tests start the Vite dev
+server themselves. Without a backend, live data fails with "HTTP 502", so
+the tests that need data fake the API.
 
 ## Independent project / Proiect independent
 

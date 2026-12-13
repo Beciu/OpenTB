@@ -55,6 +55,7 @@ function sections(t: Translate): Section[] {
         t('Reports go out under your device’s name, asked for when you first open the app. A device can report the same vehicle twice a day, and send 20 reports a day in all.'),
         t('Type the vehicle’s number: it is on the vehicle, and on its card in the arrivals.'),
         t('Tap whether the AC works or is broken. Everyone sees it on that vehicle.'),
+        t('Tap a counter below the form to see its reports: one counts the reports sent from your device, the other every report on this server.'),
       ],
       tips: [
         { icon: 'info', text: t('On cold days, when the day’s typical temperature in Bucharest is below 18 °C, the AC tab becomes the Heating tab and the snowflake becomes heat waves. Heating reports work the same way.') },

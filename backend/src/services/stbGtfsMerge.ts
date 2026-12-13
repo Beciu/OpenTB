@@ -150,3 +150,29 @@ export function sameTimetableShare(gridMinutes: number[], gtfsTimes: string[]): 
   }
   return same / Math.max(a.length, b.length);
 }
+
+const hourOf = (minute: number) => Math.floor((((minute % 1440) + 1440) % 1440) / 60);
+
+// sameTimetableShare over only the hours info.stb's grid has. Since
+// December 2026 info.stb often sends part of a day (05:00 to 12:59 and the
+// last departure), which alone is not a changed timetable.
+export function sameTimetableShareOnGridHours(gridMinutes: number[], gtfsTimes: string[]): number {
+  const hours = new Set(gridMinutes.map(hourOf));
+  return sameTimetableShare(gridMinutes, gtfsTimes.filter((t) => {
+    const m = /^(\d+):(\d{2})/.exec(t);
+    return m != null && hours.has(hourOf(parseInt(m[1], 10) * 60 + parseInt(m[2], 10)));
+  }));
+}
+
+// The departures to add to a cut-off grid: the stand-in timetable's
+// (GTFS, `t` unix seconds, `minute` local minutes after midnight) in the
+// hours the grid lacks. Only when both agree on the hours the grid has;
+// otherwise the stand-in is out of date and adds nothing.
+export function fillGridGaps(gridMinutes: number[], stand: Array<{ t: number; minute: number }>): number[] {
+  if (gridMinutes.length === 0) return [];
+  const hours = new Set(gridMinutes.map(hourOf));
+  const inGridHours = stand.filter((s) => hours.has(hourOf(s.minute)));
+  const asTime = (m: number) => `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`;
+  if (sameTimetableShare(gridMinutes, inGridHours.map((s) => asTime(s.minute))) < 0.9) return [];
+  return stand.filter((s) => !hours.has(hourOf(s.minute))).map((s) => s.t).sort((a, b) => a - b);
+}

@@ -7,7 +7,7 @@
 // a day per line, stop and direction riders open), it is compared with
 // STB's copy. When fewer than 90% of the departures are within a minute
 // of each other, the line is marked as changed in
-// local-data/stb-gtfs-drift.json and, from the next GTFS refresh (03:00),
+// local-data/stb-gtfs-drift-2.json and, from the next GTFS refresh (03:00),
 // keeps TPBI's trips instead of STB's. A minute either way is not a
 // change: info.stb's weekend grids sometimes differ from the copy by that.
 //
@@ -20,10 +20,11 @@ import { sql } from 'drizzle-orm';
 import { config } from '../config.js';
 import { db } from '../db/client.js';
 import { log } from '../log.js';
-import { sameTimetableShare } from './stbGtfsMerge.js';
+import { sameTimetableShareOnGridHours } from './stbGtfsMerge.js';
 
 export const STB_GTFS_FILE = 'stb-gtfs-2026-12-07.zip';
-const DRIFT_FILE = 'stb-gtfs-drift.json';
+// -2: the first file marked lines whose info.stb grid was only cut off.
+const DRIFT_FILE = 'stb-gtfs-drift-2.json';
 const MIN_SHARE = 0.9;
 
 type Drift = { at: string; lineId: number; stopId: string; share: number };
@@ -80,7 +81,7 @@ export async function checkStbTimetable(lineId: number, stopId: string, gridMinu
     for (const dir of [0, 1]) {
       for (const day of ['monday', 'saturday', 'sunday'] as const) {
         const times = rows.rows.filter((r) => r.direction_id === dir && r[day]).map((r) => r.departure_time);
-        if (times.length > 0) best = Math.max(best, sameTimetableShare(gridMinutes, times));
+        if (times.length > 0) best = Math.max(best, sameTimetableShareOnGridHours(gridMinutes, times));
       }
     }
     if (best >= MIN_SHARE) return;

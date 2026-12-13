@@ -31,6 +31,7 @@ type Release = { version: string; date: string; before?: boolean; changes: Chang
 // English is the key; the Romanian is in lib/i18n.
 const RELEASES: Release[] = [
 { version: '0.6.1', date: '2026-12-10', changes: [
+  { icon: 'clock', added: 1, text: 'Fixed: from about 1 pm until late evening, stops showed only the vehicles tracked live, without the times from the timetable. STB’s site now sends only part of each day’s timetable, so OpenTB fills in the missing hours from STB’s own timetable data.' },
   { icon: 'phone', admin: true, text: 'One passkey is enough. On a computer, sign in with the passkey on your phone: choose the phone in the window that opens, then confirm on the phone.' },
   { icon: 'phone', admin: true, text: 'OpenTB now accepts admin changes only from its own page, port included, so other apps at the same server address cannot pose as it. If you run your own server, pass the port on to OpenTB (nginx: proxy_set_header Host $http_host;).' },
   { icon: 'snow', text: 'Fixed: in Firefox, the list of AC or heating reports could open too high, with its title cut off and the tab bar showing below it.' },

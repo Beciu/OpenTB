@@ -14,6 +14,7 @@ import {
 } from '../services/gtfs.js';
 import { getTimetable, localMidnightUnixForYmd, todayLocalYmd } from '../services/istbTimetableSync.js';
 import { gtfsStandIns } from '../services/stopCatalog.js';
+import { fillGridGaps } from '../services/stbGtfsMerge.js';
 import { getGtfsScheduleTimes } from '../services/gtfsArrivals.js';
 import { db } from '../db/client.js';
 import { routes as routesTable, routePolyline as routePolylineTable } from '../db/schema.js';
@@ -837,17 +838,30 @@ routesRouter.get('/routes/:routeId/timetable', async (c) => {
       degraded = tt.degraded;
     }
   }
-  if (hours.length === 0 && stop) {
+  // GTFS's timetable for today: 03:00 to 03:00, so tonight's run past
+  // midnight is today's and last night's is not.
+  const gtfsToday = async () => {
     const children = onInfoStb ? await gtfsStandIns(stop.stop_id) : await getChildPlatformStopIds(stop.stop_id);
-    // 03:00 to 03:00: tonight's run past midnight is today's, last
-    // night's is not.
     const dayStart = localMidnightUnixForYmd(date) + 3 * 3600;
     const times = new Set<number>();
     for (const id of children.length > 0 ? children : [stop.stop_id]) {
       for (const t of await getGtfsScheduleTimes(id, r.routeId, dir, dayStart, dayStart + 86_400 - 1)) times.add(t);
     }
-    for (const t of [...times].sort((a, b) => a - b)) {
-      const [hh, mm] = HOUR_FMT.format(new Date(t * 1000)).split(':').map((x) => parseInt(x, 10));
+    return [...times];
+  };
+  const hhmm = (t: number) => HOUR_FMT.format(new Date(t * 1000)).split(':').map((x) => parseInt(x, 10));
+  if (hours.length > 0) {
+    // A cut-off info.stb grid: GTFS fills the hours it lacks.
+    const stand = (await gtfsToday()).map((t) => { const [hh, mm] = hhmm(t); return { t, minute: hh * 60 + mm }; });
+    const gridMinutes = hours.flatMap((h) => h.minutes.map((m) => h.hour * 60 + m));
+    for (const t of fillGridGaps(gridMinutes, stand)) {
+      const [hh, mm] = hhmm(t);
+      hours.push({ hour: hh, minutes: [mm] });
+    }
+  }
+  if (hours.length === 0 && stop) {
+    for (const t of (await gtfsToday()).sort((a, b) => a - b)) {
+      const [hh, mm] = hhmm(t);
       const last = hours.at(-1);
       if (last && last.hour === hh) { if (!last.minutes.includes(mm)) last.minutes.push(mm); }
       else hours.push({ hour: hh, minutes: [mm] });

@@ -29,6 +29,7 @@ import { makeSingleFlight } from './singleFlight.js';
 import { fetchWithBackoff } from './stbInfo.js';
 import { dayTypeOf, type DayType } from './dayType.js';
 import { checkStbTimetable } from './stbGtfs.js';
+import { fillGridGaps } from './stbGtfsMerge.js';
 
 const decoder = new TextDecoder('utf8');
 
@@ -243,6 +244,9 @@ export async function timetableTimesInWindow(
 ): Promise<number[]> {
   const today = tt.degraded ? todayLocalYmd() : tt.cachedAtDate;
   const out = new Set(projectGridOnDay(tt.payload, today, fromUnix, toUnix));
+  for (const t of await gapsFilled(lineId, stopId, direction, tt.payload, today, gtfsFor)) {
+    if (t >= fromUnix && t <= toUnix) out.add(t);
+  }
   // The following days the window reaches (DST days are 23 or 25 hours
   // long, hence each midnight re-derived from the date 36 h on).
   let day = today;
@@ -277,7 +281,10 @@ async function wholeDay(
   const kept = await readCached(lineId, stopId, direction, dayTypeOf(day));
   let times: number[];
   if (kept && kept.payload.hours.length > 0) {
-    times = projectGridOnDay(kept.payload, day, start, end);
+    times = [...new Set([
+      ...projectGridOnDay(kept.payload, day, start, end),
+      ...await gapsFilled(lineId, stopId, direction, kept.payload, day, gtfsFor),
+    ])].sort((a, b) => a - b);
   } else {
     times = gtfsFor ? await gtfsFor(start, end) : [];
     if (times.length === 0) {
@@ -286,6 +293,34 @@ async function wholeDay(
       if (!gtfsKnowsIt) times = projectGridOnDay(tt.payload, day, start, end);
     }
   }
+  if (dayCache.size > 5_000) dayCache.clear();
+  dayCache.set(key, { at: Date.now(), times });
+  return times;
+}
+
+// info.stb's grid can be cut off (since December 2026 it often stops at
+// 12:59, keeping only the last departure after that): the departures the
+// GTFS stand-in has in the hours missing, when it agrees with the hours
+// the grid has (services/stbGtfsMerge fillGridGaps). Once per 10 minutes
+// a day, like wholeDay.
+async function gapsFilled(
+  lineId: number,
+  stopId: string,
+  direction: 0 | 1,
+  grid: TimetableGrid,
+  day: string,
+  gtfsFor?: (fromUnix: number, toUnix: number) => Promise<number[]>,
+): Promise<number[]> {
+  if (!gtfsFor || grid.hours.length === 0) return [];
+  const key = `fill|${lineId}|${stopId}|${direction}|${day}|${grid.hours.length}`;
+  const hit = dayCache.get(key);
+  if (hit && Date.now() - hit.at < DAY_CACHE_MS) return hit.times;
+  const start = localMidnightUnixForYmd(day);
+  const end = localMidnightUnixForYmd(ymdOf(start + 36 * 3600)) - 1;
+  const gridMinutes = grid.hours.flatMap((row) =>
+    row.minutes.map((m) => parseInt(row.hour, 10) * 60 + parseInt(m, 10))).filter(Number.isFinite);
+  const stand = (await gtfsFor(start, end)).map((t) => ({ t, minute: Math.floor(((t + offsetSecAt(t)) % 86_400) / 60) }));
+  const times = fillGridGaps(gridMinutes, stand);
   if (dayCache.size > 5_000) dayCache.clear();
   dayCache.set(key, { at: Date.now(), times });
   return times;
