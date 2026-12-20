@@ -85,6 +85,9 @@ export type UpcomingEntry = {
   // Schedule entries: fleet number of the vehicle waiting at the start of
   // the route for this trip (see markWaitingAtTerminus).
   waiting_fleet?: string;
+  // Live entries with no time: the vehicle stands at the start of the
+  // route, waiting out its layover (see markWaitingAtTerminus).
+  waiting?: true;
   // Vehicle position. Only present on live entries when the caller
   // requested positions via `?with_positions=true`. Schedule entries
   // never have these. Coordinate convention matches `Stop.stop_lat` /
@@ -137,6 +140,56 @@ type UpcomingOptions = {
   | { mode: 'window'; fromUnix: number; toUnix: number }
 );
 
+async function lineShape(routeId: string, dir: 0 | 1): Promise<readonly LatLon[] | null> {
+  const cached = await getCachedPolyline(routeId, dir);
+  if (cached) return cached;
+  const dirs = await getDirectionShapesForRoute(routeId);
+  const shapeId = dir === 0 ? dirs.tour : dirs.retour;
+  return shapeId ? await getShape(shapeId) : null;
+}
+
+// Lines info.stb does not list at a stop get only their timetable there
+// (routes/stops). Most of them start at that stop, and info.stb lists them
+// only as arriving: 627 at M Nicolae Teclu. The vehicles waiting to leave
+// are still worth showing, so they are added the same way as on a live
+// line (markWaitingAtTerminus). Returns the list with them in front.
+export async function waitingAtStart(
+  upcoming: UpcomingEntry[],
+  stopPos: LatLon,
+  ctx: Pick<LineCtx, 'infoStbId' | 'cls' | 'direction'>,
+  routeId: string,
+  options: Pick<UpcomingOptions, 'wantsPositions' | 'datasetByThId'>,
+): Promise<UpcomingEntry[]> {
+  if (!upstreamHealth.isHealthy('info_stb') || (ctx.direction !== 0 && ctx.direction !== 1)) return upcoming;
+  const dir = ctx.direction as 0 | 1;
+  const shape = await lineShape(routeId, dir);
+  if (!shape || shape.length < 2) return upcoming;
+  const vehicles = await fetchVehicles(ctx.infoStbId, dir).catch(() => null);
+  if (!vehicles) return upcoming;
+  const out = [...upcoming];
+  await markWaitingAtTerminus(out, shape, vehicles, null, stopPos, { ...ctx, upstreamLiveEtas: null, stepFreeBySec: new Map() }, options);
+  return out;
+}
+
+// What every live entry says about its vehicle, whatever its time.
+async function vehicleFields(v: StbVehicle, options: Pick<UpcomingOptions, 'wantsPositions' | 'datasetByThId'>) {
+  const fleetNum = parseInt(v.fleet, 10);
+  const info = await lookupVehicle(Number.isFinite(fleetNum) ? fleetNum : null);
+  const ac = await resolveAc(Number.isFinite(fleetNum) ? fleetNum : null, info);
+  const ds = options.datasetByThId?.get(v.fleet);
+  const plate = getPlate(ds) ?? knownPlate(v.fleet);
+  return {
+    fleet: v.fleet,
+    model: info.model,
+    passenger_sensor: resolvePassengerSensor(info),
+    on_board: getOnBoard(ds),
+    ac,
+    ...(plate ? { plate } : {}),
+    ...stepFreeField(v.fleet),
+    ...(options.wantsPositions ? { lat: v.lat, lon: v.lon } : {}),
+  };
+}
+
 // Live ETAs are predictions for vehicles in motion right now. They're
 // meaningless for a future window — if the caller's `from` is more than
 // LIVE_WINDOW_SLACK_S past "now," we skip live entirely and serve
@@ -179,12 +232,7 @@ export async function computeUpcomingForLine(
     // The route as info.stb draws it today (what the map shows), else
     // the GTFS shape. See getCachedPolyline for why GTFS alone isn't
     // enough.
-    let shape: readonly LatLon[] | null = await getCachedPolyline(route.routeId, ctx.direction as 0 | 1);
-    if (!shape) {
-      const dirs = await getDirectionShapesForRoute(route.routeId);
-      const shapeId = ctx.direction === 0 ? dirs.tour : dirs.retour;
-      shape = shapeId ? await getShape(shapeId) : null;
-    }
+    const shape = await lineShape(route.routeId, ctx.direction as 0 | 1);
     if (shape && shape.length >= 2) {
       // Null when the fetch failed (even after stbInfo's stale-list
       // fallback): an unknown vehicle list must not be read as "the
@@ -306,7 +354,7 @@ export async function computeUpcomingForLine(
   }
 
   if (liveShape && liveVehicles) {
-    await markWaitingAtTerminus(upcoming, liveShape, liveVehicles, liveProfile, stopPos, ctx);
+    await markWaitingAtTerminus(upcoming, liveShape, liveVehicles, liveProfile, stopPos, ctx, options);
     markUnseen(upcoming, liveShape, liveProfile, stopPos);
   }
 
@@ -448,11 +496,6 @@ async function returningVehicles(
     const t = Math.max(etaEstimate.roundLikeInfoStb(fromStartEst.seconds + rest.seconds), floor);
     if (t > horizonEnd) break;
     floor = t + RETURN_MIN_GAP_S;      // and two of them may not share a minute either
-    const fleetNum = parseInt(v.fleet, 10);
-    const info = await lookupVehicle(Number.isFinite(fleetNum) ? fleetNum : null);
-    const ac = await resolveAc(Number.isFinite(fleetNum) ? fleetNum : null, info);
-    const ds = options.datasetByThId?.get(v.fleet);
-    const plate = getPlate(ds) ?? knownPlate(v.fleet);
     carried.set(`${ctx.infoStbId}:${ctx.direction}:${v.fleet}`, Date.now());
     out.push({
       arriving_time: t,
@@ -460,15 +503,8 @@ async function returningVehicles(
       is_live: true,
       eta_source: 'estimate',
       returning: true,
-      fleet: v.fleet,
-      model: info.model,
-      passenger_sensor: resolvePassengerSensor(info),
-      on_board: getOnBoard(ds),
-      ac,
-      ...(plate ? { plate } : {}),
-      ...stepFreeField(v.fleet),
+      ...await vehicleFields(v, options),
       distance_m: Math.round(distance),
-      ...(options.wantsPositions ? { lat: v.lat, lon: v.lon } : {}),
     });
   }
   return out;
@@ -530,22 +566,16 @@ async function markWaitingAtTerminus(
   profile: etaEstimate.RunProfile | null,
   stopPos: LatLon,
   ctx: LineCtx,
+  options: Pick<UpcomingOptions, 'wantsPositions' | 'datasetByThId'>,
 ): Promise<void> {
   const fromStart = distanceAlongShape(shape[0], stopPos, shape);
   if (typeof fromStart !== 'number' || fromStart > WAIT_NEAR_M) return;
-  // A row sooner than the drive from the terminus can't be the waiting
-  // vehicle's trip: it belongs to one already on its way (or late). Two
-  // minutes' slack for a driver who goes faster than planned.
-  const run = (profile ? etaEstimate.plannedRun(profile, fromStart) : null) ?? fromStart / WAIT_FALLBACK_MS;
-  const rows = upcoming.filter((u) => !u.is_live && u.arriving_time != null
-    && u.arriving_time >= run - WAIT_RUN_SLACK_S && u.arriving_time <= WAIT_ROW_MAX_S);
-  if (rows.length === 0) return;
   const dir = ctx.direction as 0 | 1;
   const other = await fetchVehicles(ctx.infoStbId, dir === 0 ? 1 : 0).catch(() => [] as StbVehicle[]);
   const timed = new Set(upcoming.filter((u) => u.is_live && u.arriving_time != null).map((u) => u.fleet));
   const now = Date.now();
   const seen = new Set<string>();
-  const waiting: Array<{ fleet: string; since: number }> = [];
+  const waiting: Array<{ v: StbVehicle; fleet: string; since: number }> = [];
   for (const v of [...vehicles, ...other]) {
     if (!v.fleet || timed.has(v.fleet) || seen.has(v.fleet)) continue;
     if (haversine([v.lat, v.lon], shape[0]) > WAIT_AT_START_M) continue;
@@ -553,11 +583,36 @@ async function markWaitingAtTerminus(
     const key = `${ctx.infoStbId}:${dir}:${v.fleet}`;
     const since = waitingSince.get(key)?.since ?? now;
     waitingSince.set(key, { since, last: now });
-    waiting.push({ fleet: v.fleet, since });
+    waiting.push({ v, fleet: v.fleet, since });
   }
   // Forget vehicles not seen waiting for a while (they left, or went to the depot).
   for (const [k, w] of waitingSince) if (now - w.last > WAIT_FORGET_MS) waitingSince.delete(k);
   waiting.sort((a, b) => a.since - b.since);
+  // Each waiting vehicle is also listed as itself, with no time, so the map
+  // can draw it where it stands. Without this it vanished for its whole
+  // layover (627, M Nicolae Teclu, 2026-12-20: bus 6241 stood there for
+  // minutes and the stop's map showed no bus). Placed after the other live
+  // entries, so the per-line cut never drops it.
+  let at = upcoming.findIndex((u) => !u.is_live);
+  if (at < 0) at = upcoming.length;
+  for (const { v } of waiting) {
+    const listed = upcoming.find((u) => u.is_live && u.fleet === v.fleet);
+    if (listed) { listed.waiting = true; continue; }
+    upcoming.splice(at++, 0, {
+      arriving_time: null,
+      arriving_unix: null,
+      is_live: true,
+      waiting: true,
+      ...await vehicleFields(v, options),
+      distance_m: Math.round(fromStart),
+    });
+  }
+  // A row sooner than the drive from the terminus can't be the waiting
+  // vehicle's trip: it belongs to one already on its way (or late). Two
+  // minutes' slack for a driver who goes faster than planned.
+  const run = (profile ? etaEstimate.plannedRun(profile, fromStart) : null) ?? fromStart / WAIT_FALLBACK_MS;
+  const rows = upcoming.filter((u) => !u.is_live && u.arriving_time != null
+    && u.arriving_time >= run - WAIT_RUN_SLACK_S && u.arriving_time <= WAIT_ROW_MAX_S);
   for (let i = 0; i < Math.min(rows.length, waiting.length); i++) rows[i].waiting_fleet = waiting[i].fleet;
 }
 
@@ -766,7 +821,13 @@ async function addLiveEntries(
   // entirely is usually not on its way yet: the night buses wait at the
   // Piata Unirii hub, 76 m from the stop, for their synchronised departure
   // (2026-09-26), and an estimate would call them "now" for half an hour.
-  const canEstimate = (ctx.upstreamLiveEtas?.length ?? 0) > 0;
+  // Except where this direction ends: info.stb gives no times there at all,
+  // and a vehicle on this direction's list is plainly coming in to finish
+  // (627, M Nicolae Teclu, 2026-12-20: bus 4663 drove its last 1.5 km
+  // unseen on the stop's list and map).
+  const toEnd = distanceAlongShape(stopPos, shape[shape.length - 1], shape);
+  const atLineEnd = typeof toEnd === 'number' && toEnd <= TERMINUS_M;
+  const canEstimate = (ctx.upstreamLiveEtas?.length ?? 0) > 0 || atLineEnd;
 
   let lastEta = -Infinity;
   for (let i = 0; i < filtered.length; i++) {
@@ -790,11 +851,6 @@ async function addLiveEntries(
       }
     }
     if (arriving_time != null) lastEta = Math.max(lastEta, arriving_time);
-    const fleetNum = parseInt(v.fleet, 10);
-    const info = await lookupVehicle(Number.isFinite(fleetNum) ? fleetNum : null);
-    const ac = await resolveAc(Number.isFinite(fleetNum) ? fleetNum : null, info);
-    const ds = options.datasetByThId?.get(v.fleet);
-    const plate = getPlate(ds) ?? knownPlate(v.fleet);
     const arriving_unix = arriving_time != null ? nowUnix + arriving_time : null;
     const model = modelEtas[i];
     const entry: UpcomingEntry = {
@@ -803,15 +859,8 @@ async function addLiveEntries(
       is_live: true,
       ...(eta_source ? { eta_source } : {}),
       ...(model != null ? { eta_model: model } : {}),
-      fleet: v.fleet,
-      model: info.model,
-      passenger_sensor: resolvePassengerSensor(info),
-      on_board: getOnBoard(ds),
-      ac,
-      ...(plate ? { plate } : {}),
-      ...stepFreeField(v.fleet),
+      ...await vehicleFields(v, options),
       distance_m: Math.round(filtered[i].distance),
-      ...(options.wantsPositions ? { lat: v.lat, lon: v.lon } : {}),
     };
     if (beyond) pastWindow.add(entry);
     upcoming.push(entry);

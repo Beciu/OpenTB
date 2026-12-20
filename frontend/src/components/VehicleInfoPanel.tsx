@@ -24,6 +24,8 @@ export type VehicleArrival = {
   distance_m: number | null;
   eta_source?: 'info_stb' | 'estimate';
   returning: boolean;
+  // Standing at the start of the route; when it leaves is not known.
+  waiting?: boolean;
 };
 
 export type VehicleInfo = {
@@ -129,7 +131,7 @@ export function VehicleInfoPanel({
               ? new Date(a.arriving_unix * 1000).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Bucharest' })
               : null;
             const tag = a?.eta_source === 'estimate' ? ` · ${t(a.returning ? 'on its way back' : 'estimated')}` : '';
-            const when = a && a.arriving_time != null ? `${t(formatEta(a.arriving_time, { compact: true }))}${clock ? ` (${clock})` : ''}${tag}` : '—';
+            const when = a?.waiting ? t('Waiting at the terminus') : a && a.arriving_time != null ? `${t(formatEta(a.arriving_time, { compact: true }))}${clock ? ` (${clock})` : ''}${tag}` : '—';
             const dist = a?.distance_m != null
               ? (a.distance_m <= 30 ? t('At the stop') : t('{distance} away', { distance: lang === 'ro' ? formatDistance(a.distance_m).replace('.', ',') : formatDistance(a.distance_m) }))
               : '—';

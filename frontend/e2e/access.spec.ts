@@ -1,18 +1,17 @@
 import { test, expect, type Page } from '@playwright/test';
-import { readFileSync } from 'node:fs';
+import { SEEN_ID } from './seenId';
 
 // Who may use the server (components/AccessGate, AccessAdmin): a new
 // device types a user invite, a device asked for a new name reads the
 // admin's message and gives one, and admins make invites and keys.
 // The server is faked.
 
-const VERSION = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version as string;
 
 async function seen(page: Page, name = '') {
   await page.addInitScript(([v, n]) => {
     localStorage.setItem('opentb-whats-new-seen', v);
     if (n) localStorage.setItem('opentb-settings', JSON.stringify({ state: { deviceName: n, deviceNameConfirmed: true }, version: 1 }));
-  }, [VERSION, name] as const);
+  }, [SEEN_ID, name] as const);
 }
 
 test('a new device joins with an invite link', async ({ page }, info) => {

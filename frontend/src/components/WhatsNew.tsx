@@ -34,6 +34,7 @@ const RELEASES: Release[] = [
   { icon: 'snow', text: 'Until the end of January, light snow falls over the app. Shake your phone for a snow globe. You can turn the snow off in Settings, Appearance.' },
   { icon: 'phone', text: 'A new device now needs an invite from one of the server’s admins: a code, or a link with the code in it. Devices that already use the server keep working.' },
   { icon: 'phone', text: 'An admin can ask for a new name for your device, with a message. Until you give one, OpenTB shows only that message.' },
+  { icon: 'bus', added: 1, text: 'A vehicle waiting at the end of its line now stays on the stop’s map, where it stands. One coming in to the end of its line gets an arrival time too.' },
   { icon: 'bus', text: 'The map’s search finds vehicles too. Type the number painted on a vehicle, and its line opens with the vehicle on the map.' },
 ] },
 { version: '0.6.1', date: '2026-12-10', changes: [
@@ -394,11 +395,15 @@ function listed(r: Release): Change[] {
 export function Changelog() {
   const t = useT();
   const locale = useLocale();
+  // Lines for admins show only to admins, as in What's new.
+  const admin = useIsAdmin();
   const day = (iso: string) => new Date(`${iso}T12:00:00`).toLocaleDateString(locale, { day: 'numeric', month: 'long', year: 'numeric' });
   return (
     <div className="space-y-4">
       <p className="px-1 text-[13px] text-[color:var(--color-text-2)]">{t('Every change to OpenTB since the first version, newest first.')}</p>
       {[...RELEASES, ...HISTORY].map((r) => {
+        const changes = listed(r).filter((c) => admin || !c.admin);
+        if (changes.length === 0) return null;
         const title = r.before ? t('Before version {v}', { v: r.version }) : t('Version {v}', { v: r.version });
         return (
           <section key={title} aria-label={title} className="card px-4 py-3">
@@ -409,7 +414,7 @@ export function Changelog() {
               </span>
             </h3>
             <ul className="space-y-2.5">
-              {listed(r).map((c) => (
+              {changes.map((c) => (
                 <li key={c.text} className="flex items-start gap-3">
                   <span className="shrink-0 w-8 h-8 grid place-items-center rounded-full bg-[color:var(--color-primary-soft)] text-[color:var(--color-primary-text)]">
                     <ChangeIcon icon={c.icon} />

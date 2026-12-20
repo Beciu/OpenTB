@@ -448,6 +448,9 @@ const RO: Record<string, string> = {
   'Live': 'În timp real',
   'Scheduled': 'Programat',
   'A bus is waiting at the terminus': 'Un autobuz așteaptă la capătul liniei',
+  'Waiting at the terminus': 'Așteaptă la capătul liniei',
+  'A vehicle waiting at the end of its line now stays on the stop’s map, where it stands. One coming in to the end of its line gets an arrival time too.':
+    'Un vehicul care așteaptă la capătul liniei rămâne acum pe harta stației, acolo unde stă. Un vehicul care vine spre capătul liniei are acum și el o oră de sosire.',
   'A tram is waiting at the terminus': 'Un tramvai așteaptă la capătul liniei',
   'A trolleybus is waiting at the terminus': 'Un troleibuz așteaptă la capătul liniei',
   'Metro train': 'Tren de metrou',

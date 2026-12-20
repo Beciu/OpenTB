@@ -164,6 +164,9 @@ export type UpcomingEntry = {
   // Schedule entries: fleet number of the vehicle waiting at the start of
   // the route to make this trip. When it leaves is not known.
   waiting_fleet?: string;
+  // Live entries with no time: the vehicle stands at the start of the
+  // route, waiting out its layover. The map draws it where it stands.
+  waiting?: true;
   // Live entries: a vehicle finishing the other direction, due here once it
   // turns round (OpenTB's estimate, the soonest it can come).
   returning?: true;

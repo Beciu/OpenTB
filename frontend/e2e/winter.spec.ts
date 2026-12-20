@@ -1,8 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
-import { readFileSync } from 'node:fs';
+import { SEEN_ID } from './seenId';
 
-// What's New stays closed once this version was seen.
-const VERSION = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version as string;
 
 // Winter 2026/27: light snow over the app and a snow globe on a shake
 // (components/Snowfall), and vehicles found by number in the map's search
@@ -11,7 +9,7 @@ const VERSION = JSON.parse(readFileSync(new URL('../package.json', import.meta.u
 const inSeason = Date.now() < Date.parse('2027-02-01T00:00:00+02:00');
 
 async function open(page: Page, path: string) {
-  await page.addInitScript((v) => localStorage.setItem('opentb-whats-new-seen', v), VERSION);
+  await page.addInitScript((v) => localStorage.setItem('opentb-whats-new-seen', v), SEEN_ID);
   await page.goto(path);
   const name = page.getByPlaceholder(/phone/i);
   await name.waitFor({ timeout: 5000 }).catch(() => {});

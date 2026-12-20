@@ -19,6 +19,7 @@ import { fetchStopArrivals, type StopArrivalsRaw } from '../services/stbInfo.js'
 import { getGtfsArrivalsForStop, getGtfsScheduleTimes } from '../services/gtfsArrivals.js';
 import {
   computeUpcomingForLine,
+  waitingAtStart,
   ctxFromInfoStbLine,
   getRouteByInfoStbId,
   type UpcomingEntry,
@@ -701,14 +702,20 @@ stopsRouter.get('/stops/:stopId/arrivals', async (c) => {
       }
     }
 
-    // No live overlay here. info.stb doesn't list these lines at this
-    // stop, so it gives no ETA to pair with their vehicles, and without
-    // one no vehicle may be timed (see canEstimate in stopUpcoming): the
-    // /vehicles call came back with nothing the app could show. Across
-    // 119 stops every such line either starts or ends at the stop, and
-    // the vehicles seen heading in with no ETA were buses running out
-    // of service to their terminus. So these lines list their timetable.
-    let vehiclesUpcoming: UpcomingEntry[] = istbScheduleEntries;
+    // No timed live vehicles here. info.stb doesn't list these lines at
+    // this stop, so it gives no ETA to pair with their vehicles, and
+    // without one no vehicle may be timed (see canEstimate in
+    // stopUpcoming): the /vehicles call came back with nothing the app
+    // could show. Across 119 stops every such line either starts or ends
+    // at the stop, and the vehicles seen heading in with no ETA were buses
+    // running out of service to their terminus. So these lines list their
+    // timetable, plus the vehicles waiting at the start of the line to
+    // make it (waitingAtStart): 627 at M Nicolae Teclu, where a bus stood
+    // for minutes and the stop showed none.
+    let vehiclesUpcoming: UpcomingEntry[] = wantsInfoStb
+      ? await waitingAtStart(istbScheduleEntries, stopPos, { infoStbId: g.info_stb_line_id, cls: g.class, direction: g.direction_id }, g.route_id, { wantsPositions, datasetByThId })
+        .catch(() => istbScheduleEntries)
+      : istbScheduleEntries;
 
     // Drop empty mode-A lines. Unlike mode-B (where the group exists
     // only if GTFS had an upcoming arrival), route_stops-driven mode-A
