@@ -16,9 +16,12 @@ import { ApiStatusPage } from '../components/ApiStatus';
 import { FeedbackForm, FeedbackList } from '../components/Feedback';
 import { useAdminMe } from '../lib/admin';
 import { AdminPeople } from '../components/AdminPeople';
+import { AccessAdmin } from '../components/AccessAdmin';
 import { DeviceMessageAdmin } from '../components/DeviceMessages';
 import { UnknownVehicles } from '../components/UnknownVehicles';
 import { Changelog } from '../components/WhatsNew';
+import { askMotionPermission, motionNeedsPermission } from '../components/Snowfall';
+import { snowSeason } from '../lib/snowSeason';
 
 type HorizonOpt = '1800' | '3600' | '7200' | '14400' | '28800';
 
@@ -74,6 +77,7 @@ const SEARCH: Array<{ page: PageId; title: string; kw?: string }> = [
   { page: 'map', title: 'Weather hours', kw: 'weather forecast vremea meteo' },
   { page: 'appearance', title: 'Theme', kw: 'dark light amoled black mode tema intunecat' },
   { page: 'appearance', title: 'Language', kw: 'english romanian romana engleza limba auto automat system phone sistem device' },
+  { page: 'appearance', title: 'Snow', kw: 'snow globe shake winter christmas zapada ninsoare ninge glob scutura iarna craciun' },
   { page: 'appearance', title: 'App logo', kw: 'icon home screen logo pictograma' },
   { page: 'admins', title: 'Admins', kw: 'owner link code administrator administratori cod' },
   { page: 'device', title: 'Device name', kw: 'phone name this device nume dispozitiv telefon' },
@@ -348,6 +352,8 @@ function PageIcon({ name, tint, bare = false }: { name: string; tint: string; ba
 // One settings page (/settings/<page>): the rows of one category.
 function SettingsSection({ page }: { page: PageId }) {
   const t = useT();
+  // Admins page: invites and keys (AccessAdmin) once signed in.
+  const adminMe = useAdminMe();
   const {
     arrivalsSource, setArrivalsSource,
     vehiclesPerLine, setVehiclesPerLine,
@@ -364,7 +370,10 @@ function SettingsSection({ page }: { page: PageId }) {
     cardAllDetails, setCardAllDetails,
     language, setLanguage,
     theme, setTheme,
+    snow, setSnow,
   } = useSettings();
+  // iPhone: whether shaking may make a snow globe (asked from a tap).
+  const [motion, setMotion] = useState<'ask' | 'granted' | 'denied'>('ask');
   // Set once the logo is changed here, to offer the app's restart button.
   const [logoChanged, setLogoChanged] = useState(false);
   const weatherFit = useWeatherFit((s) => s.fit);
@@ -466,6 +475,30 @@ function SettingsSection({ page }: { page: PageId }) {
               ]}
             />
           </Row>
+          {snowSeason() && (
+            <Row
+              title={t('Snow')}
+              description={t('Light snow falls over the app until the end of January. Shake your phone for a snow globe.')}
+              note={motion === 'denied' ? t('Shaking isn’t allowed. You can allow motion for this site in Safari’s settings.') : undefined}
+            >
+              <div className="flex items-center gap-3">
+                {snow && motionNeedsPermission() && motion !== 'granted' && (
+                  <button
+                    type="button"
+                    onClick={() => { void askMotionPermission().then((ok) => setMotion(ok ? 'granted' : 'denied')); }}
+                    className="
+                      min-h-[36px] px-4 rounded-full
+                      bg-[color:var(--color-canvas-2)] border border-[color:var(--color-line)]
+                      text-[12px] font-semibold text-[color:var(--color-text-1)]
+                    "
+                  >
+                    {t('Allow shaking')}
+                  </button>
+                )}
+                <Toggle value={snow} onChange={setSnow} />
+              </div>
+            </Row>
+          )}
           <Row
             title={t('App logo')}
             description={t(LOGO_HELP[logoHelp()])}
@@ -675,7 +708,12 @@ function SettingsSection({ page }: { page: PageId }) {
         </Group>
       )}
       {page === 'changelog' && <Changelog />}
-      {page === 'admins' && <AdminPeople />}
+      {page === 'admins' && (
+        <>
+          <AdminPeople />
+          {adminMe.admin && <div className="mt-5"><AccessAdmin /></div>}
+        </>
+      )}
       {page === 'infostb' && <ThrottleLog />}
       {page === 'apis' && <ApiStatusPage />}
       {page === 'feedback' && <FeedbackList />}

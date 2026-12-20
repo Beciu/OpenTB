@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  confirmDeviceCleanup, deleteSentMessage, fetchAdminDeviceList, fetchMessageMedia, fetchMyMessages, fetchSentMessages,
+  askRename, confirmDeviceCleanup, deleteSentMessage, fetchAdminDeviceList, fetchMessageMedia, fetchMyMessages, fetchSentMessages,
   keepDevice, markMessageSeen, sendDeviceMessage, type AdminDevice, type DeviceCleanup, type InboxMessage, type SentMessage,
 } from '../api';
 import { KIND_LABEL } from '../lib/admin';
@@ -115,6 +115,9 @@ export function DeviceMessageAdmin() {
   const [text, setText] = useState('');
   const [media, setMedia] = useState<File | null>(null);
   const [push, setPush] = useState(true);
+  // Ask for a new name instead: the text is the reason, shown on the
+  // device, which can't use OpenTB until it gives one (components/AccessGate).
+  const [rename, setRename] = useState(false);
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
   const picker = useRef<HTMLInputElement>(null);
@@ -137,10 +140,21 @@ export function DeviceMessageAdmin() {
   const chosen = members.filter((d) => !left.has(d.id));
   const target = chosen.length ? { name: to, push: chosen.some((d) => d.push) } : null;
   const tooBig = !!media && media.size > MAX_MEDIA_BYTES;
-  const canSend = !!target && (text.trim() || media) && !tooBig && !busy;
+  const canSend = !!target && !busy && (rename ? !!text.trim() : (text.trim() || media) && !tooBig);
   const send = async () => {
     if (!canSend || !target) return;
     setBusy(true); setResult(null);
+    if (rename) {
+      try {
+        for (const d of chosen) await askRename(d.id, text.trim());
+        setText(''); setRename(false);
+        setResult({ ok: true, text: t('Asked {name} for a new name. It can’t use OpenTB until it gives one.', { name: target.name }) });
+      } catch {
+        setResult({ ok: false, text: t('Couldn’t send. Try again.') });
+      }
+      setBusy(false);
+      return;
+    }
     try {
       let notified = 0;
       for (const d of chosen) notified += (await sendDeviceMessage(d.id, text.trim(), media, push && d.push)).notified;
@@ -221,11 +235,19 @@ export function DeviceMessageAdmin() {
           onChange={(e) => { setText(e.target.value.slice(0, MAX_TEXT)); setResult(null); }}
           rows={3}
           maxLength={MAX_TEXT}
-          placeholder={t('Your message (optional with a picture)')}
+          placeholder={rename ? t('Why it needs a new name (shown on the device)') : t('Your message (optional with a picture)')}
           aria-label={t('Message')}
           className={`${field} p-3 resize-y`}
         />
-        {media && (
+        <label className="flex items-start gap-2 text-[13px] text-[color:var(--color-text-1)] cursor-pointer">
+          <input type="checkbox" checked={rename} onChange={(e) => { setRename(e.target.checked); setResult(null); }}
+            className="mt-0.5 w-4 h-4 accent-[color:var(--color-primary)]" />
+          <span>
+            {t('Ask for a new name')}
+            <span className="block text-[12px] text-[color:var(--color-text-3)]">{t('The device shows your message and can’t use OpenTB until it gives a different name.')}</span>
+          </span>
+        </label>
+        {!rename && media && (
           <div className="flex items-center gap-3 rounded-[12px] bg-[color:var(--color-canvas-2)] p-2">
             {preview && <img src={preview} alt="" className="w-16 h-16 object-cover rounded-[8px]" />}
             <span className="min-w-0 flex-1">
@@ -238,7 +260,7 @@ export function DeviceMessageAdmin() {
               className="shrink-0 w-9 h-9 rounded-full flex items-center justify-center text-[color:var(--color-text-2)] hover:bg-[color:var(--color-surface-2)]">×</button>
           </div>
         )}
-        <div className="flex flex-wrap items-center gap-3">
+        {!rename && <div className="flex flex-wrap items-center gap-3">
           <input ref={picker} type="file" accept={MEDIA_ACCEPT} className="hidden"
             onChange={(e) => { const f = e.target.files?.[0]; if (f) { setMedia(f); setResult(null); } e.target.value = ''; }} />
           <button type="button" onClick={() => picker.current?.click()}
@@ -250,10 +272,11 @@ export function DeviceMessageAdmin() {
               onChange={(e) => setPush(e.target.checked)} className="w-4 h-4 accent-[color:var(--color-primary)]" />
             {t('Also send a notification')}
           </label>
-        </div>
+        </div>}
         <div className="flex items-center gap-3">
           <p role="status" className={`min-w-0 flex-1 text-[12px] ${result ? (result.ok ? 'text-[color:var(--color-ok)]' : 'text-[color:var(--color-danger)]') : 'text-[color:var(--color-text-3)]'}`}>
             {result ? result.text
+              : rename ? t('It shows full screen on that device, which then can’t use OpenTB until it gives a new name.')
               : target && !target.push ? t('This device has notifications off: the message shows the next time OpenTB opens there.')
                 : t('It shows full screen the next time OpenTB opens on that device.')}
           </p>

@@ -11,6 +11,7 @@
 import { sql } from 'drizzle-orm';
 import { db } from '../db/client.js';
 import { log } from '../log.js';
+import { seenRunning } from './liveFleet.js';
 
 type Sighting = {
   at: Date;
@@ -113,7 +114,12 @@ export function noteInfoStbVehicles(lineId: number, vehicles: Array<{ fleet: str
     if (v.id != null && /^\d{1,5}$/.test(f)) stbFleetById.set(String(v.id), f);
   }
   infoStbLineName(lineId)
-    .then((line) => { for (const v of vehicles) note(v.fleet.trim(), { line, infoStb: true }); })
+    .then((line) => {
+      for (const v of vehicles) {
+        note(v.fleet.trim(), { line, infoStb: true });
+        if (line) seenRunning(v.fleet, line, 'info_stb');
+      }
+    })
     .catch(() => undefined);
 }
 
@@ -134,6 +140,8 @@ export function noteMobiBusData(entries: BusDataEntry[]): void {
       const fleet = known?.fleet ?? (id != null ? stbFleetById.get(String(id)) : undefined);
       if (fleet) {
         note(fleet, { line, plate: plate ?? known?.plate ?? null, mobi: true });
+        // A position on a trip: running now (the dataset lists parked ones too).
+        if (line) seenRunning(fleet, line, 'mobi');
         continue;
       }
       // Another company's bus (not agency 1, STB) with no fleet number

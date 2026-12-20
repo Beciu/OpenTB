@@ -8,6 +8,8 @@ import { SimpleHome } from './SimpleHome';
 import { HEAT_PATH } from './AcBadge';
 import { useSettings } from '../store';
 import { useClimate } from '../lib/climate';
+import { Snowfall } from './Snowfall';
+import { AccessGate } from './AccessGate';
 
 type TabDef = {
   to: string;
@@ -34,6 +36,8 @@ export function Layout() {
         <SimpleHome />
         <DeviceNameGate />
         <DeviceMessageShow />
+        <AccessGate />
+        <Snowfall />
       </div>
     );
   }
@@ -50,6 +54,10 @@ export function Layout() {
       <WhatsNew />
       {/* A message an admin sent this device (a GIF too), on opening. */}
       <DeviceMessageShow />
+      {/* Not let in yet (needs an invite), or asked for a new name. */}
+      <AccessGate />
+      {/* Winter: light snow, and a snow globe when the phone is shaken. */}
+      <Snowfall />
       <nav
         aria-label={t('Primary navigation')}
         className="

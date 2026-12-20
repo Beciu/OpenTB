@@ -54,6 +54,10 @@ import { appUpdateRouter } from './routes/appUpdate.js';
 import { exportsRouter } from './routes/exports.js';
 import { adminsRouter } from './routes/admins.js';
 import { initAdmins } from './services/admins.js';
+import { KEY_HEADER, initAccess } from './services/access.js';
+import { accessGate, accessRouter } from './routes/access.js';
+import { namedDevices } from './services/devices.js';
+import { allSeen } from './services/deviceSeen.js';
 import { fromOwnPage } from './services/admin.js';
 
 // Boot stage gates the API. Until we're `ready`, /api/* returns 503 and
@@ -76,7 +80,7 @@ app.use(
   cors({
     origin: config.corsOrigin,
     allowMethods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
-    allowHeaders: ['Content-Type', DEVICE_HEADER, 'X-OpenTB-Version'],
+    allowHeaders: ['Content-Type', DEVICE_HEADER, 'X-OpenTB-Version', KEY_HEADER],
     maxAge: 600,
   }),
 );
@@ -150,6 +154,10 @@ app.use('/api/*', deviceContext);
 // And which address (middleware/rateLimit): the info.stb queue gives each one a fair share.
 app.use('/api/*', clientContext);
 
+// Who may use the server: a new device needs an invite, a program a key
+// (routes/access).
+app.use('/api/*', accessGate);
+
 // Cap request bodies on mutating endpoints. An AC report is
 // `{vehicleNumber: "1234", status: "broken"}`, so 4 KiB is generous;
 // feedback can carry 10 MB of files (services/feedback), plus the form
@@ -179,6 +187,7 @@ app.route('/api/v1', devicesRouter);
 app.route('/api/v1', appUpdateRouter);
 app.route('/api/v1', exportsRouter);
 app.route('/api/v1', adminsRouter);
+app.route('/api/v1', accessRouter);
 
 // The server's version (backend/package.json), shown in Settings → About.
 // package.json sits next to dist/ in the image and next to src/ in dev.
@@ -308,6 +317,8 @@ async function bootstrap() {
   // When each device was last seen, and the clean-up of the ones gone for good.
   await initDeviceSeen();
   startDeviceCleanup();
+  // Who may use the server; the first time, every device seen so far is let in.
+  await initAccess({ dir: config.localDataDir, existing: [...namedDevices().map((d) => d.id), ...allSeen().keys()] });
 
   // STB auth refresh + GTFS load run before we open /api/*. The frontend
   // expects routes to be present and the alerts classifier needs auth.

@@ -29,6 +29,7 @@ import { startAppUpdates } from './lib/appUpdate';
 import { syncAppIcon, takeDeviceNameFromApp } from './lib/androidApp';
 import { startDeviceNameSync } from './components/DeviceNameDialog';
 import './styles.css';
+import { startAccessWatch } from './lib/access';
 
 // Pull /image-scaling.json before mounting React so the first render
 // of any vehicle marker (or other future scaled image) reads the
@@ -55,6 +56,7 @@ applySettings(useSettings.getState());
 takeDeviceNameFromApp(useSettings.getState().deviceName, (n) => useSettings.getState().setDeviceName(n));
 useSettings.subscribe(applySettings);
 startDeviceNameSync();
+startAccessWatch();
 window.addEventListener('languagechange', () => applySettings(useSettings.getState()));
 startPushSync();
 startAppUpdates();

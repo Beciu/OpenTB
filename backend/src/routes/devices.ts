@@ -41,6 +41,8 @@ import { callerOf, deviceKind } from '../services/admins.js';
 import * as upstreamHealth from '../services/upstreamHealth.js';
 import { outageHistory } from '../services/sourceWatch.js';
 import { unknownModelRuns } from '../services/fleetRegistry.js';
+import { grantDevice, isGranted, noteRenamed } from '../services/access.js';
+import { inviteOnly } from './access.js';
 
 export const devicesRouter = new Hono();
 
@@ -82,6 +84,12 @@ devicesRouter.post('/devices', async (c) => {
   // the address's naming cap too, and a new id takes one handover a day.
   const was = cleanDeviceId(body?.was);
   const handover = !!was && canAlias(was, id);
+  // A device not let in yet names itself with its invite (routes/access),
+  // unless it hands over from an id that was let in (the Android app
+  // taking over from the browser).
+  if (inviteOnly() && !isGranted(id) && !(handover && was && isGranted(was)) && !callerOf(c)) {
+    return c.json({ error: 'INVITE_REQUIRED' }, 403);
+  }
   if (handover) {
     const address = `name:${limitKey(c) ?? '?'}`;
     if (countToday(address) >= MAX_NAMINGS_PER_ADDRESS || countToday(`handover:${id}`) >= 1) {
@@ -90,10 +98,12 @@ devicesRouter.post('/devices', async (c) => {
   }
   if (!chargeNaming(c, id, name)) return c.json({ error: 'DAILY_LIMIT' }, 429);
   nameDevice(id, name);
+  noteRenamed(id, name);
   if (handover && was) {
     addToday(`name:${limitKey(c) ?? '?'}`);
     addToday(`handover:${id}`);
     aliasDevice(was, id);
+    if (isGranted(was)) grantDevice(id, 'handover');
   }
   noteSeen(id);
   return c.body(null, 204);

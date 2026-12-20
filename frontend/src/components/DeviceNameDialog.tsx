@@ -4,6 +4,7 @@ import { useSettings } from '../store';
 import { useBackCloses } from '../lib/backCloses';
 import { forgetPreviousDeviceId, previousDeviceId } from '../lib/deviceId';
 import { useT } from '../lib/i18n';
+import { useAccess } from '../lib/access';
 
 // Every device using OpenTB has a name ("Andrei's phone"). The server
 // keeps it in a file of its own (backend services/devices), never in
@@ -59,7 +60,9 @@ export function suggestedDeviceName(): string {
 export function DeviceNameGate() {
   const name = useSettings((s) => s.deviceName);
   const confirmed = useSettings((s) => s.deviceNameConfirmed);
-  if (confirmed && validDeviceName(name)) return null;
+  // A device not let in yet names itself with its invite (AccessGate).
+  const access = useAccess((s) => s.access);
+  if (access !== 'ok' || (confirmed && validDeviceName(name))) return null;
   return <DeviceNameDialog required />;
 }
 

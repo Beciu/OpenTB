@@ -385,21 +385,37 @@ function AddPerson({ busy, onAdd, t }: { busy: boolean; onAdd: (name: string) =>
 function InviteBox({ shown, onClose }: { shown: Shown; onClose: () => void }) {
   const t = useT();
   const locale = useLocale();
-  const [copied, setCopied] = useState(false);
-  const url = inviteUrl(shown.code);
   const until = new Date(shown.expires_at).toLocaleString(locale, { weekday: 'short', hour: '2-digit', minute: '2-digit' });
   return (
+    <CodeBox
+      value={shown.code}
+      note={t('For {name}. Works once, until {date}. Shown only now.', { name: shown.name, date: until })}
+      copy={inviteUrl(shown.code)}
+      copyLabel={t('Copy the link')}
+      copiedLabel={t('Link copied')}
+      onDone={onClose}
+    />
+  );
+}
+
+/** A new code or key, shown once, with a button that copies it (or its link). Also AccessAdmin's. */
+export function CodeBox({ value, note, copy, copyLabel, copiedLabel, onDone }: {
+  value: string; note: string; copy: string; copyLabel: string; copiedLabel: string; onDone: () => void;
+}) {
+  const t = useT();
+  const [copied, setCopied] = useState(false);
+  return (
     <div className="p-3 rounded-[12px] bg-[color:var(--color-surface-2)] space-y-2">
-      <p className="text-center text-[22px] font-extrabold tracking-[0.12em] tabular-nums text-[color:var(--color-text-1)] select-all">{shown.code}</p>
-      <p className="text-center text-[11px] text-[color:var(--color-text-3)]">{t('For {name}. Works once, until {date}. Shown only now.', { name: shown.name, date: until })}</p>
+      <p className="text-center text-[20px] font-extrabold tracking-[0.1em] tabular-nums break-all text-[color:var(--color-text-1)] select-all">{value}</p>
+      <p className="text-center text-[11px] text-[color:var(--color-text-3)]">{note}</p>
       <div className="flex flex-wrap justify-center gap-2">
         {navigator.clipboard && (
           <button type="button" className="btn-secondary px-3 py-1 text-[12px]"
-            onClick={() => navigator.clipboard.writeText(url).then(() => setCopied(true), () => {})}>
-            {copied ? t('Link copied') : t('Copy the link')}
+            onClick={() => navigator.clipboard.writeText(copy).then(() => setCopied(true), () => {})}>
+            {copied ? copiedLabel : copyLabel}
           </button>
         )}
-        <button type="button" className="btn-secondary px-3 py-1 text-[12px]" onClick={onClose}>{t('Done')}</button>
+        <button type="button" className="btn-secondary px-3 py-1 text-[12px]" onClick={onDone}>{t('Done')}</button>
       </div>
     </div>
   );

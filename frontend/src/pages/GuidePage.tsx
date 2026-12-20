@@ -45,6 +45,9 @@ function sections(t: Translate): Section[] {
         t('The snowflake tells you about its air conditioning: has AC, no AC, or confirmed working or reported broken by other riders.'),
         t('The person icon shows how many passengers are on board, on vehicles that count them.'),
       ],
+      tips: [
+        { icon: 'info', text: t('To find a vehicle, type its number in the map’s search. Its line opens, with the vehicle on the map.') },
+      ],
     },
     {
       id: 'ac',

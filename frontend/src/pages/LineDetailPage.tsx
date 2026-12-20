@@ -47,6 +47,7 @@ import { DataSourceAttribution, type TransitSource } from '../components/DataSou
 import { CrosshairIcon, FlyToUser, LocateError, UserMarker, useMyLocation } from '../components/MyLocation';
 import { LineTimetable, type TimetableDirection } from '../components/LineTimetable';
 import { FocusVehicle } from '../components/FocusVehicle';
+import { vehicleFromUrl } from '../lib/vehicleSearch';
 
 // Map vehicles and the stop panel refresh together, every 10 s.
 const REFRESH_MS = 10_000;
@@ -74,7 +75,7 @@ export function LineDetailPage() {
   // Lets the catalog map / arrivals panel deep-link straight into a
   // single direction (tour or retour). Anything else (omitted, or any
   // unrecognised value) falls back to the default 'both' view.
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const t = useT();
   const locale = useLocale();
   const urlDir = searchParams.get('dir');
@@ -451,7 +452,33 @@ export function LineDetailPage() {
   // A vehicle card tapped in the open stop's arrivals: its panel opens and
   // the map flies to it (FocusVehicle), as on the map page. Closing its
   // panel goes back to the stop. Only this line's vehicles are on the map.
-  const [vehicleFocus, setVehicleFocus] = useState<{ key: number; back: Stop } | null>(null);
+  // back: the stop to return to; null when the vehicle came from the map's
+  // search (?vehicle=), which has no stop to go back to.
+  const [vehicleFocus, setVehicleFocus] = useState<{ key: number; back: Stop | null } | null>(null);
+  // ?vehicle=<fleet>, from the map's search: once the line's vehicles are
+  // in, that one is picked and the map flies to it; if it isn't running
+  // on this line now, a note says so for a few seconds.
+  const urlVehicle = searchParams.get('vehicle');
+  const [missingVehicle, setMissingVehicle] = useState<string | null>(null);
+  const liveLine = route ? route.capabilities.live_vehicles && !route.group?.members : null;
+  useEffect(() => {
+    if (!urlVehicle) return;
+    const v = vehicleFromUrl(urlVehicle, vehicles, liveLine);
+    if (v === 'wait') return;
+    if (v !== 'missing') {
+      setSelectedStop(null);
+      setSelectedVehicle(v);
+      setVehicleFocus({ key: Date.now(), back: null });
+    } else {
+      setMissingVehicle(urlVehicle);
+    }
+    setSearchParams((prev) => { const next = new URLSearchParams(prev); next.delete('vehicle'); return next; }, { replace: true });
+  }, [urlVehicle, vehicles, liveLine, setSearchParams]);
+  useEffect(() => {
+    if (!missingVehicle) return;
+    const id = setTimeout(() => setMissingVehicle(null), 6000);
+    return () => clearTimeout(id);
+  }, [missingVehicle]);
   const listedVehicle = (line: { id: string | number; name: string }, fleet: string) =>
     String(line.id) === route?.route_id || line.name === route?.route_short_name
       ? directionVehicles.find((x) => x.fleet === fleet) : undefined;
@@ -753,6 +780,21 @@ export function LineDetailPage() {
             {focusVehicle && <FocusVehicle target={focusVehicle} sheetFolded={sheetMin} />}
           </MapContainer>
           <LocateError error={locateError} />
+          {missingVehicle && (
+            <div
+              role="status"
+              className="
+                absolute left-1/2 -translate-x-1/2 top-4 z-[1100]
+                w-max max-w-[calc(100%-2rem)] rounded-2xl px-4 py-2.5
+                bg-[color:var(--color-surface)]
+                border border-[color:var(--color-line)]
+                shadow-[var(--shadow-pop)]
+                text-[13px] leading-snug text-[color:var(--color-text-1)]
+              "
+            >
+              {t('Vehicle {fleet} isn’t running on this line right now.', { fleet: missingVehicle })}
+            </div>
+          )}
 
         </div>
 

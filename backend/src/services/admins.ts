@@ -185,6 +185,9 @@ function audit(what: string, by: Person | null, device: string | null, target?: 
   }
 }
 
+/** An entry in the admin activity log, for the other admin services (services/access). */
+export const adminAudit = audit;
+
 /** The newest entries of the activity log, newest first. */
 export async function adminLog(limit = 200): Promise<LogEntry[]> {
   if (writable && fs.existsSync(logFile)) {

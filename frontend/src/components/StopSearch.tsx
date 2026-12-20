@@ -4,7 +4,10 @@ import {
   type Station, type StationMatch,
 } from '../lib/stopSearch';
 import { useLang, useT, vehicleClassLabel, type Translate } from '../lib/i18n';
-import type { Stop } from '../types';
+import type { Route, Stop } from '../types';
+import { fetchRoutes, fetchVehicleCatalog, type CatalogVehicle } from '../api';
+import { fleetQuery, matchVehicles, routeForLine } from '../lib/vehicleSearch';
+import { useNavigate } from 'react-router-dom';
 import { BUCHAREST_CENTER, MODE_COLOR, PLACE_COLOR, REGIONAL_BUS_COLOR, SURFACE_MODES } from './mapConfig';
 import { metroSignSvg } from './stopMarkers';
 import { metroLineColors } from './mapConfig';
@@ -12,7 +15,19 @@ import { metroLineColors } from './mapConfig';
 // Search box for the map. Typing lists stations (every stop of one name
 // within walking distance); a station with several stops opens a list of
 // them by street, since each serves its own directions. Picking a stop
-// selects it on the map.
+// selects it on the map. A number finds vehicles too (lib/vehicleSearch):
+// picking one opens its line with the vehicle on the map.
+
+// The vehicle catalog and the routes, loaded the first time a number is
+// typed and kept for the page's life (the catalog's "running now" is a
+// few minutes stale at worst).
+let vehicleData: Promise<{ vehicles: CatalogVehicle[]; routes: Route[] }> | null = null;
+function loadVehicleData() {
+  vehicleData ??= Promise.all([fetchVehicleCatalog(), fetchRoutes()])
+    .then(([vehicles, routes]) => ({ vehicles, routes }))
+    .catch((e) => { vehicleData = null; throw e; });
+  return vehicleData;
+}
 
 const COMPASS: Record<'en' | 'ro', string[]> = {
   en: ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'],
@@ -61,6 +76,7 @@ type Props = {
 };
 
 type Row =
+  | { kind: 'vehicle'; vehicle: CatalogVehicle; route: Route | undefined }
   | { kind: 'station'; match: StationMatch }
   | { kind: 'stop'; stop: Stop; station: Station | undefined; recent?: boolean };
 
@@ -76,6 +92,23 @@ export function StopSearch({ stops, near, onPickStop, onPreviewStation, onOpenCh
   // The station whose stops are listed, after it was picked from results.
   const [station, setStation] = useState<Station | null>(null);
   const [recent, setRecent] = useState<string[]>(readRecent);
+  const navigate = useNavigate();
+  const fleet = fleetQuery(query);
+  const [vehicleList, setVehicleList] = useState<{ vehicles: CatalogVehicle[]; routes: Route[] } | null>(null);
+  useEffect(() => {
+    if (!fleet || vehicleList) return;
+    let live = true;
+    loadVehicleData().then((d) => { if (live) setVehicleList(d); }).catch(() => undefined);
+    return () => { live = false; };
+  }, [fleet, vehicleList]);
+  const vehicleRows: Row[] = useMemo(
+    () => (fleet && vehicleList && !station
+      ? matchVehicles(vehicleList.vehicles, fleet).map((vehicle) => ({
+        kind: 'vehicle' as const, vehicle, route: routeForLine(vehicleList.routes, vehicle.line),
+      }))
+      : []),
+    [fleet, vehicleList, station],
+  );
 
   const stations = useMemo(() => buildStations(stops), [stops]);
   const stationOfStop = useMemo(() => {
@@ -100,8 +133,8 @@ export function StopSearch({ stops, near, onPickStop, onPreviewStation, onOpenCh
         .filter((s): s is Stop => !!s)
         .map((stop) => ({ kind: 'stop' as const, stop, station: stationOfStop.get(stop.stop_id), recent: true }));
     }
-    return matches.map((match) => ({ kind: 'station' as const, match }));
-  }, [station, query, recent, matches, stopById, stationOfStop]);
+    return [...vehicleRows, ...matches.map((match) => ({ kind: 'station' as const, match }))];
+  }, [station, query, recent, matches, stopById, stationOfStop, vehicleRows]);
 
   useEffect(() => { setActive(0); }, [query, station]);
   useEffect(() => { onOpenChange?.(open); }, [open, onOpenChange]);
@@ -154,9 +187,19 @@ export function StopSearch({ stops, near, onPickStop, onPreviewStation, onOpenCh
     inputRef.current?.blur();
   };
 
+  // A vehicle: its line, with the vehicle picked on the map
+  // (LineDetailPage's ?vehicle=).
+  const pickVehicle = (v: CatalogVehicle, route: Route | undefined) => {
+    if (!route) return;
+    setOpen(false);
+    inputRef.current?.blur();
+    navigate(`/lines/${encodeURIComponent(route.route_id)}?vehicle=${encodeURIComponent(v.fleet)}`);
+  };
+
   const pickRow = (row: Row | undefined) => {
     if (!row) return;
-    if (row.kind === 'station') pickStation(row.match.station);
+    if (row.kind === 'vehicle') pickVehicle(row.vehicle, row.route);
+    else if (row.kind === 'station') pickStation(row.match.station);
     else pickStop(row.stop);
   };
 
@@ -177,7 +220,7 @@ export function StopSearch({ stops, near, onPickStop, onPreviewStation, onOpenCh
     }
   };
 
-  const suggestion = query.trim() && matches.length > 0 && !matches[0].exact ? matches[0].station.name : null;
+  const suggestion = query.trim() && !fleet && matches.length > 0 && !matches[0].exact ? matches[0].station.name : null;
   // The sentence around the suggested name, which is styled on its own.
   const didYouMean = t('Did you mean {name}?').split('{name}');
   const showList = open && (rows.length > 0 || query.trim() !== '');
@@ -203,8 +246,8 @@ export function StopSearch({ stops, near, onPickStop, onPreviewStation, onOpenCh
         <button
           type="button"
           onClick={() => { focusOnOpen.current = true; setOpen(true); }}
-          aria-label={t('Search stops')}
-          title={t('Search for a stop')}
+          aria-label={t('Search stops and vehicles')}
+          title={t('Search for a stop or vehicle')}
           className="
             relative w-10 h-10 rounded-full
             bg-[color:var(--color-canvas-2)]
@@ -247,7 +290,7 @@ export function StopSearch({ stops, near, onPickStop, onPreviewStation, onOpenCh
           aria-controls={listId}
           aria-autocomplete="list"
           aria-activedescendant={showList && rows[active] ? optionId(active) : undefined}
-          aria-label={t('Search stops')}
+          aria-label={t('Search stops and vehicles')}
           placeholder={t('Search for a stop')}
           value={query}
           onChange={(e) => { setQuery(e.target.value); setStation(null); setOpen(true); }}
@@ -322,15 +365,16 @@ export function StopSearch({ stops, near, onPickStop, onPreviewStation, onOpenCh
           <ul
             id={listId}
             role="listbox"
-            aria-label={t('Search stops')}
+            aria-label={t('Search stops and vehicles')}
             className="opentb-scroll max-h-[min(50dvh,26rem)] overflow-y-auto py-1"
           >
             {rows.map((row, i) => (
               <li
-                key={row.kind === 'station' ? row.match.station.key : row.stop.stop_id}
+                key={row.kind === 'vehicle' ? `vehicle:${row.vehicle.fleet}` : row.kind === 'station' ? row.match.station.key : row.stop.stop_id}
                 id={optionId(i)}
                 role="option"
                 aria-selected={i === active}
+                aria-disabled={row.kind === 'vehicle' && !row.route ? true : undefined}
                 onPointerEnter={() => setActive(i)}
                 onClick={() => pickRow(row)}
                 className={`
@@ -338,7 +382,9 @@ export function StopSearch({ stops, near, onPickStop, onPreviewStation, onOpenCh
                   ${i === active ? 'bg-[color:var(--color-surface-2)]' : ''}
                 `}
               >
-                {row.kind === 'station' ? (
+                {row.kind === 'vehicle' ? (
+                  <VehicleRow vehicle={row.vehicle} route={row.route} t={t} lang={lang} />
+                ) : row.kind === 'station' ? (
                   <StationRow
                     match={row.match}
                     where={sameName.has(row.match.station.name) ? whereOf(row.match.station) : null}
@@ -353,7 +399,7 @@ export function StopSearch({ stops, near, onPickStop, onPreviewStation, onOpenCh
           </ul>
           {!station && query.trim() && rows.length === 0 && (
             <div className="px-4 py-3 text-[13px] text-[color:var(--color-text-2)]">
-              {t('No stop matches “{q}”', { q: query.trim() })}
+              {fleet ? t('No stop or vehicle matches “{q}”', { q: query.trim() }) : t('No stop matches “{q}”', { q: query.trim() })}
             </div>
           )}
         </div>
@@ -384,6 +430,29 @@ function StationRow({ match, where, t, classes }: {
         <div className="text-[12px] text-[color:var(--color-text-3)] truncate">{detail.filter(Boolean).join(' · ')}</div>
       </div>
       {st.stops.length > 1 && <ChevronIcon />}
+    </>
+  );
+}
+
+// A vehicle found by its number: type and model, and its line, running
+// now or where it was last seen. Without a line OpenTB knows, it opens
+// nothing.
+function VehicleRow({ vehicle: v, route, t, lang }: { vehicle: CatalogVehicle; route: Route | undefined; t: Translate; lang: 'en' | 'ro' }) {
+  const colour = v.class in MODE_COLOR ? MODE_COLOR[v.class as keyof typeof MODE_COLOR] : 'var(--color-text-3)';
+  const where = !v.line ? t('Not seen on a line yet')
+    : v.live ? t('Running now on line {line}', { line: v.line })
+    : t('Last seen on line {line}', { line: v.line });
+  const detail = [v.class !== 'unknown' ? vehicleClassLabel(lang, v.class) : '', v.model ?? ''];
+  return (
+    <>
+      <span aria-hidden className="shrink-0 w-3 h-3 rounded-[3px]" style={{ background: colour }} />
+      <div className={`min-w-0 flex-1 ${route ? '' : 'opacity-60'}`}>
+        <div className="text-[14px] text-[color:var(--color-text-1)] truncate">
+          <strong className="font-semibold">{t('Vehicle {fleet}', { fleet: v.fleet })}</strong>
+          {detail.some(Boolean) && <span className="text-[color:var(--color-text-2)]"> · {detail.filter(Boolean).join(' · ')}</span>}
+        </div>
+        <div className={`text-[12px] truncate ${v.live ? 'text-[color:var(--color-primary)]' : 'text-[color:var(--color-text-3)]'}`}>{where}</div>
+      </div>
     </>
   );
 }

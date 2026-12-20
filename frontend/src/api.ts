@@ -20,7 +20,7 @@ import { MAX_WEATHER_HOURS, useSettings } from './store';
 import { DEVICE_HEADER, deviceId } from './lib/deviceId';
 import { metroColorOf } from './components/mapConfig';
 
-class HttpError extends Error {
+export class HttpError extends Error {
   status: number;
   code: string | null;
   constructor(status: number, code: string | null, message: string) {
@@ -41,6 +41,12 @@ function withTimeout(signal: AbortSignal | undefined, ms = REQUEST_TIMEOUT_MS): 
   const t = AbortSignal.timeout(ms);
   return signal ? AbortSignal.any([signal, t]) : t;
 }
+
+// A call the server refused because this device isn't let in (needs an
+// invite) or was asked for a new name: lib/access shows the right screen.
+const ACCESS_ERRORS = new Set(['INVITE_REQUIRED', 'RENAME_REQUIRED']);
+let onAccessRefused: ((code: string) => void) | null = null;
+export const watchAccessRefusals = (fn: (code: string) => void) => { onAccessRefused = fn; };
 
 async function getJSON<T>(url: string, init?: RequestInit & { timeoutMs?: number }): Promise<T> {
   const { timeoutMs, ...rest } = init ?? {};
@@ -63,6 +69,7 @@ async function getJSON<T>(url: string, init?: RequestInit & { timeoutMs?: number
         message = body.error;
       }
     } catch { /* keep default message */ }
+    if (res.status === 403 && code && ACCESS_ERRORS.has(code)) onAccessRefused?.(code);
     throw new HttpError(res.status, code, `${url} → ${message}`);
   }
   if (res.status === 204) return undefined as T;   // done, nothing to say
@@ -319,6 +326,27 @@ export async function postDeviceName(name: string, was: string | null): Promise<
   });
   if (!res.ok) throw new Error(`devices ${res.status}`);
 }
+
+// Whether this device may use the server (backend routes/access).
+export type DeviceAccess = { access: 'ok' | 'invite' | 'rename'; invite_only: boolean; message?: string; by?: string };
+export const fetchAccess = () => getJSON<DeviceAccess>('/api/v1/access');
+export const redeemUserInvite = (code: string, name: string) =>
+  sendJSON<{ ok: true; name: string }>('POST', '/api/v1/access/redeem', { code, name });
+
+// Admins: user invites, access keys for programs, rename requests.
+export type AccessAdmin = {
+  invites: Array<{ id: string; by: string; created: string; expires_at: string }>;
+  keys: Array<{ id: string; label: string; by: string; created: string; last_used: string | null }>;
+  renames: Array<{ device: string; name: string | null; message: string; by: string; at: string }>;
+};
+export const fetchAccessAdmin = () => getJSON<AccessAdmin>('/api/v1/admin/access');
+export const newUserInvite = () => sendJSON<{ id: string; code: string; expires_at: string }>('POST', '/api/v1/admin/access/invites');
+export const cancelUserInvite = (id: string) => sendJSON<void>('DELETE', `/api/v1/admin/access/invites/${encodeURIComponent(id)}`);
+export const newAccessKey = (label: string) => sendJSON<{ id: string; key: string; header: string }>('POST', '/api/v1/admin/access/keys', { label });
+export const revokeAccessKey = (id: string) => sendJSON<void>('DELETE', `/api/v1/admin/access/keys/${encodeURIComponent(id)}`);
+export const askRename = (device: string, message: string) =>
+  sendJSON<void>('POST', `/api/v1/admin/devices/${encodeURIComponent(device)}/rename`, { message });
+export const cancelRenameRequest = (device: string) => sendJSON<void>('DELETE', `/api/v1/admin/devices/${encodeURIComponent(device)}/rename`);
 
 // Whether this device is signed in as an admin (backend routes/admins).
 export type AdminPerson = { id: string; name: string; owner: boolean };

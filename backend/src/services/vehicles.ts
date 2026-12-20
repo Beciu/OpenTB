@@ -17,6 +17,7 @@ import {
 } from './dataPolicy.js';
 import { climateMode } from './weather.js';
 import { registryPlate } from './fleetRegistry.js';
+import { liveLine } from './liveFleet.js';
 
 // Per-vehicle AC verdict. Distinguishes three orthogonal facts that the
 // old `available | unavailable | unknown` collapsed into one:
@@ -54,16 +55,17 @@ export type VehicleInfo = {
 };
 
 // Every vehicle the register has seen under a fleet number, for finding
-// one by number, line, type or model (the plates page). `live`: seen in the
-// last LIVE_MS, so `line` is the line it runs now; else its last line.
+// one by number, line, type or model (the plates page, the map's search).
+// `live`: a live position feed showed it in the last 10 minutes
+// (services/liveFleet), and `line` is the line it runs now; else `line` is
+// its last line.
 export type CatalogVehicle = { fleet: string; model: string | null; class: VehicleClass; line: string | null; live: boolean; plate: string | null };
-const LIVE_MS = 10 * 60_000;
 let catalog: { at: number; rows: CatalogVehicle[] } | null = null;
 export async function vehicleCatalog(): Promise<CatalogVehicle[]> {
   if (catalog && Date.now() - catalog.at < 60_000) return catalog.rows;
-  const r = await db.execute<{ fleet: string; model: string | null; tt: string | null; line: string | null; last: Date }>(sql`
+  const r = await db.execute<{ fleet: string; model: string | null; tt: string | null; line: string | null }>(sql`
     SELECT f.fleet, COALESCE(m.model, r.model) AS model, COALESCE(m.transport_type, r.transport_type) AS tt,
-           f.last_line AS line, f.last_seen AS last
+           f.last_line AS line
     FROM fleet_seen f
     LEFT JOIN vehicle_models m ON m.fleet_no = (f.fleet::int)::text
     LEFT JOIN LATERAL (SELECT model, transport_type FROM vehicle_ranges
@@ -73,12 +75,13 @@ export async function vehicleCatalog(): Promise<CatalogVehicle[]> {
   const rows = r.rows.map((x) => {
     const fleet = String(Number(x.fleet));
     const tt = x.tt;
+    const runs = liveLine(fleet, now);
     return {
       fleet,
       model: x.model,
       class: tt ? transportToClass(tt) : 'unknown' as VehicleClass,
-      line: x.line,
-      live: now - new Date(x.last).getTime() < LIVE_MS,
+      line: runs ?? x.line,
+      live: runs !== undefined,
       plate: registryPlate(x.fleet) ?? registryPlate(fleet),
     };
   });

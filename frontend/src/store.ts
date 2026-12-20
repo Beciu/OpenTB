@@ -94,6 +94,9 @@ type SettingsState = {
   // people who only want their stop's next arrivals.
   simpleMode: boolean;
   setSimpleMode: (b: boolean) => void;
+  // Snow over the app while its season lasts (components/Snowfall).
+  snow: boolean;
+  setSnow: (b: boolean) => void;
 };
 
 export const MAX_WEATHER_HOURS = 12;
@@ -182,6 +185,8 @@ export const useSettings = create<SettingsState>()(
       simpleMode: false,
       // Simple mode starts on the dark theme, the easiest on the eyes here.
       setSimpleMode: (b) => set(b ? { simpleMode: true, theme: 'dark' } : { simpleMode: false }),
+      snow: true,
+      setSnow: (b) => set({ snow: !!b }),
     }),
     {
       name: 'opentb-settings',

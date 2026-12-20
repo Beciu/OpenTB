@@ -28,6 +28,9 @@ function parseCorsOrigin(raw: string | undefined): string | string[] {
 export const config = {
   port: num(process.env.PORT, 3000),
   corsOrigin: parseCorsOrigin(process.env.CORS_ORIGIN),
+  // New devices need a user invite from an admin (services/access), once
+  // the server has an owner. INVITE_ONLY=off leaves the app open to all.
+  inviteOnly: process.env.INVITE_ONLY !== 'off',
   // Postgres connection — required; the backend refuses to start without it.
   databaseUrl: process.env.DATABASE_URL ?? '',
   gtfsZipUrl: process.env.GTFS_ZIP_URL || 'https://gtfs.tpbi.ro/regional/BUCHAREST-REGION.zip',

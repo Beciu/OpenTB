@@ -1110,6 +1110,78 @@ const RO: Record<string, string> = {
     'Scrie numărul vehiculului: e pe vehicul și pe cardul lui din sosiri.',
   'Tap whether the AC works or is broken. Everyone sees it on that vehicle.':
     'Alege dacă AC-ul merge sau e defect. Toată lumea vede asta la acel vehicul.',
+  'Light snow falls over the app until the end of January. Shake your phone for a snow globe.':
+    'Până la sfârșitul lui ianuarie, ninge ușor peste aplicație. Scutură telefonul ca să vezi un glob de zăpadă.',
+  'Shaking isn’t allowed. You can allow motion for this site in Safari’s settings.':
+    'Scuturarea nu e permisă. Poți permite mișcarea pentru acest site din setările Safari.',
+  'Allow shaking': 'Permite scuturarea',
+  'Search stops and vehicles': 'Caută stații și vehicule',
+  'Search for a stop or vehicle': 'Caută o stație sau un vehicul',
+  'No stop or vehicle matches “{q}”': 'Nicio stație și niciun vehicul nu se potrivesc cu „{q}”',
+  'Not seen on a line yet': 'Încă nu a fost văzut pe o linie',
+  'Running now on line {line}': 'Circulă acum pe linia {line}',
+  'Last seen on line {line}': 'Văzut ultima dată pe linia {line}',
+  // Invites, keys for programs and rename requests (AccessGate, AccessAdmin).
+  'A new device now needs an invite from one of the server’s admins: a code, or a link with the code in it. Devices that already use the server keep working.':
+    'Un dispozitiv nou are nevoie acum de o invitație de la un administrator al serverului: un cod sau un link cu codul. Dispozitivele care folosesc deja serverul merg în continuare.',
+  'An admin can ask for a new name for your device, with a message. Until you give one, OpenTB shows only that message.':
+    'Un administrator îți poate cere un nume nou pentru dispozitiv, cu un mesaj. Până dai un nume nou, OpenTB arată doar acel mesaj.',
+  'Too many tries. Wait a few minutes, then try again.':
+    'Prea multe încercări. Așteaptă câteva minute, apoi încearcă din nou.',
+  'That code doesn’t work. It may have been used already, or be more than 7 days old.':
+    'Codul nu merge. Poate a fost deja folosit sau are mai mult de 7 zile.',
+  'You need an invite': 'Ai nevoie de o invitație',
+  'This OpenTB server is for invited devices. Ask one of its admins for an invite, then type its code here, or open the link they sent you.':
+    'Acest server OpenTB este doar pentru dispozitive invitate. Cere o invitație unui administrator al serverului. Apoi scrie codul aici sau deschide linkul primit.',
+  'Invite code': 'Codul invitației',
+  'Name this device, so the server can tell it apart. The name stays on this server.':
+    'Dă un nume acestui dispozitiv, ca serverul să îl recunoască. Numele rămâne pe acest server.',
+  'Admin? Sign in': 'Ești administrator? Conectează-te',
+  'Join': 'Intră',
+  'Couldn’t save the new name. Try again.': 'Numele nou nu s-a salvat. Încearcă din nou.',
+  'Give this device a new name': 'Dă un nume nou acestui dispozitiv',
+  'An admin of this server asked for a new name for this device. OpenTB works again once you save one.':
+    'Un administrator al serverului a cerut un nume nou pentru acest dispozitiv. OpenTB merge din nou după ce salvezi un nume nou.',
+  '{name} wrote:': '{name} a scris:',
+  'Its name now: {name}': 'Numele de acum: {name}',
+  'Pick a name different from the one it has now.': 'Alege alt nume decât cel de acum.',
+  'Invites for new devices': 'Invitații pentru dispozitive noi',
+  'A device that hasn’t used this server before needs an invite. Each invite works once, on one device, for 7 days. It lets the device use the app. It doesn’t make anyone an admin.':
+    'Un dispozitiv care nu a mai folosit acest server are nevoie de o invitație. Fiecare invitație merge o singură dată, pe un singur dispozitiv, timp de 7 zile. Invitația dă acces la aplicație. Nu face pe nimeni administrator.',
+  'Works once, until {date}. Shown only now.': 'Merge o singură dată, până la {date}. Apare doar acum.',
+  'Open invite, made by {name}': 'Invitație nefolosită, făcută de {name}',
+  'Works until {date}': 'Merge până la {date}',
+  'Keys for programs': 'Chei pentru programe',
+  'A program with no device, such as an LED arrivals board or a script, uses a key instead of an invite. It works until you revoke it.':
+    'Un program fără dispozitiv, de exemplu un panou LED cu sosiri sau un script, folosește o cheie în loc de invitație. Cheia merge până o revoci.',
+  'For {label}. Send it as the {header} header, or add ?key=… to the address. Shown only now.':
+    'Pentru {label}. Trimite cheia în antetul {header} sau adaugă ?key=… la adresă. Apare doar acum.',
+  'Copy the key': 'Copiază cheia',
+  'What it’s for, e.g. LED board': 'Pentru ce e, de exemplu panoul LED',
+  'What the key is for': 'Pentru ce e cheia',
+  'Make a key': 'Fă o cheie',
+  'Made by {name} · last used {date}': 'Făcută de {name} · folosită ultima dată {date}',
+  'Made by {name} · not used yet': 'Făcută de {name} · încă nefolosită',
+  'Revoke': 'Revocă',
+  'Asked for a new name': 'Li s-a cerut un nume nou',
+  'These devices can’t use OpenTB until they give a new name. To ask a device for one, go to Message a device.':
+    'Aceste dispozitive nu pot folosi OpenTB până nu primesc un nume nou. Ca să ceri un nume nou, deschide Mesaj către un dispozitiv.',
+  '{name}: “{message}”': '{name}: „{message}”',
+  'Asked {name} for a new name. It can’t use OpenTB until it gives one.':
+    'Ai cerut un nume nou pentru {name}. Dispozitivul nu poate folosi OpenTB până nu primește un nume nou.',
+  'Why it needs a new name (shown on the device)': 'De ce are nevoie de un nume nou (apare pe dispozitiv)',
+  'Ask for a new name': 'Cere un nume nou',
+  'The device shows your message and can’t use OpenTB until it gives a different name.':
+    'Dispozitivul îți arată mesajul și nu poate folosi OpenTB până nu primește alt nume.',
+  'It shows full screen on that device, which then can’t use OpenTB until it gives a new name.':
+    'Mesajul apare pe tot ecranul dispozitivului. Apoi dispozitivul nu poate folosi OpenTB până nu primește un nume nou.',
+  'Vehicle {fleet} isn’t running on this line right now.': 'Vehiculul {fleet} nu circulă acum pe această linie.',
+  'To find a vehicle, type its number in the map’s search. Its line opens, with the vehicle on the map.':
+    'Ca să găsești un vehicul, scrie numărul lui în căutarea de pe hartă. Se deschide linia lui, cu vehiculul pe hartă.',
+  'Until the end of January, light snow falls over the app. Shake your phone for a snow globe. You can turn the snow off in Settings, Appearance.':
+    'Până la sfârșitul lui ianuarie, ninge ușor peste aplicație. Scutură telefonul ca să vezi un glob de zăpadă. Poți opri zăpada din Setări, Aspect.',
+  'The map’s search finds vehicles too. Type the number painted on a vehicle, and its line opens with the vehicle on the map.':
+    'Căutarea de pe hartă găsește și vehicule. Scrie numărul de pe vehicul. Se deschide linia lui, cu vehiculul pe hartă.',
   'Tap a counter below the form to see its reports: one counts the reports sent from your device, the other every report on this server.':
     'Atinge un număr de sub formular ca să vezi rapoartele lui. Un număr arată rapoartele trimise de pe dispozitivul tău, celălalt toate rapoartele de pe acest server.',
   'A time for every vehicle':

@@ -30,6 +30,12 @@ type Release = { version: string; date: string; before?: boolean; changes: Chang
 
 // English is the key; the Romanian is in lib/i18n.
 const RELEASES: Release[] = [
+{ version: '0.6.2', date: '2026-12-20', changes: [
+  { icon: 'snow', text: 'Until the end of January, light snow falls over the app. Shake your phone for a snow globe. You can turn the snow off in Settings, Appearance.' },
+  { icon: 'phone', text: 'A new device now needs an invite from one of the server’s admins: a code, or a link with the code in it. Devices that already use the server keep working.' },
+  { icon: 'phone', text: 'An admin can ask for a new name for your device, with a message. Until you give one, OpenTB shows only that message.' },
+  { icon: 'bus', text: 'The map’s search finds vehicles too. Type the number painted on a vehicle, and its line opens with the vehicle on the map.' },
+] },
 { version: '0.6.1', date: '2026-12-10', changes: [
   { icon: 'clock', added: 1, text: 'Fixed: from about 1 pm until late evening, stops showed only the vehicles tracked live, without the times from the timetable. STB’s site now sends only part of each day’s timetable, so OpenTB fills in the missing hours from STB’s own timetable data.' },
   { icon: 'phone', admin: true, text: 'One passkey is enough. On a computer, sign in with the passkey on your phone: choose the phone in the window that opens, then confirm on the phone.' },
