@@ -213,9 +213,14 @@ export function sendFromApp(p: SmsPending): void {
   }
 }
 
-// Whether the rider ticked "Don't ask me again" in the app's dialog
-// (apps before 0.6.3 answer "bad": they always ask).
-export const appSkipsQuestion = (): boolean => appCanSend() && askApp('sms/noask') === 'on';
+// What the app's dialog remembers, if the rider had it remember an option:
+// it then sends at a tap, or opens the SMS app at a tap (apps before
+// 0.6.3 answer "bad": they always ask).
+export function appRemembered(): 'send' | 'messages' | null {
+  if (!appCanSend()) return null;
+  const r = askApp('sms/remembered');
+  return r === 'send' || r === 'messages' ? r : null;
+}
 
 // Brings the app's dialog back for every ticket.
 export function appAskAgain(): void {

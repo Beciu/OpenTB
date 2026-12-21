@@ -14,8 +14,13 @@ import android.net.Uri;
 import android.os.Build;
 import android.telephony.SmsManager;
 import android.telephony.SmsMessage;
+import android.graphics.Color;
+import android.view.Gravity;
+import android.view.View;
+import android.widget.Button;
 import android.widget.CheckBox;
-import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.TextView;
 
 import org.json.JSONObject;
 
@@ -37,13 +42,16 @@ import java.util.Set;
  * can pick the SMS app instead, and is sent there if the SMS permission is
  * refused.
  *
- * The rider may tick "Don't ask again" in that dialog: tickets then go at
- * a tap. Even then the dialog comes back for an SMS within 30 s of the
- * last one, so a page can't buy tickets in a loop.
+ * The dialog can remember Send or Messages app: holding an option selects
+ * it and lets "Remember this option" be ticked; a short tap does what the
+ * button says (and remembers it, if it is the one selected and ticked).
+ * After that a tap on a code does it without the dialog. A remembered Send
+ * still asks for an SMS within 30 s of the last one, so a page can't buy
+ * tickets in a loop.
  *
  * The page asks through prompt() (MainActivity.Prompts): "sms/send" starts
- * one, "sms/status" reads how it went, "sms/noask" says whether the dialog
- * is skipped ("on"/"off") and "sms/askagain" brings it back.
+ * one, "sms/status" reads how it went, "sms/remembered" says what is
+ * remembered ("send", "messages" or "none") and "sms/askagain" forgets it.
  */
 final class SmsTicket {
     static final int REQ_SMS = 5;
@@ -51,7 +59,8 @@ final class SmsTicket {
     private static final Set<String> TEXTS = new HashSet<>(Arrays.asList("C", "AB1", "AB3", "AB7", "AB3 DA", "AB7 DA"));
     private static final String ACTION_SENT = "ro.opentb.app.SMS_SENT";
     private static final String ACTION_DELIVERED = "ro.opentb.app.SMS_DELIVERED";
-    private static final String PREFS = "sms", NO_ASK = "no_ask", LAST = "last_send";
+    private static final String PREFS = "sms", REMEMBER = "remember", LAST = "last_send";
+    private static final String SEND = "send", MESSAGES = "messages";
     private static final long REPEAT_ASK_MS = 30_000;
 
     private final Activity a;
@@ -69,8 +78,8 @@ final class SmsTicket {
     String answer(String path) {
         Uri u = Uri.parse("opentb-app://" + path);
         String what = (u.getHost() == null ? "" : u.getHost()) + (u.getPath() == null ? "" : u.getPath());
-        if (what.equals("sms/noask")) return prefs().getBoolean(NO_ASK, false) ? "on" : "off";
-        if (what.equals("sms/askagain")) { prefs().edit().putBoolean(NO_ASK, false).apply(); return "ok"; }
+        if (what.equals("sms/remembered")) return remembered();
+        if (what.equals("sms/askagain")) { prefs().edit().remove(REMEMBER).apply(); return "ok"; }
         String id = u.getQueryParameter("id");
         if (id == null || !id.matches("[A-Za-z0-9]{1,40}")) return "bad";
         if (what.equals("sms/status")) {
@@ -87,30 +96,81 @@ final class SmsTicket {
 
     private SharedPreferences prefs() { return a.getSharedPreferences(PREFS, Context.MODE_PRIVATE); }
 
+    /** "send", "messages" or "none". */
+    private String remembered() {
+        String r = prefs().getString(REMEMBER, "");
+        return SEND.equals(r) || MESSAGES.equals(r) ? r : "none";
+    }
+
     private void ask(String id, String text) {
+        String r = remembered();
         long since = System.currentTimeMillis() - prefs().getLong(LAST, 0);
-        if (prefs().getBoolean(NO_ASK, false) && (since < 0 || since >= REPEAT_ASK_MS)) {
-            send(id, text);
-            return;
-        }
-        CheckBox noAsk = new CheckBox(a);
-        noAsk.setText(R.string.sms_no_ask);
-        FrameLayout box = new FrameLayout(a);
+        if (r.equals(SEND) && (since < 0 || since >= REPEAT_ASK_MS)) { send(id, text); return; }
+        if (r.equals(MESSAGES)) { openSmsApp(id, text, null); return; }
+
         int pad = Math.round(20 * a.getResources().getDisplayMetrics().density);
-        box.setPadding(pad, pad / 2, pad, 0);
-        box.addView(noAsk);
-        new AlertDialog.Builder(a)
+        LinearLayout box = new LinearLayout(a);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(pad, pad / 2, pad, pad / 2);
+        TextView hint = new TextView(a);
+        hint.setText(R.string.sms_remember_hint);
+        hint.setTextColor(a.getColor(R.color.text2));
+        hint.setPadding(0, 0, 0, pad / 2);
+        box.addView(hint);
+        Button sendB = option(R.string.sms_send), appB = option(R.string.sms_use_app), cancelB = option(R.string.prompt_cancel);
+        box.addView(sendB);
+        box.addView(appB);
+        box.addView(cancelB);
+        CheckBox remember = new CheckBox(a);
+        remember.setText(R.string.sms_remember);
+        remember.setEnabled(false);
+        box.addView(remember);
+
+        AlertDialog d = new AlertDialog.Builder(a)
                 .setTitle(a.getString(R.string.sms_title, text, NUMBER))
                 .setMessage(R.string.sms_text)
                 .setView(box)
-                .setPositiveButton(R.string.sms_send, (d, w) -> {
-                    if (noAsk.isChecked()) prefs().edit().putBoolean(NO_ASK, true).apply();
-                    send(id, text);
-                })
-                .setNeutralButton(R.string.sms_use_app, (d, w) -> openSmsApp(id, text, null))
-                .setNegativeButton(R.string.prompt_cancel, (d, w) -> set(id, "cancelled", null))
-                .setOnCancelListener(d -> set(id, "cancelled", null))
-                .show();
+                .setOnCancelListener(x -> set(id, "cancelled", null))
+                .create();
+        String[] selected = { null };
+        // Holding an option selects it, so "Remember this option" can be ticked.
+        View.OnLongClickListener select = v -> {
+            selected[0] = v == sendB ? SEND : MESSAGES;
+            mark(sendB, v == sendB);
+            mark(appB, v == appB);
+            remember.setEnabled(true);
+            return true;
+        };
+        sendB.setOnLongClickListener(select);
+        appB.setOnLongClickListener(select);
+        sendB.setOnClickListener(v -> {
+            if (remember.isChecked() && SEND.equals(selected[0])) prefs().edit().putString(REMEMBER, SEND).apply();
+            d.dismiss();
+            send(id, text);
+        });
+        appB.setOnClickListener(v -> {
+            if (remember.isChecked() && MESSAGES.equals(selected[0])) prefs().edit().putString(REMEMBER, MESSAGES).apply();
+            d.dismiss();
+            openSmsApp(id, text, null);
+        });
+        cancelB.setOnClickListener(v -> { d.dismiss(); set(id, "cancelled", null); });
+        d.show();
+    }
+
+    private Button option(int label) {
+        Button b = new Button(a, null, android.R.attr.borderlessButtonStyle);
+        b.setText(label);
+        b.setAllCaps(false);
+        b.setTextColor(a.getColor(R.color.brand_green));
+        b.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+        return b;
+    }
+
+    /** The held option gets a tinted background; the other loses it. */
+    private void mark(Button b, boolean on) {
+        int g = a.getColor(R.color.brand_green);
+        if (on) b.setBackgroundColor(Color.argb(48, Color.red(g), Color.green(g), Color.blue(g)));
+        else b.setBackground(null);
     }
 
     private void send(String id, String text) {

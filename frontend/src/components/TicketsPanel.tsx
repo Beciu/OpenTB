@@ -4,7 +4,7 @@ import { SYMBOLS } from '../lib/materialSymbols';
 import { phoneOs } from '../lib/device';
 import { OnBoardCard, OnBoardGuide } from './OnBoardGuide';
 import { SmsTicketsSection, startSms } from './SmsTickets';
-import { appAskAgain, appCanSend, appSkipsQuestion, smsHref, SMS_NUMBER, type SmsCode } from '../lib/smsTicket';
+import { appAskAgain, appCanSend, appRemembered, smsHref, SMS_NUMBER, type SmsCode } from '../lib/smsTicket';
 import { Sheet, type SheetFold } from './Sheet';
 
 // Ways to buy a ticket, as STB lists them on stb.ro/modplata (checked
@@ -314,16 +314,18 @@ function CloseIcon() {
   );
 }
 
-// How tapping a code works here. In the app, the rider may have ticked
-// "Don't ask me again" in its dialog; the link brings the question back.
+// How tapping a code works here. In the app, the rider may have had its
+// dialog remember an option; the link brings the question back.
 function SmsHint({ t }: { t: Translate }) {
-  const [noAsk, setNoAsk] = useState(appSkipsQuestion);
+  const [remembered, setRemembered] = useState(appRemembered);
   const cls = 'text-[12px] text-[color:var(--color-text-3)]';
-  if (noAsk) {
+  if (remembered) {
     return (
       <p className={cls}>
-        {t('OpenTB sends the SMS as soon as you tap a code, and starts the timer. It never reads your messages.')}{' '}
-        <button type="button" className="underline text-[color:var(--color-primary)]" onClick={() => { appAskAgain(); setNoAsk(appSkipsQuestion()); }}>
+        {remembered === 'send'
+          ? t('OpenTB sends the SMS as soon as you tap a code, and starts the timer. It never reads your messages.')
+          : t('Your SMS app opens as soon as you tap a code, with the message written. Come back here afterwards to start the timer.')}{' '}
+        <button type="button" className="underline text-[color:var(--color-primary)]" onClick={() => { appAskAgain(); setRemembered(appRemembered()); }}>
           {t('Ask me first each time')}
         </button>
       </p>

@@ -59,5 +59,6 @@
     <string name="sms_text">OpenTB sends this SMS from your phone, just as your messages app would, and shows how long the ticket is valid. STB adds the price to your phone bill or takes it from your credit. OpenTB never reads your messages.</string>
     <string name="sms_send">Send</string>
     <string name="sms_use_app">Messages app</string>
-    <string name="sms_no_ask">Don’t ask me again</string>
+    <string name="sms_remember">Remember this option</string>
+    <string name="sms_remember_hint">Tap an option to do it now. To have OpenTB remember it, hold the option, tick the box, then tap the option.</string>
 </resources>
