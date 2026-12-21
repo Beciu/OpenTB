@@ -68,6 +68,8 @@ setGlobalDispatcher(new Agent({
   keepAliveMaxTimeout: 10 * 60_000,
   connections: Math.max(8, config.infoStbWorkers * 2),
   pipelining: 0,
+  // TCP + TLS. The other upstreams' own call limits are shorter.
+  connect: { timeout: config.infoStbConnectTimeoutMs },
 }));
 
 /* ----------------------------- Primitives --------------------------------- */
@@ -398,7 +400,7 @@ async function callInfoStb(url: string, accept: FetchOptions['accept']): Promise
         // quickly and the health gate trips after a few real failures.
         return await fetch(url, {
           headers,
-          signal: AbortSignal.timeout(config.upstreamTimeoutMs),
+          signal: AbortSignal.timeout(config.infoStbTimeoutMs),
         });
       } catch (err) {
         // Network errors (including AbortError on timeout) count as

@@ -65,7 +65,7 @@ async function refreshOne(key: string): Promise<void> {
   if (s.inflight) return s.inflight;
   s.inflight = (async () => {
     const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), config.upstreamTimeoutMs);
+    const timer = setTimeout(() => ctrl.abort(), config.infoStbTimeoutMs);
     const appId = randomUUID();
     try {
       const res = await fetch(config.infoStb.auth, { headers: { ...AUTH_HEADERS, 'App-Id': appId }, signal: ctrl.signal });

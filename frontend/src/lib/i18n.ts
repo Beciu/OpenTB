@@ -1306,6 +1306,8 @@ const RO: Record<string, string> = {
   'OpenTB sends the SMS as soon as you tap a code, and starts the timer. It never reads your messages.':
     'OpenTB trimite SMS-ul imediat ce atingi un cod și pornește cronometrul. Nu îți citește niciodată mesajele.',
   'Ask me first each time': 'Întreabă-mă de fiecare dată',
+  'When info.stb is slow to accept a connection, OpenTB now waits longer for it, so live vehicles drop out less often.':
+    'Când info.stb acceptă greu o conexiune, OpenTB îl așteaptă acum mai mult, așa că vehiculele în timp real dispar mai rar de pe hartă.',
   'Live vehicles were missing from the map most of the time, because info.stb refused most of OpenTB’s requests. They show again now.':
     'Vehiculele în timp real lipseau de pe hartă de cele mai multe ori, pentru că info.stb refuza majoritatea cererilor OpenTB. Acum apar din nou.',
   'In the Android app, OpenTB can remember how you buy SMS tickets. Hold Send or Messages app, tick “Remember this option”, then tap the option. After that, a tap on a code does it straight away. To be asked again, tap “Ask me first each time” in Buy by SMS.':

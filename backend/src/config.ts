@@ -105,6 +105,12 @@ export const config = {
   // Per-call timeout for upstream HTTP fetches (info.stb.ro auth, mo-bi,
   // GTFS download). Keeps a hung upstream from blocking callers indefinitely.
   upstreamTimeoutMs: num(process.env.UPSTREAM_TIMEOUT_MS, 15_000),
+  // info.stb is slower to accept a connection than the others: on 21 Dec
+  // 2026 its TLS handshake took 4-10 s, at times more, and Node's default
+  // 10 s connect limit failed most calls ("fetch failed"). Up to 20 s to
+  // connect, and 30 s for the whole call (the queue waits 30 s too).
+  infoStbConnectTimeoutMs: num(process.env.INFO_STB_CONNECT_TIMEOUT_MS, 20_000),
+  infoStbTimeoutMs: num(process.env.INFO_STB_TIMEOUT_MS, 30_000),
 
   // In-process cache TTLs for the per-upstream fetchers (ms). Each
   // matches its source's observed refresh cadence — tuning above the
