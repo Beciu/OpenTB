@@ -19,15 +19,19 @@ a rotating `User-Info` token minted via the auth endpoint.
 
 ### Static headers (required on EVERY request, including `/user/auth`)
 
-`App-Id` and `App-key` are info.stb.ro's own web-app identity, so they are
-not published here. To find them, open info.stb.ro in a browser with the
-developer tools' Network tab open and look at the headers of any request
-to `/api/web/...`. OpenTB reads them from `INFO_STB_APP_ID` and
-`INFO_STB_APP_KEY` in `.env`.
+`App-key` is info.stb.ro's own web-app identity, so it is not published
+here. To find it, open info.stb.ro in a browser with the developer tools'
+Network tab open and look at the headers of any request to `/api/web/...`.
+OpenTB reads it from `INFO_STB_APP_KEY` in `.env`.
+
+`App-Id` is not fixed: info.stb.ro's web app makes a random UUID v4 per
+browser (kept in localStorage) and sends it with `/user/auth` and with
+every call. info.stb counts its request budget per App-Id (see "Rate
+limiting"), so OpenTB makes a new one for every token.
 
 | header | value | notes |
 |---|---|---|
-| `App-Id` | `<INFO_STB_APP_ID>` | App identity. |
+| `App-Id` | a random UUID v4 | One per token; the same one on `/user/auth` and on every call with that token. |
 | `App-key` | `<INFO_STB_APP_KEY>` | Paired secret. The real value contains a comma; it is part of the key. |
 | `Source` | `ro.radcom.smartcity.web` | Client product family. |
 | `OS-Type` | `Web` | |
@@ -318,6 +322,24 @@ flow). Not currently usable for anonymous transit queries.
 
 ## Rate limiting
 
+**Update, 21 Dec 2026: the budget is per App-Id.** Measured that day,
+12 vehicle calls a second apart on a fresh token each time:
+
+| App-Id | auth path | result |
+|---|---|---|
+| the one fixed App-Id OpenTB had sent for months | `/user/auth` | 200, 200, then 412 × 10 |
+| the same fixed App-Id | `/proxy/user/auth` | 200, then 412 × 11 |
+| a new random UUID | `/user/auth` | 10 × 200, 2 × 500 |
+| a new random UUID | `/proxy/user/auth` | 10 × 200, 2 × 500 |
+
+So a fresh token no longer helps on a worn-out App-Id. A new App-Id with
+each new token does. The web app now gets its token from
+`/proxy/user/auth` (sending only `App-key` and `App-Id`), which answers
+`{ "data": { "userInfo": "…" } }`; `/user/auth` still works and still
+answers `{ "user_info": "…" }`.
+
+The notes below are from before that change.
+
 **The throttle is per-`User-Info`-token, not per-IP.**
 
 Empirically measured (rapid sequential calls):
@@ -459,7 +481,9 @@ Don't trust the `Content-Type` header; inspect the leading bytes
 how to decode.
 
 ### Token rotation strategy
-Given the per-token budget, a safe usage pattern is:
+Mint every token with a new random App-Id and send that App-Id with
+every call made with the token (see "Rate limiting"). Given the
+per-token budget, a safe usage pattern is:
 - Hold one token and reuse it.
 - On the first 412, immediately invalidate the cached token; the next
   call mints a fresh one.

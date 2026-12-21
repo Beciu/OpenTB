@@ -9,14 +9,20 @@
 // `slot:1`, etc. Non-pool callers (alerts poller, one-shot probes)
 // share the `default` slot key.
 
+import { randomUUID } from 'node:crypto';
 import { config } from '../config.js';
 import { log } from '../log.js';
 
 // Headers replicated from info.stb.ro's own SPA bundle. Don't change without
 // testing — RADCOM's API rejects requests missing any of these with HTTP 400.
-// The App-Id / App-key pair comes from .env (config.infoStb).
+// The App-key comes from .env (config.infoStb).
+//
+// App-Id: info.stb's web app makes a random UUID per browser, and info.stb
+// counts its request budget per App-Id. On 21 Dec 2026 the one fixed App-Id
+// OpenTB sent got 412 after 1-2 calls even on a fresh token, while a random
+// one per token got 10 of 12 calls through. So every token gets a new
+// App-Id, sent when it is minted and on every call made with it.
 const AUTH_HEADERS: Record<string, string> = {
-  'App-Id': config.infoStb.appId,
   'App-key': config.infoStb.appKey,
   'Source': 'ro.radcom.smartcity.web',
   'OS-Type': 'Web',
@@ -27,8 +33,8 @@ const AUTH_HEADERS: Record<string, string> = {
   'Accept': 'application/json',
 };
 
-if (!config.infoStb.appId || !config.infoStb.appKey) {
-  log.error('INFO_STB_APP_ID / INFO_STB_APP_KEY are not set in .env: every info.stb call will fail');
+if (!config.infoStb.appKey) {
+  log.error('INFO_STB_APP_KEY is not set in .env: every info.stb call will fail');
 }
 
 const TOKEN_TTL_MS = 30 * 60 * 1000; // refresh comfortably ahead of upstream expiry
@@ -37,6 +43,8 @@ const DEFAULT_KEY = 'default';
 
 type TokenState = {
   userInfo: string;
+  // The App-Id the token was minted with.
+  appId: string;
   nextAuthAt: number;
   inflight: Promise<void> | null;
 };
@@ -46,7 +54,7 @@ const tokens = new Map<string, TokenState>();
 function getState(key: string): TokenState {
   let s = tokens.get(key);
   if (!s) {
-    s = { userInfo: '', nextAuthAt: 0, inflight: null };
+    s = { userInfo: '', appId: '', nextAuthAt: 0, inflight: null };
     tokens.set(key, s);
   }
   return s;
@@ -58,12 +66,14 @@ async function refreshOne(key: string): Promise<void> {
   s.inflight = (async () => {
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), config.upstreamTimeoutMs);
+    const appId = randomUUID();
     try {
-      const res = await fetch(config.infoStb.auth, { headers: AUTH_HEADERS, signal: ctrl.signal });
+      const res = await fetch(config.infoStb.auth, { headers: { ...AUTH_HEADERS, 'App-Id': appId }, signal: ctrl.signal });
       if (!res.ok) throw new Error(`auth returned ${res.status}`);
       const body = (await res.json()) as { user_info?: string };
       if (!body.user_info) throw new Error('auth response missing user_info');
       s.userInfo = body.user_info;
+      s.appId = appId;
       s.nextAuthAt = Date.now() + TOKEN_TTL_MS;
       log.info('STB auth refreshed', { slot: key });
     } catch (err) {
@@ -113,6 +123,7 @@ export async function buildHeaders(
   const tok = await getUserInfo(key);
   return {
     ...AUTH_HEADERS,
+    'App-Id': getState(key).appId,
     'User-Info': tok,
     ...extra,
   };

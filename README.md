@@ -438,7 +438,7 @@ deletes anything. Update right away with `docker restart opentb-updater`;
 ```bash
 git clone <this-repo>
 cd OpenTB
-cp .env.example .env   # then edit: POSTGRES_PASSWORD, INFO_STB_APP_ID/KEY,
+cp .env.example .env   # then edit: POSTGRES_PASSWORD, INFO_STB_APP_KEY,
                        # VAPID_* (npx web-push generate-vapid-keys), AC_SYNC
 mkdir -p local-data && chmod a+rwx local-data   # the backend's own files (exports, report names)
 docker compose up -d --build
