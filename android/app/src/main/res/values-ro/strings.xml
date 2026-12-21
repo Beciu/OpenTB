@@ -57,4 +57,5 @@
     <string name="sms_text">OpenTB trimite acest SMS de pe telefonul tău, la fel ca aplicația de mesaje, și îți arată cât timp e valabil biletul. STB adaugă prețul pe factura de telefon sau îl scade din credit. OpenTB nu îți citește niciodată mesajele.</string>
     <string name="sms_send">Trimite</string>
     <string name="sms_use_app">Aplicația de mesaje</string>
+    <string name="sms_no_ask">Nu mă mai întreba</string>
 </resources>

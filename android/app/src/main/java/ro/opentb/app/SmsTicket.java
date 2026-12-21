@@ -8,11 +8,14 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
 import android.telephony.SmsManager;
 import android.telephony.SmsMessage;
+import android.widget.CheckBox;
+import android.widget.FrameLayout;
 
 import org.json.JSONObject;
 
@@ -34,8 +37,13 @@ import java.util.Set;
  * can pick the SMS app instead, and is sent there if the SMS permission is
  * refused.
  *
+ * The rider may tick "Don't ask again" in that dialog: tickets then go at
+ * a tap. Even then the dialog comes back for an SMS within 30 s of the
+ * last one, so a page can't buy tickets in a loop.
+ *
  * The page asks through prompt() (MainActivity.Prompts): "sms/send" starts
- * one, "sms/status" reads how it went.
+ * one, "sms/status" reads how it went, "sms/noask" says whether the dialog
+ * is skipped ("on"/"off") and "sms/askagain" brings it back.
  */
 final class SmsTicket {
     static final int REQ_SMS = 5;
@@ -43,6 +51,8 @@ final class SmsTicket {
     private static final Set<String> TEXTS = new HashSet<>(Arrays.asList("C", "AB1", "AB3", "AB7", "AB3 DA", "AB7 DA"));
     private static final String ACTION_SENT = "ro.opentb.app.SMS_SENT";
     private static final String ACTION_DELIVERED = "ro.opentb.app.SMS_DELIVERED";
+    private static final String PREFS = "sms", NO_ASK = "no_ask", LAST = "last_send";
+    private static final long REPEAT_ASK_MS = 30_000;
 
     private final Activity a;
     /** id → how it went; the last few only. */
@@ -59,6 +69,8 @@ final class SmsTicket {
     String answer(String path) {
         Uri u = Uri.parse("opentb-app://" + path);
         String what = (u.getHost() == null ? "" : u.getHost()) + (u.getPath() == null ? "" : u.getPath());
+        if (what.equals("sms/noask")) return prefs().getBoolean(NO_ASK, false) ? "on" : "off";
+        if (what.equals("sms/askagain")) { prefs().edit().putBoolean(NO_ASK, false).apply(); return "ok"; }
         String id = u.getQueryParameter("id");
         if (id == null || !id.matches("[A-Za-z0-9]{1,40}")) return "bad";
         if (what.equals("sms/status")) {
@@ -73,11 +85,28 @@ final class SmsTicket {
         return "asked";
     }
 
+    private SharedPreferences prefs() { return a.getSharedPreferences(PREFS, Context.MODE_PRIVATE); }
+
     private void ask(String id, String text) {
+        long since = System.currentTimeMillis() - prefs().getLong(LAST, 0);
+        if (prefs().getBoolean(NO_ASK, false) && (since < 0 || since >= REPEAT_ASK_MS)) {
+            send(id, text);
+            return;
+        }
+        CheckBox noAsk = new CheckBox(a);
+        noAsk.setText(R.string.sms_no_ask);
+        FrameLayout box = new FrameLayout(a);
+        int pad = Math.round(20 * a.getResources().getDisplayMetrics().density);
+        box.setPadding(pad, pad / 2, pad, 0);
+        box.addView(noAsk);
         new AlertDialog.Builder(a)
                 .setTitle(a.getString(R.string.sms_title, text, NUMBER))
                 .setMessage(R.string.sms_text)
-                .setPositiveButton(R.string.sms_send, (d, w) -> send(id, text))
+                .setView(box)
+                .setPositiveButton(R.string.sms_send, (d, w) -> {
+                    if (noAsk.isChecked()) prefs().edit().putBoolean(NO_ASK, true).apply();
+                    send(id, text);
+                })
                 .setNeutralButton(R.string.sms_use_app, (d, w) -> openSmsApp(id, text, null))
                 .setNegativeButton(R.string.prompt_cancel, (d, w) -> set(id, "cancelled", null))
                 .setOnCancelListener(d -> set(id, "cancelled", null))
@@ -96,6 +125,7 @@ final class SmsTicket {
             return;
         }
         listen();
+        prefs().edit().putLong(LAST, System.currentTimeMillis()).apply();
         try {
             SmsManager sm = Build.VERSION.SDK_INT >= 31 ? a.getSystemService(SmsManager.class) : SmsManager.getDefault();
             sm.sendTextMessage(NUMBER, null, text, report(ACTION_SENT, id), report(ACTION_DELIVERED, id));

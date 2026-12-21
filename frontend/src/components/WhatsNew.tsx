@@ -30,6 +30,9 @@ type Release = { version: string; date: string; before?: boolean; changes: Chang
 
 // English is the key; the Romanian is in lib/i18n.
 const RELEASES: Release[] = [
+{ version: '0.6.3', date: '2026-12-21', changes: [
+  { icon: 'phone', text: 'In the Android app you can tick “Don’t ask me again” when you buy an SMS ticket. After that, OpenTB sends the SMS as soon as you tap a code. To be asked again, tap “Ask me first each time” in Buy by SMS.' },
+]},
 { version: '0.6.2', date: '2026-12-20', changes: [
   { icon: 'snow', text: 'Until the end of January, light snow falls over the app. Shake your phone for a snow globe. You can turn the snow off in Settings, Appearance.' },
   { icon: 'phone', text: 'A new device now needs an invite from one of the server’s admins: a code, or a link with the code in it. Devices that already use the server keep working.' },

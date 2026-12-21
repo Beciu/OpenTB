@@ -34,7 +34,8 @@ test('a bus waiting at the terminus shows on the stop’s map', async ({ page },
   const marker = page.locator('.opentb-bus-wrapper');
   await expect(marker).toHaveCount(1);
   await page.screenshot({ path: `e2e/screenshots/${info.project.name}/terminus-map.png` });
-  await marker.click({ force: true });
+  // On a phone the bottom sheet may cover the marker; the click goes to it directly.
+  await marker.dispatchEvent('click');
   await expect(page.getByText('Waiting at the terminus', { exact: true })).toBeVisible();
   await page.screenshot({ path: `e2e/screenshots/${info.project.name}/terminus-card.png` });
 });

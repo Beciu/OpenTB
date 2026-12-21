@@ -4,7 +4,7 @@ import { SYMBOLS } from '../lib/materialSymbols';
 import { phoneOs } from '../lib/device';
 import { OnBoardCard, OnBoardGuide } from './OnBoardGuide';
 import { SmsTicketsSection, startSms } from './SmsTickets';
-import { appCanSend, smsHref, SMS_NUMBER, type SmsCode } from '../lib/smsTicket';
+import { appAskAgain, appCanSend, appSkipsQuestion, smsHref, SMS_NUMBER, type SmsCode } from '../lib/smsTicket';
 import { Sheet, type SheetFold } from './Sheet';
 
 // Ways to buy a ticket, as STB lists them on stb.ro/modplata (checked
@@ -158,11 +158,7 @@ function SmsView({ t }: { t: Translate }) {
         {t('Send the code by SMS to {number} before you board. The ticket is valid from the moment the confirmation SMS arrives.', { number: SMS_NUMBER })}
       </p>
       <SmsTicketsSection t={t} />
-      <p className="text-[12px] text-[color:var(--color-text-3)]">
-        {appCanSend()
-          ? t('Tap a code: OpenTB asks you first, then sends it from your phone and starts the timer. It never reads your messages.')
-          : t('Tap a code: your SMS app opens with the message written, ready to send. Come back here afterwards to start the timer.')}
-      </p>
+      <SmsHint t={t} />
       <ul className="space-y-2">
         {SMS_TICKETS.map((x) => (
           <li key={x.code}>
@@ -315,5 +311,29 @@ function CloseIcon() {
       strokeWidth="1.8" strokeLinecap="round" aria-hidden>
       <path d="M6 6l12 12M18 6 6 18" />
     </svg>
+  );
+}
+
+// How tapping a code works here. In the app, the rider may have ticked
+// "Don't ask me again" in its dialog; the link brings the question back.
+function SmsHint({ t }: { t: Translate }) {
+  const [noAsk, setNoAsk] = useState(appSkipsQuestion);
+  const cls = 'text-[12px] text-[color:var(--color-text-3)]';
+  if (noAsk) {
+    return (
+      <p className={cls}>
+        {t('OpenTB sends the SMS as soon as you tap a code, and starts the timer. It never reads your messages.')}{' '}
+        <button type="button" className="underline text-[color:var(--color-primary)]" onClick={() => { appAskAgain(); setNoAsk(appSkipsQuestion()); }}>
+          {t('Ask me first each time')}
+        </button>
+      </p>
+    );
+  }
+  return (
+    <p className={cls}>
+      {appCanSend()
+        ? t('Tap a code: OpenTB asks you first, then sends it from your phone and starts the timer. It never reads your messages.')
+        : t('Tap a code: your SMS app opens with the message written, ready to send. Come back here afterwards to start the timer.')}
+    </p>
   );
 }

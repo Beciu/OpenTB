@@ -213,6 +213,15 @@ export function sendFromApp(p: SmsPending): void {
   }
 }
 
+// Whether the rider ticked "Don't ask me again" in the app's dialog
+// (apps before 0.6.3 answer "bad": they always ask).
+export const appSkipsQuestion = (): boolean => appCanSend() && askApp('sms/noask') === 'on';
+
+// Brings the app's dialog back for every ticket.
+export function appAskAgain(): void {
+  askApp('sms/askagain');
+}
+
 export function appSmsStatus(id: string): SmsPending['app'] | null {
   const r = askApp(`sms/status?id=${encodeURIComponent(id)}`);
   if (!r) return null;

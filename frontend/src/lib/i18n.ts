@@ -1303,6 +1303,11 @@ const RO: Record<string, string> = {
   'Buy a ticket': 'Cumpără bilet',
   'Points of sale': 'Puncte de vânzare',
   'Buy by SMS': 'Cumpără prin SMS',
+  'OpenTB sends the SMS as soon as you tap a code, and starts the timer. It never reads your messages.':
+    'OpenTB trimite SMS-ul imediat ce atingi un cod și pornește cronometrul. Nu îți citește niciodată mesajele.',
+  'Ask me first each time': 'Întreabă-mă de fiecare dată',
+  'In the Android app you can tick “Don’t ask me again” when you buy an SMS ticket. After that, OpenTB sends the SMS as soon as you tap a code. To be asked again, tap “Ask me first each time” in Buy by SMS.':
+    'În aplicația Android poți bifa „Nu mă mai întreba” când cumperi un bilet prin SMS. După aceea, OpenTB trimite SMS-ul imediat ce atingi un cod. Ca să fii întrebat din nou, atinge „Întreabă-mă de fiecare dată” în Cumpără prin SMS.',
   'Buy with 24pay': 'Cumpără prin 24pay',
   'Top up online': 'Încărcare online',
   'STB’s own app. Buy a 90-minute journey or a pass from 24 hours to 12 months. Pupils and students get their discounts once the app confirms their status.':
