@@ -13,6 +13,7 @@ import type { LatLon, RouteShapeResponse } from '../types';
 import type { ApproachingVehicle } from './ApproachingVehiclesLayer';
 import { projectOntoPolyline, slicePolyline } from '../lib/polyline';
 import { layRibbons, type RibbonLaid } from '../lib/ribbon';
+import { asShown } from './vehicleDrive';
 import { CITY_TOUR_COLOR, MODE_COLOR, NIGHT_BUS_COLOR, REGIONAL_BUS_COLOR } from './mapConfig';
 
 type Props = {
@@ -85,7 +86,8 @@ export function StopApproachPolylines({ stop, vehicles, getShape, shapesVersion 
     // they share a street (two dashed paths of one line too), as on a
     // transit map, instead of one hiding the other.
     const dashed: { line: L.Polyline; points: LatLon[] }[] = [];
-    for (const r of layAll(stop, vehicles, getShape)) {
+    // From where each vehicle is shown, so none drives ahead of its path's start.
+    for (const r of layAll(stop, vehicles.map((v) => asShown(map, v)), getShape)) {
       const line = new RibbonLine(r.points, {
         color: r.color,
         weight: SLICE_WEIGHT,

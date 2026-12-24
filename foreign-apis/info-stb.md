@@ -126,9 +126,23 @@ plus the ordered stop list.
 
 ### `GET /lines/v2/{lineId}/vehicles/{dir}?lang=ro` — live vehicles
 
-**Protobuf**. Active vehicles on the given line and direction. Each
-vehicle entry carries fleet number, position (lat/lon), heading-related
-fields, and where available a passenger count.
+**Protobuf**. Active vehicles on the given line and direction, one
+`tag 1` message each. Field names are from the definitions inside
+info.stb's own web app (`ResponseGetLineVehiclesDTO`, read 24 Dec 2026):
+
+| Tag | Name | Meaning |
+|---|---|---|
+| 1 | `id` | RADCOM's own vehicle id |
+| 2, 3 | `lat`, `lng` | position |
+| 4 | `code` | fleet number |
+| 5 | `transport_type` | see "Vehicle types" below |
+| 6 | `has_disability` | 1 = wheelchair accessible (low floor or ramp), 0 = not |
+| 8 | `icon_type` | 0 = regular, 1 = Santa icon |
+
+There is no speed, heading or passenger count; an earlier version of this
+note said there was. `has_disability` was checked on 305 vehicles of 20
+lines: every bus, trolleybus and low-floor tram had 1, and the 60 with 0
+were all V3A and V2A trams. OpenTB reads it in `fetchVehicles`.
 
 ### `GET /lines/stops/{stopId}` — per-stop arrivals
 
@@ -161,8 +175,9 @@ with a GTFS metro stop_id generally returns an empty `lines` array.
 - `arriving_time` is seconds until arrival.
 - `is_timetable: true` means the ETA came from the schedule, not from
   live AVL.
-- `current_capacity`: only populated for vehicles where the operator
-  surfaces it; usually `null`.
+- `current_capacity`: how full the vehicle is, in percent (the web app
+  draws steps at 33 and 66). It was `null` on all 76 line entries checked
+  on 24 Dec 2026.
 
 ### `GET /lines/v2/{lineId}/stops/{stopId}` — per-stop arrivals + full schedule
 
@@ -246,6 +261,26 @@ similar payload shape — same line block structure, same hourly grid in
 which covers the same data with a cleaner URL form. Kept here for
 reference; new integrations should prefer the v2 form.
 
+OpenTB's stop arrivals use it with `stop_id` alone. **The line block is
+numbered differently from the v2 form.** From the web app's
+`ResponseLineDTO` (24 Dec 2026), in `tag 10` of the answer:
+
+| Tag | Name |
+|---|---|
+| 1, 2, 3, 4 | `name`, `id`, `type`, `color` |
+| 5 | `direction_name` |
+| 6 | `arriving_time` |
+| 7 | `is_timetable` |
+| 8 | `direction` |
+| 9 | `arriving_times`: 1 `timetable`, 2 `arrivingTime`, 3 `has_disability` |
+| 10 | `timetable` (hourly grid) |
+| 13 | `has_disability` (same as the first arrival's) |
+
+Up to 0.6.3 OpenTB read tag 7 as the direction. Lines shown from the
+timetable then came out as direction 1, which was wrong at stops that a
+line serves in both directions. The answer's own `tag 11` is the stop's
+`has_disability`; OpenTB does not use it.
+
 ### `GET /lines/{lineId}?lang=ro` — single-line full payload
 
 **Protobuf** (mislabeled `application/json`; ignore the
@@ -322,6 +357,53 @@ flow). Not currently usable for anonymous transit queries.
 
 ## Rate limiting
 
+**Update, 24 Dec 2026: a new App-Id was not refused at any volume tried.**
+
+| | capped test | OpenTB 0.6.3 in production |
+|---|---|---|
+| App-Id | one new random UUID, one token | a new random UUID per token, kept 30 min |
+| calls | vehicle positions, lines 942 and 140, both directions | all of OpenTB's info.stb calls |
+| volume | 588 in 300 s (118/min), one at a time | at least ~285 per token (vehicle lists alone) |
+| 412s | 0; all 588 returned 200 | 0 from 21 Dec 14:05 UTC to 24 Dec 10:23 UTC |
+| latency | median 55 ms, p95 89 ms | not measured |
+
+The test stopped at its own 5-minute cap, not at a limit. Before 0.6.3,
+with the fixed App-Id, OpenTB logged about 4,200-4,800 412s on most days.
+
+Several calls at once, the same day: 32 timetable calls (`/lines/stop`)
+per row, one token and App-Id per worker, each level run once going up
+and once coming down (4 once):
+
+| at once | total time | 412s |
+|---|---|---|
+| 1 | 4.97 s, 4.79 s | 0 |
+| 2 | 2.31 s, 2.40 s | 0 |
+| 3 | 1.51 s, 1.86 s | 0 |
+| 4 | 1.17 s | 0 |
+
+The time per call stayed the same (139-160 ms median), so info.stb served
+them side by side.
+
+Short bursts of vehicle calls, later that day: 4, 6, 8, 10, 12, 16 and 20
+at once, three bursts each, 1.2 s apart. All 354 calls returned 200, with
+an App-Id per request and with one App-Id for all (8, 14 and 20 at once).
+The median stayed at 57-76 ms up to 16 at once; at 20 it was 98 ms with an
+App-Id each and 64 ms with a single one. The test stopped at its own cap
+of 20, so the real limit is unknown. A steady load at these levels was
+not tried.
+
+What this does and does not show:
+
+- 588 calls in 5 minutes is a lower bound. The real limit, if a new
+  App-Id has one, is unknown.
+- An hourly or daily limit, and lower limits on other endpoints (stop
+  arrivals, for example), were not tested.
+- The fixed App-Id was probably refused because of that ID itself (worn
+  out by months of use, or blocked). A small budget that applies to
+  every App-Id does not fit these numbers.
+- info.stb may also have relaxed its limits after 21 Dec. The fixed
+  App-Id was not tried again, so this is not ruled out.
+
 **Update, 21 Dec 2026: the budget is per App-Id.** Measured that day,
 12 vehicle calls a second apart on a fresh token each time:
 
@@ -345,6 +427,9 @@ The notes below are from before that change.
 Empirically measured (rapid sequential calls):
 
 - One token serves **~25-30 requests** before being flagged.
+  *(Correction, 24 Dec 2026: this was measured with the fixed App-Id and
+  does not hold for a new one, which made 588 calls on one token without
+  a 412. See the update at the top of this section.)*
 - Past that, every subsequent request with that token returns
   **HTTP 412** with no body, fast-fail (~11 ms response). The token
   appears to be checked at request entry before any real work.
@@ -491,3 +576,5 @@ per-token budget, a safe usage pattern is:
   dead.
 - Optional: proactively rotate every ~20 calls to stay well under the
   budget.
+  *(Correction, 24 Dec 2026: not needed with a new App-Id per token. The
+  ~25-30 call budget was measured with the fixed App-Id.)*

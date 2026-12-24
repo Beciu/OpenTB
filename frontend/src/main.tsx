@@ -114,9 +114,10 @@ createRoot(document.getElementById('root')!).render(
             <Route path="/lines" element={<LinesPage />} />
             <Route path="/lines/:routeId" element={<LineDetailPage />} />
             <Route path="/alerts" element={<AlertsPage />} />
-            <Route path="/ac-report" element={<FaultyPage />} />
-            {/* The AC tab's old address: bookmarks and installed apps still land on it. */}
-            <Route path="/faulty" element={<Navigate to="/ac-report" replace />} />
+            <Route path="/report" element={<FaultyPage />} />
+            {/* The AC tab's old addresses: bookmarks and installed apps still land on them. */}
+            <Route path="/ac-report" element={<Navigate to="/report" replace />} />
+            <Route path="/faulty" element={<Navigate to="/report" replace />} />
             <Route path="/settings" element={<SettingsPage />} />
             <Route path="/settings/:page" element={<SettingsPage />} />
             <Route path="/guide" element={<GuidePage />} />

@@ -15,7 +15,7 @@ async function openList(page: Page) {
     report('7051', 'M-Benz Citaro Hibrid', 'Beciu S24 Ultra Firefox', '2026-11-23T13:45:00Z'),
   ] } }));
   await page.route('**/api/v1/admin/me**', (r) => r.fulfill({ json: { admin: true } }));
-  await page.goto('/ac-report');
+  await page.goto('/report');
   const name = page.getByPlaceholder(/phone/i);
   await name.waitFor({ timeout: 5000 }).catch(() => {});
   if (await name.isVisible().catch(() => false)) { await name.fill('Test'); await page.getByRole('button', { name: 'Save' }).click(); }

@@ -48,7 +48,7 @@ type Props = {
   // A vehicle picked in the arrivals panel: the map flies to it, close
   // up and in the middle of the room the panel leaves, and keeps it
   // there as it moves (FocusVehicle). The usual following waits meanwhile.
-  focusVehicle?: { key: number; lat: number; lon: number } | null;
+  focusVehicle?: { key: number; fleet: string; lat: number; lon: number } | null;
   ticketOffices?: TicketOffice[];
   selectedOfficeId?: TicketOffice['id'] | null;
   onSelectOffice?: (office: TicketOffice) => void;
@@ -736,7 +736,6 @@ export const MapView = memo(function MapView({
         busy={selectedId != null || focusVehicle != null || selectedOfficeId != null}
       />
       <FocusOn target={focusTarget} />
-      {focusVehicle && <FocusVehicle target={focusVehicle} sheetFolded={sheetFolded} />}
       {onPickMode && (
         <ModeBadges stops={stops} selectedId={selectedId} selectedMode={selectedMode} onPickMode={onPickMode} drawn={drawn} />
       )}
@@ -794,6 +793,8 @@ export const MapView = memo(function MapView({
           )}
         </Fragment>
       ))}
+      {/* After the vehicles: it follows the markers they just moved. */}
+      {focusVehicle && <FocusVehicle target={focusVehicle} sheetFolded={sheetFolded} />}
       {dataSources && dataSources.length > 0 && (
         <DataSourceAttribution sources={dataSources} />
       )}

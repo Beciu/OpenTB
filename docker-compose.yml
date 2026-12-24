@@ -52,12 +52,10 @@ services:
       PORT: 3000
       DATABASE_URL: postgresql://${POSTGRES_USER:-opentb}:${POSTGRES_PASSWORD:-change-me}@db:5432/${POSTGRES_DB:-opentb}
       TZ: ${TZ:-Europe/Bucharest}
-      # Force single-worker info.stb access. With >1, the cooldown gate
-      # releases multiple permits simultaneously when the wait ends, and
-      # all of them fire fetch() in the same tick — info.stb's per-IP
-      # connection-concurrency cap then trips 412 again and resets the
-      # cooldown. Single-worker → cooldown release is sequential, no burst.
-      INFO_STB_WORKERS: ${INFO_STB_WORKERS:-1}
+      # Calls to info.stb at once. It was 1 while info.stb refused more;
+      # on 24 Dec 2026, with an App-Id per worker, 4 at once were never
+      # refused (foreign-apis/info-stb.md). Back to 1 if 412s return.
+      INFO_STB_WORKERS: ${INFO_STB_WORKERS:-3}
     ports:
       # 127.0.0.1 only: riders reach the API through the frontend's nginx,
       # which tells the backend who the visitor is (TRUSTED_PROXY_HOPS).

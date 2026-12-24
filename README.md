@@ -581,7 +581,7 @@ All knobs live in `.env`. The most commonly tuned variables:
 | `CORS_ORIGIN` | `*` | Restrict to a specific origin in production. |
 | `RATE_LIMIT_WINDOW_MS` | `60000` | Per-IP rate-limit window. |
 | `RATE_LIMIT_MAX` | `1800` | Requests per window per IP. |
-| `INFO_STB_WORKERS` | `1` | Concurrent in-flight calls to info.stb. |
+| `INFO_STB_WORKERS` | `3` | Concurrent in-flight calls to info.stb. |
 | `ALERTS_POLLER_ENABLED` | `true` | Background notifications mirror. |
 | `POLYLINE_SWEEP_ENABLED` | `true` | Nightly sweep refreshing polylines, stops, and the `is_deviated` flag (opened lines refresh on their own). |
 | `POLYLINE_SWEEP_CRON` | `30 3 * * *` | When the nightly sweep runs (Bucharest time). |

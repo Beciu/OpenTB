@@ -19,9 +19,11 @@ import { AdminPeople } from '../components/AdminPeople';
 import { AccessAdmin } from '../components/AccessAdmin';
 import { DeviceMessageAdmin } from '../components/DeviceMessages';
 import { UnknownVehicles } from '../components/UnknownVehicles';
+import { MotionRatingsAdmin } from '../components/MotionRatingsAdmin';
 import { Changelog } from '../components/WhatsNew';
 import { askMotionPermission, motionNeedsPermission } from '../components/Snowfall';
 import { snowSeason } from '../lib/snowSeason';
+import type { VehicleMotion } from '../lib/vehicleMotion';
 
 type HorizonOpt = '1800' | '3600' | '7200' | '14400' | '28800';
 
@@ -46,6 +48,7 @@ const PAGES = {
   feedback: { title: 'Bug reports and feedback', icon: 'inbox', tint: 'var(--color-primary)' },
   messages: { title: 'Message a device', icon: 'send', tint: 'var(--color-info)' },
   vehicles: { title: 'Vehicles with no model', icon: 'bus', tint: 'var(--color-gold)' },
+  ratings: { title: 'Vehicle movement ratings', icon: 'star', tint: 'var(--color-primary)' },
 } as const;
 type PageId = keyof typeof PAGES;
 const isPage = (p: string | undefined): p is PageId => !!p && p in PAGES;
@@ -54,7 +57,7 @@ const isPage = (p: string | undefined): p is PageId => !!p && p in PAGES;
 // and which device this is, then talking to us and about OpenTB.
 const ROOT_GROUPS: PageId[][] = [['arrivals', 'notifications', 'map'], ['appearance', 'device'], ['report', 'changelog', 'about']];
 // Shown after them, to admins only (lib/admin), under a note saying how.
-const ADMIN_PAGES: PageId[] = ['admins', 'apis', 'infostb', 'feedback', 'messages', 'vehicles'];
+const ADMIN_PAGES: PageId[] = ['admins', 'apis', 'infostb', 'feedback', 'ratings', 'messages', 'vehicles'];
 
 // What the search finds: each row's title (as the page shows it, through
 // t()) and extra words people may type, in both languages.
@@ -71,7 +74,7 @@ const SEARCH: Array<{ page: PageId; title: string; kw?: string }> = [
   { page: 'notifications', title: 'Send a test', kw: 'test try' },
   { page: 'map', title: 'Vehicles and routes on the map', kw: 'approach follow trasee harta' },
   { page: 'map', title: 'Map vehicles per line', kw: 'overlay harta' },
-  { page: 'map', title: 'Smooth vehicle movement', kw: 'glide animation animatie' },
+  { page: 'map', title: 'Smooth vehicle movement', kw: 'glide route off animation animatie traseu alunecare' },
   { page: 'map', title: 'Animate stop groups', kw: 'clusters circles zoom bule' },
   { page: 'map', title: 'Other stops while one is open', kw: 'hide selected zoom ascunde statii selectata' },
   { page: 'map', title: 'Weather hours', kw: 'weather forecast vremea meteo' },
@@ -92,6 +95,7 @@ const SEARCH: Array<{ page: PageId; title: string; kw?: string }> = [
   { page: 'apis', title: 'API status', kw: 'down outage offline mo-bi info.stb gtfs cazut picat admin' },
   { page: 'feedback', title: 'Bug reports and feedback', kw: 'bug feedback report problema sugestie admin' },
   { page: 'vehicles', title: 'Vehicles with no model', kw: 'fleet number range ranges.csv new vehicle model parc numar interval vehicul nou admin' },
+  { page: 'ratings', title: 'Vehicle movement ratings', kw: 'score animation stars opinion nota note animatie miscare parere admin' },
   { page: 'messages', title: 'Message a device', kw: 'send gif picture notification friend mesaj trimite poza notificare prieten admin' },
   { page: 'map', title: 'Show data source overlay', kw: 'debug developer badge info.stb gtfs depanare' },
 ];
@@ -329,6 +333,7 @@ const ICON_PATHS: Record<string, string> = {
   search: 'M21 21l-4.3-4.3M17 11a6 6 0 1 1-12 0 6 6 0 0 1 12 0Z',
   send: 'M22 2 11 13M22 2l-7 20-4-9-9-4 20-7Z',
   pulse: 'M3 12h4l3-8 4 16 3-8h4',
+  star: 'M12 3l2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3l-5.6 2.9 1.1-6.2L3 9.6l6.2-.9Z',
 };
 
 function PageIcon({ name, tint, bare = false }: { name: string; tint: string; bare?: boolean }) {
@@ -362,7 +367,7 @@ function SettingsSection({ page }: { page: PageId }) {
     arrivalsHorizonSec, setArrivalsHorizonSec,
     debugMode, setDebugMode,
     logoStyle, setLogoStyle,
-    vehicleGlide, setVehicleGlide,
+    vehicleMotion, setVehicleMotion,
     clusterAnimation, setClusterAnimation,
     selectedOnlyZoom, setSelectedOnlyZoom,
     weatherHours, setWeatherHours,
@@ -573,9 +578,17 @@ function SettingsSection({ page }: { page: PageId }) {
           <Group label={t('On the map')}>
           <Row
             title={t('Smooth vehicle movement')}
-            description={t('Live vehicles glide to each new position instead of jumping when the data refreshes.')}
+            description={t('On route: live vehicles drive along their line until the next position comes in. Glide: a short slide to each new position. Off: they jump to it. With battery saver on, On route works like Glide.')}
           >
-            <Toggle value={vehicleGlide} onChange={setVehicleGlide} />
+            <Segmented<VehicleMotion>
+              value={vehicleMotion}
+              onChange={setVehicleMotion}
+              options={[
+                { value: 'route', label: t('On route') },
+                { value: 'glide', label: t('Glide') },
+                { value: 'off', label: t('Off') },
+              ]}
+            />
           </Row>
           <Row
             title={t('Animate stop groups')}
@@ -719,6 +732,7 @@ function SettingsSection({ page }: { page: PageId }) {
       {page === 'feedback' && <FeedbackList />}
       {page === 'messages' && <DeviceMessageAdmin />}
       {page === 'vehicles' && <UnknownVehicles />}
+      {page === 'ratings' && <MotionRatingsAdmin />}
     </>
   );
 }

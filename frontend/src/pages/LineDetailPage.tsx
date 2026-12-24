@@ -30,6 +30,7 @@ import { useSettings } from '../store';
 import { PageHeader } from '../components/PageHeader';
 import { LineBell } from '../components/LineBell';
 import { useLocale, useT, type Translate } from '../lib/i18n';
+import { startRefreshCycle } from '../lib/refreshCycle';
 import { alertText } from '../lib/alertText';
 import { ArrivalsPanel } from '../components/ArrivalsPanel';
 import { useVehicleMarkers } from '../components/useVehicleMarkers';
@@ -234,7 +235,6 @@ export function LineDetailPage() {
   // both are fetched right away and the next refresh lands REFRESH_MS
   // after that response. Vehicles are skipped when the class has no live
   // data (metro/rail).
-  const arrivalsAbortRef = useRef<AbortController | null>(null);
   useEffect(() => {
     if (!routeId || !route) return;
     // A split line's vehicles stay per branch; only M5 is split and
@@ -251,48 +251,41 @@ export function LineDetailPage() {
     setArrivalsLoading(false);
     if (!liveVehicles && !selectedStop) return;
 
-    let cancelled = false;
-    let timer: ReturnType<typeof setTimeout> | null = null;
-    const tick = async () => {
-      const c = new AbortController();
-      arrivalsAbortRef.current = c;
-      if (selectedStop) { setArrivalsLoading(true); setArrivalsError(null); }
-      const [veh, arr] = await Promise.allSettled([
-        liveVehicles ? fetchRouteVehicles(routeId) : Promise.resolve(null),
-        selectedStop
-          ? fetchStopArrivals(String(selectedStop.stop_id), {
-              source: arrivalsSource,
-              horizonSec: arrivalsHorizonSec,
-              signal: c.signal,
-            })
-          : Promise.resolve(null),
-      ]);
-      if (cancelled) return;
-      const now = Date.now();
-      // A failed vehicle poll keeps the previous positions.
-      if (veh.status === 'fulfilled' && veh.value) {
-        setVehicles(veh.value.vehicles ?? []);
-        setVehiclesSource(veh.value.source ?? null);
-        setVehiclesLive({ live: veh.value.live ?? 'ok', asOf: veh.value.live_as_of ?? null });
-        setVehiclesUpdatedAt(now);
-      }
-      if (selectedStop) {
-        if (arr.status === 'fulfilled' && arr.value) {
-          setArrivals(arr.value);
-          setArrivalsUpdatedAt(now);
-        } else if (arr.status === 'rejected') {
-          setArrivalsError((arr.reason as Error).message);
+    return startRefreshCycle({
+      everyMs: REFRESH_MS,
+      load: (signal) => {
+        if (selectedStop) { setArrivalsLoading(true); setArrivalsError(null); }
+        return Promise.allSettled([
+          liveVehicles ? fetchRouteVehicles(routeId) : Promise.resolve(null),
+          selectedStop
+            ? fetchStopArrivals(String(selectedStop.stop_id), {
+                source: arrivalsSource,
+                horizonSec: arrivalsHorizonSec,
+                signal,
+              })
+            : Promise.resolve(null),
+        ]);
+      },
+      show: ([veh, arr]) => {
+        const now = Date.now();
+        // A failed vehicle poll keeps the previous positions.
+        if (veh.status === 'fulfilled' && veh.value) {
+          setVehicles(veh.value.vehicles ?? []);
+          setVehiclesSource(veh.value.source ?? null);
+          setVehiclesLive({ live: veh.value.live ?? 'ok', asOf: veh.value.live_as_of ?? null });
+          setVehiclesUpdatedAt(now);
         }
-        setArrivalsLoading(false);
-      }
-      timer = setTimeout(tick, REFRESH_MS);
-    };
-    tick();
-    return () => {
-      cancelled = true;
-      if (timer) clearTimeout(timer);
-      arrivalsAbortRef.current?.abort();
-    };
+        if (selectedStop) {
+          if (arr.status === 'fulfilled' && arr.value) {
+            setArrivals(arr.value);
+            setArrivalsUpdatedAt(now);
+          } else if (arr.status === 'rejected') {
+            setArrivalsError((arr.reason as Error).message);
+          }
+          setArrivalsLoading(false);
+        }
+      },
+    });
   }, [routeId, route, selectedStop, arrivalsSource, arrivalsHorizonSec]);
 
   // What the AC tab uses to guess which vehicle you boarded (lib/acGuess),
@@ -490,7 +483,7 @@ export function LineDetailPage() {
     setSelectedVehicle(v);
   };
   const focusVehicle = useMemo(
-    () => (selectedVehicle && vehicleFocus ? { key: vehicleFocus.key, lat: selectedVehicle.lat, lon: selectedVehicle.lon } : null),
+    () => (selectedVehicle && vehicleFocus ? { key: vehicleFocus.key, fleet: selectedVehicle.fleet, lat: selectedVehicle.lat, lon: selectedVehicle.lon } : null),
     [selectedVehicle, vehicleFocus],
   );
   const closePanel = () => {

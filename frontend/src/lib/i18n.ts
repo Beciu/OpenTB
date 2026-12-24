@@ -891,8 +891,28 @@ const RO: Record<string, string> = {
   'In the app': 'În aplicație',
   'Home screen': 'Ecran principal',
   'Smooth vehicle movement': 'Mișcare lină a vehiculelor',
-  'Live vehicles glide to each new position instead of jumping when the data refreshes.':
-    'Vehiculele în timp real alunecă spre noua poziție, în loc să sară când se actualizează datele.',
+  'On route: live vehicles drive along their line until the next position comes in. Glide: a short slide to each new position. Off: they jump to it. With battery saver on, On route works like Glide.': 'Pe traseu: vehiculele în timp real merg pe traseul liniei până vine următoarea poziție. Alunecare: alunecă scurt spre fiecare poziție nouă. Oprit: sar direct la ea. Când economisirea bateriei este pornită, „Pe traseu” funcționează ca „Alunecare”.',
+  'On route': 'Pe traseu',
+  'Glide': 'Alunecare',
+  'One question': 'O întrebare',
+  'How do you like the new vehicle movement?': 'Îți place noua mișcare a vehiculelor?',
+  'Compared with before, how accurate and useful is it?': 'Față de înainte, cât de precisă și de utilă este?',
+  '{n} out of 5': '{n} din 5',
+  'Much worse': 'Mult mai slabă',
+  'Much better': 'Mult mai bună',
+  'Remind me later': 'Amintește-mi mai târziu',
+  'Thank you!': 'Mulțumim!',
+  'Vehicle movement ratings': 'Note pentru mișcarea vehiculelor',
+  'Couldn’t load the ratings. Try again later.': 'Notele nu s-au încărcat. Încearcă din nou mai târziu.',
+  'After 20 minutes of use, OpenTB asks how accurate and useful the new movement is compared with before. 1 is much worse, 5 is much better.': 'După 20 de minute de folosire, OpenTB întreabă cât de precisă și de utilă este noua mișcare față de înainte. 1 înseamnă mult mai slabă, 5 înseamnă mult mai bună.',
+  'No answers yet.': 'Încă nu a răspuns nimeni.',
+  'Average score': 'Nota medie',
+  'out of 5': 'din 5',
+  'Answers': 'Răspunsuri',
+  '{n} answer': '{n} răspuns',
+  '{n} answers': '{n:de} răspunsuri',
+  'Between two updates, live vehicles now drive along their line. Before, they slid for a second and then stood still. To get the old movement back, open Settings, Map and choose Glide under Smooth vehicle movement.': 'Între două actualizări, vehiculele în timp real merg acum pe traseul liniei. Înainte alunecau o secundă și apoi stăteau pe loc. Dacă vrei mișcarea veche, deschide Setări, Hartă și alege „Alunecare” la „Mișcare lină a vehiculelor”.',
+  'After 20 minutes of use, OpenTB asks people who used it before this update to rate the new vehicle movement from 1 to 5. Admins are not asked. The scores are in Settings, Vehicle movement ratings.': 'După 20 de minute de folosire, OpenTB le cere celor care îl foloseau și înainte de această actualizare o notă de la 1 la 5 pentru noua mișcare a vehiculelor. Administratorii nu sunt întrebați. Notele sunt în Setări, la „Note pentru mișcarea vehiculelor”.',
   'Debug': 'Depanare',
   'Show data source overlay': 'Arată sursa datelor pe hartă',
   'Floating badge in the corner of the map showing whether the polyline, stops, and vehicles came from info.stb or from a GTFS fallback.':
@@ -1306,6 +1326,16 @@ const RO: Record<string, string> = {
   'OpenTB sends the SMS as soon as you tap a code, and starts the timer. It never reads your messages.':
     'OpenTB trimite SMS-ul imediat ce atingi un cod și pornește cronometrul. Nu îți citește niciodată mesajele.',
   'Ask me first each time': 'Întreabă-mă de fiecare dată',
+  'Stops with many lines open faster the first time each day. Until now, OpenTB waited for the timetable of every line before it showed the stop.':
+    'Stațiile cu multe linii apar mai repede când le deschizi prima dată într-o zi. Până acum, OpenTB aștepta orarul fiecărei linii și abia apoi afișa stația.',
+  'Fixed: with a stop open, the times and the map could stand still for a few seconds after the green bar ran out. They now change every 10 seconds, just as the bar runs out.':
+    'Reparat: cu o stație deschisă, orele și harta puteau rămâne pe loc câteva secunde după ce se termina bara verde. Acum se schimbă la fiecare 10 secunde, exact când se termină bara.',
+  'Fixed: at stops where a line both starts and ends, such as Piața Unirii 2 for night lines, the line could show twice with the same destination. One of the two had the times for the other direction.':
+    'Reparat: la stațiile unde o linie începe și se și termină, cum e Piața Unirii 2 pentru liniile de noapte, linia putea apărea de două ori cu aceeași destinație. Una dintre cele două avea orele pentru sensul opus.',
+  'The wheelchair sign now shows as soon as an accessible vehicle appears. Before, OpenTB worked it out from arrival times, so some vehicles had no sign at first.':
+    'Semnul pentru scaun rulant apare acum odată cu vehiculul accesibil. Înainte, OpenTB îl deducea din orele de sosire, așa că la unele vehicule semnul lipsea la început.',
+  'The AC and heating tab’s address now ends in /report. Old links still work.':
+    'Adresa filei pentru AC și încălzire se termină acum în /report. Linkurile vechi merg în continuare.',
   'When info.stb is slow to accept a connection, OpenTB now waits longer for it, so live vehicles drop out less often.':
     'Când info.stb acceptă greu o conexiune, OpenTB îl așteaptă acum mai mult, așa că vehiculele în timp real dispar mai rar de pe hartă.',
   'Live vehicles were missing from the map most of the time, because info.stb refused most of OpenTB’s requests. They show again now.':

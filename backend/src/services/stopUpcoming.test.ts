@@ -30,7 +30,7 @@ vi.mock('./etaEstimate.js', async (orig) => ({ ...(await orig<typeof import('./e
 const { computeUpcomingForLine, waitingAtStart } = await import('./stopUpcoming.js');
 
 const ctx = (direction: 0 | 1) => ({
-  infoStbId: 942, cls: 'bus' as const, direction, upstreamLiveEtas: [], stepFreeBySec: new Map(),
+  infoStbId: 942, cls: 'bus' as const, direction, upstreamLiveEtas: [],
 });
 const opts = { wantsLive: true, wantsSchedule: false, wantsPositions: true, horizonSeconds: 3600 };
 const bus = (fleet: string, at: [number, number]) => ({ id: Number(fleet), lat: at[0], lon: at[1], fleet, type: 'BUS' });

@@ -424,6 +424,21 @@ export async function postFeedback(text: string, page: string, files: File[] = [
 // The AC tab's request to the admins to turn on sharing (no daily cap).
 export const askForAcSharing = () => sendJSON<{ ok: boolean }>('POST', '/api/v1/feedback/ac-sharing', {});
 
+// The question about the vehicle movement: this device's score, and (admins) everyone's.
+export async function postMotionRating(score: number): Promise<void> {
+  await getJSON('/api/v1/motion-ratings', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-OpenTB-Version': __APP_VERSION__ },
+    body: JSON.stringify({ score }),
+  });
+}
+export type MotionRatings = {
+  // counts: how many 1s, 2s, 3s, 4s and 5s. Newest answer first.
+  total: number; average: number | null; counts: number[];
+  items: Array<{ at: string; device_id: string; device_name: string | null; app: string | null; score: number }>;
+};
+export const fetchMotionRatings = (signal?: AbortSignal) => getJSON<MotionRatings>('/api/v1/admin/motion-ratings', { signal });
+
 export type FeedbackFile = { id: string; name: string; size: number; type: string };
 // count / first_at: a device's sharing requests come as one item, at its
 // newest, with how many it sent and when the first was.

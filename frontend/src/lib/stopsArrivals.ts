@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { fetchStopArrivals } from '../api';
+import { startRefreshCycle } from './refreshCycle';
 import type { StopArrivalsResponse, StopArrivalsSource, VehicleClass } from '../types';
 
 // The arrivals of every stop open on the map (one, or several open
@@ -11,8 +12,8 @@ import type { StopArrivalsResponse, StopArrivalsSource, VehicleClass } from '../
 // Per stop, as the single stop did before: on opening, the timetable is
 // asked for too and shown until the live reply lands (the live times
 // take the backend seconds at a busy stop, one info.stb call per line,
-// the timetable a few milliseconds). The next refresh is timed from each
-// reply, so the refresh bar's full drain is honoured.
+// the timetable a few milliseconds). From then on new times show as the
+// refresh bar runs out (lib/refreshCycle).
 
 export type StopArrivalsState = {
   data: StopArrivalsResponse | null;
@@ -76,56 +77,37 @@ function startLoop(
   opts: Options,
   setByStop: React.Dispatch<React.SetStateAction<Record<string, StopArrivalsState>>>,
 ): () => void {
-  let cancelled = false;
-  let timer: ReturnType<typeof setTimeout> | null = null;
-  let controller: AbortController | null = null;
-  let first = true;
+  let stopped = false;
   const patch = (p: Partial<StopArrivalsState>) => {
-    if (cancelled) return;
+    if (stopped) return;
     setByStop((prev) => (stopId in prev ? { ...prev, [stopId]: { ...prev[stopId], ...p } } : prev));
   };
   // Drop what an earlier loop left, so the panel skeletons meanwhile.
   setByStop((prev) => ({ ...prev, [stopId]: { ...EMPTY_ARRIVALS, loading: true } }));
 
-  const tick = async () => {
-    if (cancelled) return;
-    const c = new AbortController();
-    controller = c;
-    patch({ loading: true, error: null });
-    let liveIn = false;
-    if (first && opts.source === 'both') {
-      fetchStopArrivals(stopId, { source: 'schedule', horizonSec: opts.horizonSec, classes: opts.classes, signal: c.signal })
-        .then((data) => {
-          if (liveIn || c.signal.aborted) return;
-          patch({ data, timetableOnly: true });
-        })
-        .catch(() => { /* the live reply still comes */ });
-    }
-    first = false;
-    try {
-      const data = await fetchStopArrivals(stopId, {
-        source: opts.source,
-        horizonSec: opts.horizonSec,
-        // Live entries get lat/lon, for the vehicles on the map.
-        withPositions: true,
-        classes: opts.classes,
-        signal: c.signal,
-      });
-      liveIn = true;
-      if (!c.signal.aborted) patch({ data, timetableOnly: false, updatedAt: Date.now() });
-    } catch (err) {
-      if (!c.signal.aborted) patch({ error: (err as Error).message });
-    } finally {
-      if (!c.signal.aborted && !cancelled) {
-        patch({ loading: false });
-        timer = setTimeout(tick, opts.refreshMs);
+  const ask = { horizonSec: opts.horizonSec, classes: opts.classes };
+  const stop = startRefreshCycle<{ data: StopArrivalsResponse } | { error: string }>({
+    everyMs: opts.refreshMs,
+    load: async (signal, first) => {
+      patch({ loading: true, error: null });
+      let liveIn = false;
+      if (first && opts.source === 'both') {
+        fetchStopArrivals(stopId, { ...ask, source: 'schedule', signal })
+          .then((data) => { if (!liveIn) patch({ data, timetableOnly: true }); })
+          .catch(() => { /* the live reply still comes */ });
       }
-    }
-  };
-  tick();
-  return () => {
-    cancelled = true;
-    if (timer) clearTimeout(timer);
-    controller?.abort();
-  };
+      try {
+        // Live entries get lat/lon, for the vehicles on the map.
+        return { data: await fetchStopArrivals(stopId, { ...ask, source: opts.source, withPositions: true, signal }) };
+      } catch (err) {
+        return { error: (err as Error).message };
+      } finally {
+        liveIn = true;
+      }
+    },
+    show: (r) => patch('data' in r
+      ? { data: r.data, timetableOnly: false, updatedAt: Date.now(), loading: false }
+      : { error: r.error, loading: false }),
+  });
+  return () => { stopped = true; stop(); };
 }

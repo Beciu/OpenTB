@@ -436,8 +436,8 @@ type EnrichedVehicle = {
   ac: AcStatus;
   // Registration plate: mo-bi's, else the one on record (fleetRegistry).
   plate?: string;
-  // Step-free (low floor or ramp), as info.stb has told it for this
-  // fleet number at the stops (stepFree); absent while not known. Kept
+  // Step-free (low floor or ramp), as info.stb last told it for this
+  // fleet number (stepFree); absent while not known. Kept
   // for mo-bi's vehicles too, which carry no such data.
   step_free?: boolean;
 };

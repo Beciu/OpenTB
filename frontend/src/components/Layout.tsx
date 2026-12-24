@@ -2,6 +2,7 @@ import { NavLink, Outlet } from 'react-router-dom';
 import { useT } from '../lib/i18n';
 import { DeviceNameGate } from './DeviceNameDialog';
 import { WhatsNew } from './WhatsNew';
+import { MotionRating } from './MotionRating';
 import { DeviceMessageShow } from './DeviceMessages';
 import { PageLoad } from './PageLoad';
 import { SimpleHome } from './SimpleHome';
@@ -21,7 +22,7 @@ const tabs: TabDef[] = [
   { to: '/',         label: 'Map',      Icon: MapIcon },
   { to: '/lines',    label: 'Lines',    Icon: LinesIcon },
   { to: '/alerts',   label: 'Alerts',   Icon: AlertsIcon },
-  { to: '/ac-report', label: 'AC',      Icon: AcIcon },
+  { to: '/report', label: 'AC',      Icon: AcIcon },
   { to: '/settings', label: 'Settings', Icon: SettingsIcon },
 ];
 
@@ -37,6 +38,7 @@ export function Layout() {
         <DeviceNameGate />
         <DeviceMessageShow />
         <AccessGate />
+        <MotionRating />
         <Snowfall />
       </div>
     );
@@ -52,6 +54,8 @@ export function Layout() {
       <DeviceNameGate />
       {/* Once after an update: what changed. */}
       <WhatsNew />
+      {/* Once, after a while: a score for the new vehicle movement. */}
+      <MotionRating />
       {/* A message an admin sent this device (a GIF too), on opening. */}
       <DeviceMessageShow />
       {/* Not let in yet (needs an invite), or asked for a new name. */}
@@ -87,7 +91,7 @@ export function Layout() {
                   <>
                     <tab.Icon active={isActive} />
                     <span className={`text-[11px] desktop:text-[12px] font-semibold whitespace-nowrap ${isActive ? '' : 'opacity-90'}`}>
-                      {t(heat && tab.to === '/ac-report' ? 'Heating' : tab.label)}
+                      {t(heat && tab.to === '/report' ? 'Heating' : tab.label)}
                     </span>
                   </>
                 )}

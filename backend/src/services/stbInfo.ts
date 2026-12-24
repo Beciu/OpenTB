@@ -9,8 +9,9 @@
 //
 //   - **Bounded concurrency, not rate.** A Semaphore caps how many
 //     calls are in-flight at any moment across all endpoints
-//     (INFO_STB_WORKERS). info.stb's per-IP connection-concurrency cap
-//     is very low (1-2 in practice), so the default is 1; raise only
+//     (INFO_STB_WORKERS). info.stb refused more than 1-2 at once
+//     until Dec 2026; on 24 Dec 2026, 4 at once with an App-Id each
+//     were never refused, so the default is 3; raise only
 //     after measuring. Crucially, the semaphore is acquired AFTER the
 //     cooldown wait, not before — see callInfoStb for why.
 //
@@ -43,6 +44,7 @@
 
 import { noteInfoStbLine } from './mobiBackup.js';
 import { noteInfoStbVehicles } from './fleetRegistry.js';
+import { noteStepFree } from './stepFree.js';
 import { Agent, setGlobalDispatcher } from 'undici';
 import { config } from '../config.js';
 import { log } from '../log.js';
@@ -218,7 +220,9 @@ class TtlCache<T> {
     entry.inflight = load()
       .then((v) => {
         entry.value = v;
-        entry.expiresAt = Date.now() + this.ttlMs;
+        // Its age counts from the asking; one that took longer than that is
+        // still shared for a moment.
+        entry.expiresAt = Math.max(now + this.ttlMs, Date.now() + 2_000);
         return v;
       })
       .finally(() => {
@@ -247,7 +251,10 @@ class TtlCache<T> {
   }
 }
 
-const vehiclesCache = new TtlCache<Vehicle[]>(VEHICLES_TTL_MS);
+// A little under the setting: the app asks every 10 s, give or take the
+// time an answer needs (frontend lib/refreshCycle). Kept for the full 10 s,
+// every second refresh would show the same positions again.
+const vehiclesCache = new TtlCache<Vehicle[]>(VEHICLES_TTL_MS * 0.75);
 const stopArrivalsCache = new TtlCache<StopArrivalsRaw>(STOP_ARRIVALS_TTL_MS);
 const linesCache = new TtlCache<LineInfo[]>(LINES_TTL_MS);
 // Per-direction payload: shape + stops come from the same upstream call,
@@ -654,14 +661,18 @@ export async function fetchVehicles(lineId: number, directionId: 0 | 1): Promise
         if (top.fn !== 1 || !top.bytes) continue;
         const m = parseMessage(top.bytes);
         let id = 0, lat = 0, lon = 0, fleet = '', type = '';
+        let stepFree: boolean | undefined;
         for (const f of m) {
           if (f.fn === 1 && f.varint != null) id = f.varint;
           else if (f.fn === 2 && f.dbl != null) lat = f.dbl;
           else if (f.fn === 3 && f.dbl != null) lon = f.dbl;
           else if (f.fn === 4 && f.bytes) fleet = asString(f.bytes);
           else if (f.fn === 5 && f.bytes) type = asString(f.bytes);
+          // has_disability: a step-free vehicle (stepFree.ts)
+          else if (f.fn === 6 && f.varint != null) stepFree = f.varint === 1;
         }
         if (id > 0) out.push({ id, lat, lon, fleet, type });
+        if (fleet && stepFree != null) noteStepFree(fleet, stepFree);
       }
       vehiclesLastGood.set(key, { at: Date.now(), list: out });
       // The fleet register (weekly fleet workbook) notes who runs where.
@@ -930,8 +941,7 @@ export type StopArrivalsRaw = {
     direction: number;
     direction_name?: string;
     arriving_time: number | null;
-    // step_free: the arriving vehicle's own step-free flag (live times only).
-    arriving_times?: Array<{ sec: number; is_timetable: boolean; step_free?: boolean }> | null;
+    arriving_times?: Array<{ sec: number; is_timetable: boolean }> | null;
     is_timetable: boolean;
     // Only the first arrival's step-free flag, not the line's (stepFree.ts).
     has_disability?: boolean | null;
@@ -1010,7 +1020,7 @@ function parseStopArrivalsLineBlock(buf: Uint8Array): StopArrivalsRaw['lines'] e
   let direction: number | null = null;
   let directionName: string | null = null;
   let arrivingTime: number | null = null;
-  const arrivingTimes: Array<{ sec: number; is_timetable: boolean; step_free?: boolean }> = [];
+  const arrivingTimes: Array<{ sec: number; is_timetable: boolean }> = [];
   let leadIsTimetable = false;
   let hasDisability = false;
   for (const f of parseMessage(buf)) {
@@ -1021,21 +1031,20 @@ function parseStopArrivalsLineBlock(buf: Uint8Array): StopArrivalsRaw['lines'] e
       case 4: if (f.bytes) { const s = decoder.decode(f.bytes); if (looksPrintable(s)) color = s; } break;
       case 5: directionName = extractStringFromField(f); break;
       case 6: if (f.varint != null) arrivingTime = f.varint; break;
-      case 7: if (f.varint != null) direction = f.varint; break;
+      // 7 is is_timetable, not the direction (info.stb's own field list, see
+      // foreign-apis/info-stb.md).
+      case 8: if (f.varint != null) direction = f.varint; break;
       case 9: if (f.bytes) {
-        // upcoming entry: { fn=1 is_timetable, fn=2 seconds, fn=3 step-free
-        // vehicle (1) or not (0), on live times only (stepFree.ts) }
+        // upcoming entry: { fn=1 is_timetable, fn=2 seconds, fn=3 has_disability }
         let secs: number | null = null;
         let isTt = false;
-        let stepFree: boolean | undefined;
         for (const inner of parseMessage(f.bytes)) {
           if (inner.fn === 1 && inner.varint != null) isTt = inner.varint !== 0;
           else if (inner.fn === 2 && inner.varint != null) secs = inner.varint;
-          else if (inner.fn === 3 && inner.varint != null) stepFree = inner.varint === 1;
         }
         if (secs != null && secs >= 0) {
           if (arrivingTimes.length === 0) leadIsTimetable = isTt;
-          arrivingTimes.push({ sec: secs, is_timetable: isTt, ...(stepFree != null && !isTt ? { step_free: stepFree } : {}) });
+          arrivingTimes.push({ sec: secs, is_timetable: isTt });
         }
       } break;
       case 13: if (f.varint === 1) hasDisability = true; break;

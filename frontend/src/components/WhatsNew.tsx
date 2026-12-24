@@ -30,8 +30,17 @@ type Release = { version: string; date: string; before?: boolean; changes: Chang
 
 // English is the key; the Romanian is in lib/i18n.
 const RELEASES: Release[] = [
+{ version: '0.6.4', date: '2026-12-24', changes: [
+  { icon: 'bus', text: 'Between two updates, live vehicles now drive along their line. Before, they slid for a second and then stood still. To get the old movement back, open Settings, Map and choose Glide under Smooth vehicle movement.' },
+  { icon: 'bus', admin: true, text: 'After 20 minutes of use, OpenTB asks people who used it before this update to rate the new vehicle movement from 1 to 5. Admins are not asked. The scores are in Settings, Vehicle movement ratings.' },
+  { icon: 'stop', text: 'Stops with many lines open faster the first time each day. Until now, OpenTB waited for the timetable of every line before it showed the stop.' },
+  { icon: 'clock', text: 'Fixed: with a stop open, the times and the map could stand still for a few seconds after the green bar ran out. They now change every 10 seconds, just as the bar runs out.' },
+  { icon: 'clock', text: 'Fixed: at stops where a line both starts and ends, such as Piața Unirii 2 for night lines, the line could show twice with the same destination. One of the two had the times for the other direction.' },
+  { icon: 'bus', text: 'The wheelchair sign now shows as soon as an accessible vehicle appears. Before, OpenTB worked it out from arrival times, so some vehicles had no sign at first.' },
+  { icon: 'phone', text: 'The AC and heating tab’s address now ends in /report. Old links still work.' },
+  { icon: 'bus', text: 'When info.stb is slow to accept a connection, OpenTB now waits longer for it, so live vehicles drop out less often.' },
+]},
 { version: '0.6.3', date: '2026-12-21', changes: [
-  { icon: 'bus', added: 1, text: 'When info.stb is slow to accept a connection, OpenTB now waits longer for it, so live vehicles drop out less often.' },
   { icon: 'bus', text: 'Live vehicles were missing from the map most of the time, because info.stb refused most of OpenTB’s requests. They show again now.' },
   { icon: 'phone', text: 'In the Android app, OpenTB can remember how you buy SMS tickets. Hold Send or Messages app, tick “Remember this option”, then tap the option. After that, a tap on a code does it straight away. To be asked again, tap “Ask me first each time” in Buy by SMS.' },
 ]},

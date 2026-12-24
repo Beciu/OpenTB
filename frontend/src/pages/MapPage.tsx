@@ -331,7 +331,7 @@ export function MapPage() {
     setVehicleFocus(Date.now());
   }, []);
   const focusVehicle = useMemo(
-    () => (selectedVehicle && vehicleFocus != null ? { key: vehicleFocus, lat: selectedVehicle.lat, lon: selectedVehicle.lon } : null),
+    () => (selectedVehicle && vehicleFocus != null ? { key: vehicleFocus, fleet: selectedVehicle.fleet, lat: selectedVehicle.lat, lon: selectedVehicle.lon } : null),
     [selectedVehicle, vehicleFocus],
   );
   // Its panel closed: the map goes back to following the stop.

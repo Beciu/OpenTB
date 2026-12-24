@@ -5,6 +5,8 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import type { StopArrivalsSource } from './types';
 import { DEFAULT_LOGO_STYLE, type LogoStyle } from './lib/brand';
+import type { VehicleMotion } from './lib/vehicleMotion';
+import { SETTINGS_VERSION, migrateSettings } from './lib/settingsMigration';
 
 type SettingsState = {
   arrivalsSource: StopArrivalsSource;
@@ -79,9 +81,9 @@ type SettingsState = {
   // with it) below this zoom; from it in, every place again. SELECTED_ONLY_NEVER: always only it.
   selectedOnlyZoom: number;
   setSelectedOnlyZoom: (z: number) => void;
-  // Live vehicles glide to each new position instead of jumping.
-  vehicleGlide: boolean;
-  setVehicleGlide: (b: boolean) => void;
+  // How live vehicles get to each new position (lib/vehicleMotion).
+  vehicleMotion: VehicleMotion;
+  setVehicleMotion: (m: VehicleMotion) => void;
   // Colour theme. Dark is the default; 'light' and 'amoled' swap the
   // palette via data-theme on <html> (see styles.css).
   theme: Theme;
@@ -176,8 +178,8 @@ export const useSettings = create<SettingsState>()(
       // One step further in than the old fixed 16 (the user's call, 2026-11-15).
       selectedOnlyZoom: 17,
       setSelectedOnlyZoom: (z) => set({ selectedOnlyZoom: Math.max(SELECTED_ONLY_MIN, Math.min(SELECTED_ONLY_NEVER, Math.round(z))) }),
-      vehicleGlide: true,
-      setVehicleGlide: (b) => set({ vehicleGlide: !!b }),
+      vehicleMotion: 'route',
+      setVehicleMotion: (m) => set({ vehicleMotion: m }),
       theme: 'dark',
       setTheme: (t) => set({ theme: t }),
       language: 'system',
@@ -190,16 +192,8 @@ export const useSettings = create<SettingsState>()(
     }),
     {
       name: 'opentb-settings',
-      // v1: the language follows the device by default. Before, English
-      // was the default, so a stored 'en' can't be told from a choice:
-      // it goes back to following the device (an English device keeps
-      // English). A stored 'ro' was always picked, so it stays.
-      version: 1,
-      migrate: (persisted, from) => {
-        const s = (persisted ?? {}) as Partial<SettingsState>;
-        if (from < 1 && s.language === 'en') s.language = 'system';
-        return s as SettingsState;
-      },
+      version: SETTINGS_VERSION,
+      migrate: (persisted, from) => migrateSettings(persisted as SettingsState, from) as SettingsState,
     },
   ),
 );

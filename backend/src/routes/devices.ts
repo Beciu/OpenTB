@@ -22,6 +22,7 @@ import fs from 'node:fs';
 import { Hono, type Context } from 'hono';
 import { DEVICE_HEADER, aliasDevice, canAlias, cleanDeviceId, cleanDeviceName, deviceName, namedDevices, nameDevice } from '../services/devices.js';
 import { isAdmin } from '../services/admin.js';
+import { appOf } from '../services/callerApp.js';
 import {
   MAX_MEDIA_BYTES, MAX_TEXT as MAX_MESSAGE_TEXT, MEDIA_TYPES,
   addDeviceMessage, allDeviceMessages, deleteDeviceMessage, markSeen, messageFor, readMedia, unseenFor,
@@ -64,13 +65,6 @@ export function chargeNaming(c: Context, id: string, name: string): boolean {
   addToday(address);
   addToday(`rename:${id}`);
   return true;
-}
-
-// The app and version a call came from, as the feedback list shows it.
-function appOf(c: Context): string | null {
-  const appV = /OpenTBAndroid\/([\w.-]{1,20})/.exec(c.req.header('user-agent') ?? '')?.[1];
-  const webV = c.req.header('x-opentb-version');
-  return appV ? `android ${appV}` : webV && /^[\w.+-]{1,20}$/.test(webV) ? `web ${webV}` : null;
 }
 
 devicesRouter.post('/devices', async (c) => {

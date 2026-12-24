@@ -5,7 +5,7 @@
 // afterwards, filtered to arrive after the last live one, for trips with
 // no vehicle on the road yet. Capped at MAX_PER_LINE.
 
-import { noteStepFree, stepFreeField } from './stepFree.js';
+import { stepFreeField } from './stepFree.js';
 import { sql } from 'drizzle-orm';
 import { db } from '../db/client.js';
 import { routes as routesTable } from '../db/schema.js';
@@ -107,9 +107,6 @@ type LineCtx = {
   // ranked-order. [0] is the lead (also used by leadTracker for jump
   // detection). Empty/null when /lines/v2 didn't carry data.
   upstreamLiveEtas: number[] | null;
-  // Each live ETA's step-free flag, by its seconds; null where two of
-  // the same seconds disagree.
-  stepFreeBySec: Map<number, boolean | null>;
 };
 
 // Look up our route_id + operator from an info.stb.ro line id.
@@ -167,7 +164,7 @@ export async function waitingAtStart(
   const vehicles = await fetchVehicles(ctx.infoStbId, dir).catch(() => null);
   if (!vehicles) return upcoming;
   const out = [...upcoming];
-  await markWaitingAtTerminus(out, shape, vehicles, null, stopPos, { ...ctx, upstreamLiveEtas: null, stepFreeBySec: new Map() }, options);
+  await markWaitingAtTerminus(out, shape, vehicles, null, stopPos, { ...ctx, upstreamLiveEtas: null }, options);
   return out;
 }
 
@@ -300,7 +297,7 @@ export async function computeUpcomingForLine(
     // the same stop, or the GTFS stops that moved to it (stopCatalog).
     let gridPresent = false;
     for (const dir of directions) {
-      const tt = await getTimetable(ctx.infoStbId, stopId, dir);
+      const tt = await getTimetable(ctx.infoStbId, stopId, dir, { staleOk: true });
       if (!tt) continue;
       if (tt.payload.hours.length > 0) gridPresent = true;
       // Tomorrow, with no timetable of its kind kept yet: GTFS's.
@@ -803,8 +800,6 @@ async function addLiveEntries(
   for (let i = 0; i < Math.min(liveEtas.length, filtered.length); i++) {
     if (i === 0 && syntheticLead) continue;
     const d = filtered[i].distance;
-    const free = ctx.stepFreeBySec.get(liveEtas[i]);
-    if (free != null) noteStepFree(filtered[i].v.fleet, free);
     etaEstimate.observe(histKey, d, liveEtas[i]);
     etaEstimate.teach(lineKey, liveEtas[i], d, profile ? etaEstimate.plannedRun(profile, d) : null);
   }
@@ -926,15 +921,9 @@ export function ctxFromInfoStbLine(
     arriving_time: number | null;
     is_timetable: boolean;
   },
-  multiEta?: Array<{ sec: number; is_timetable: boolean; step_free?: boolean }> | null,
+  multiEta?: Array<{ sec: number; is_timetable: boolean }> | null,
 ): LineCtx {
   let upstreamLiveEtas: number[] | null = null;
-  const stepFreeBySec = new Map<number, boolean | null>();
-  for (const e of multiEta ?? []) {
-    if (e.is_timetable || e.step_free == null) continue;
-    const had = stepFreeBySec.get(e.sec);
-    stepFreeBySec.set(e.sec, had === undefined || had === e.step_free ? e.step_free : null);
-  }
   if (multiEta && multiEta.length > 0) {
     // Sorted because the ETAs are zipped onto vehicles nearest-first, and
     // info.stb doesn't always send them in order: with two buses bunched
@@ -951,6 +940,5 @@ export function ctxFromInfoStbLine(
     cls: classifyInfoStbType(L.type),
     direction: L.direction,
     upstreamLiveEtas,
-    stepFreeBySec,
   };
 }

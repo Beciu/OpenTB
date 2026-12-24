@@ -768,7 +768,7 @@ function VehicleCard({ entry, line, t }: { entry: UpcomingEntry; line: ArrivalLi
   const atStop = entry.distance_m != null && entry.distance_m <= 30;
   const model = entry.model && entry.model !== 'Unknown' ? entry.model : null;
   const acKnown = acTone(entry.ac) !== 'unknown';
-  // Each vehicle's own step-free flag (info.stb tells it per arrival,
+  // Each vehicle's own step-free flag (info.stb tells it per vehicle,
   // backend stepFree); a vehicle not known yet shows no sign.
   const wheelchair = entry.step_free ? (
     <span title={t('Wheelchair accessible')} role="img" aria-label={t('Wheelchair accessible')} className="inline-flex text-[#1565C0]">

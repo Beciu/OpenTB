@@ -4,7 +4,7 @@
 
 import { useCallback, useEffect } from 'react';
 import { useMap } from 'react-leaflet';
-import { GLIDE_MS, useVehicleMarkers } from './useVehicleMarkers';
+import { useVehicleMarkers } from './useVehicleMarkers';
 import type { LineLabel } from './vehicleMarker';
 import type { AcStatus, EquipmentStatus, LatLon, RouteShapeResponse, VehicleClass } from '../types';
 
@@ -115,10 +115,10 @@ export function ApproachingVehiclesLayer({
       }
     };
     layout();
-    // Again once the markers have glided to their new spots.
-    const later = setTimeout(layout, GLIDE_MS + 100);
+    // Again as the vehicles move on.
+    const again = setInterval(layout, 1500);
     map.on('zoomend', layout);
-    return () => { clearTimeout(later); map.off('zoomend', layout); };
+    return () => { clearInterval(again); map.off('zoomend', layout); };
   }, [vehicles, selectedKey, stop, map, markers]);
 
   return null;

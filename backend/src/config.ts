@@ -140,7 +140,7 @@ export const config = {
   // all workers; with them, 4 workers run cleanly and quadruple the
   // sustainable throughput. Tune up further only after measuring 412
   // frequency at higher values.
-  infoStbWorkers: num(process.env.INFO_STB_WORKERS, 4),
+  infoStbWorkers: num(process.env.INFO_STB_WORKERS, 3),
   // BASE cooldown duration (ms) after a 412 throttle. Doubles on each
   // consecutive 412 (no successful fetch in between) up to
   // INFO_STB_COOLDOWN_MAX_MS. Resets to base on the next 2xx response.

@@ -16,6 +16,7 @@ import { useMap } from 'react-leaflet';
 import type { RouteShapeResponse } from '../types';
 import type { ApproachingVehicle } from './ApproachingVehiclesLayer';
 import { STRIPE_SPACING, layApproach } from './StopApproachPolylines';
+import { asShown } from './vehicleDrive';
 
 const PANE = 'opentb-line-labels';
 const SPACING_PX = 220;
@@ -48,7 +49,7 @@ export function ApproachLineLabels({ stop, vehicles, getShape, shapesVersion }: 
       if (groupRef.current) { map.removeLayer(groupRef.current); groupRef.current = null; }
     };
     if (!stop || vehicles.length === 0) { clear(); return; }
-    const laid = layApproach(stop, vehicles, getShape);
+    const laid = layApproach(stop, vehicles.map((v) => asShown(map, v)), getShape);
 
     const draw = () => {
       clear();

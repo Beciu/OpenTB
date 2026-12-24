@@ -35,6 +35,7 @@ import {
   type VehicleClass,
   type Capabilities,
 } from '../services/dataPolicy.js';
+import { inLineTurn } from '../services/lineTurns.js';
 import { log } from '../log.js';
 import { groupOfRoute, type RouteGroupInfo } from '../services/routeOverrides.js';
 import { gtfsStandIns, isInfoStbStop, movedStops } from '../services/stopCatalog.js';
@@ -437,7 +438,9 @@ stopsRouter.get('/stops/:stopId/arrivals', async (c) => {
   //    to compute up to N live upcoming vehicles, then top up with
   //    GTFS schedule. Multiple per-child results get flattened here;
   //    first occurrence of each (line, direction) wins, the rest
-  //    skipped.
+  //    skipped. The lines are worked out together (lineTurns) and
+  //    listed in info.stb's order.
+  const stbLines: Array<Promise<ArrivalLine | null>> = [];
   for (const { stopId: childStopId, raw: stb } of stbPerChild) {
   for (const L of stb?.lines ?? []) {
     const cls = classifyInfoStbType(L.type);
@@ -477,6 +480,7 @@ stopsRouter.get('/stops/:stopId/arrivals', async (c) => {
     // surfaces them from stop_times.
     if (cls === 'metro' || cls === 'rail') continue;
 
+    stbLines.push(inLineTurn(async () => {
     let upcoming: UpcomingEntry[] = [];
     {
       const ctx = ctxFromInfoStbLine(
@@ -513,10 +517,8 @@ stopsRouter.get('/stops/:stopId/arrivals', async (c) => {
     // map to anything in our routes table are skipped — emitting an
     // unresolvable id wouldn't be useful to callers.
     const resolved = await getRouteByInfoStbId(L.id);
-    if (!resolved) continue;
-    coveredRoutes.add(routeKey(resolved.routeId, effectiveDir));
-
-    lines.push({
+    if (!resolved) return null;
+    return {
       id: resolved.routeId,
       name: L.name,
       class: cls,
@@ -527,8 +529,14 @@ stopsRouter.get('/stops/:stopId/arrivals', async (c) => {
       operator: resolved.operator,
       capabilities: caps,
       vehicles_upcoming: upcoming,
-    });
+    };
+    }));
   }
+  }
+  for (const line of await Promise.all(stbLines)) {
+    if (!line) continue;
+    coveredRoutes.add(routeKey(line.id, line.direction));
+    lines.push(line);
   }
 
   // 2. Routes phase 1 didn't surface. Discovery is split by mode and
@@ -656,8 +664,8 @@ stopsRouter.get('/stops/:stopId/arrivals', async (c) => {
 
   // mode-A processing: info.stb hour-grid schedule (no live overlay, below).
   // No GTFS substitution at any step.
-  for (const g of stbModeAGroups) {
-    if (classFilterSet && !classFilterSet.has(g.class)) continue;
+  const modeALines = await Promise.all(stbModeAGroups.map((g) => inLineTurn(async (): Promise<ArrivalLine | null> => {
+    if (classFilterSet && !classFilterSet.has(g.class)) return null;
     const caps = capabilitiesFor(g.class);
 
     // Schedule from info.stb hour-grid. Parent stations fan out across
@@ -672,7 +680,7 @@ stopsRouter.get('/stops/:stopId/arrivals', async (c) => {
       // the GTFS stops that moved to it (services/stopCatalog).
       let gridPresent = false;
       for (const psid of stbStopIdList) {
-        const tt = await getTimetable(g.info_stb_line_id, psid, g.direction_id);
+        const tt = await getTimetable(g.info_stb_line_id, psid, g.direction_id, { staleOk: true });
         if (!tt) continue;
         if (tt.payload.hours.length > 0) gridPresent = true;
         // Tomorrow, with no timetable of its kind kept yet: GTFS's.
@@ -721,11 +729,11 @@ stopsRouter.get('/stops/:stopId/arrivals', async (c) => {
     // only if GTFS had an upcoming arrival), route_stops-driven mode-A
     // can surface lines outside their operating hours; an empty tile
     // there is just noise.
-    if (vehiclesUpcoming.length === 0) continue;
+    if (vehiclesUpcoming.length === 0) return null;
 
     if (source === 'live') vehiclesUpcoming = vehiclesUpcoming.filter((u) => u.is_live);
 
-    lines.push({
+    return {
       id: g.route_id,
       name: g.route_short_name,
       class: g.class,
@@ -736,8 +744,9 @@ stopsRouter.get('/stops/:stopId/arrivals', async (c) => {
       operator: g.class === 'metro' ? 'metrorex' : null,
       capabilities: caps,
       vehicles_upcoming: vehiclesUpcoming,
-    });
-  }
+    };
+  })));
+  for (const line of modeALines) if (line) lines.push(line);
 
   // mode-B processing: GTFS schedule + mo-bi live overlay.
   for (const [, group] of modeBGroups) {

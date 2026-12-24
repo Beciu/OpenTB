@@ -30,6 +30,8 @@ import { fetchWithBackoff } from './stbInfo.js';
 import { dayTypeOf, type DayType } from './dayType.js';
 import { checkStbTimetable } from './stbGtfs.js';
 import { fillGridGaps } from './stbGtfsMerge.js';
+import { asServerJob } from '../middleware/rateLimit.js';
+import { userRequestsInFlight } from './userActivity.js';
 
 const decoder = new TextDecoder('utf8');
 
@@ -408,31 +410,9 @@ export type TimetableReadResult = {
   degraded: boolean;        // true if we couldn't refresh and cached_at_date != today
 };
 
-// Block-on-stale: if the cached row isn't today's, fetch fresh and
-// return that. Concurrent readers for the same key share one fetch via
-// the single-flight primitive. Failure-backoff prevents hammering a
-// broken upstream.
-//
-// Returns null only if the cache is cold AND we can't reach info.stb.
-// Otherwise always returns whatever data we managed to assemble, with
-// `degraded` set to true when the row is stale.
-export async function getTimetable(
-  lineId: number,
-  stopId: string,
-  direction: 0 | 1,
-): Promise<TimetableReadResult | null> {
-  const today = todayLocalYmd();
-  // Today's kind of day; failing a refresh, any kind kept (stale beats
-  // nothing, flagged degraded).
-  const cached = await readCached(lineId, stopId, direction, dayTypeOf(today))
-    ?? await readCached(lineId, stopId, direction);
-  if (cached && cached.cachedAtDate === today) {
-    return { payload: cached.payload, cachedAtDate: today, degraded: false };
-  }
-
-  // Stale or cold — single-flight refresh.
-  const key = `istbTimetable:${lineId}:${stopId}:${direction}`;
-  const sfResult = await sf.run(key, async () => {
+// One refresh from info.stb: fetched, kept, compared with STB's GTFS copy.
+function refresh(lineId: number, stopId: string, direction: 0 | 1) {
+  return sf.run(`istbTimetable:${lineId}:${stopId}:${direction}`, async () => {
     upstreamHealth.assertHealthy('info_stb');
     const fresh = await fetchOnce(lineId, stopId, direction);
     await upsertRow(lineId, stopId, direction, fresh);
@@ -444,6 +424,72 @@ export async function getTimetable(
     log.warn('timetable refresh failed', { lineId, stopId, direction, err: String(err) });
     return null;
   });
+}
+
+// Refreshes that nobody waits for (staleOk below): one at a time, each once
+// no rider is being answered. In the shared info.stb queue they would stand
+// in front of the live positions of the very stop that asked for them.
+const RIDER_WAIT_STEP_MS = 100;
+const RIDER_WAIT_MAX_MS = 5_000;
+const later = new Map<string, () => Promise<unknown>>();
+let refreshing = false;
+function refreshLater(lineId: number, stopId: string, direction: 0 | 1): void {
+  const key = `${lineId}:${stopId}:${direction}`;
+  if (!later.has(key)) later.set(key, () => refresh(lineId, stopId, direction));
+  if (refreshing) return;
+  refreshing = true;
+  void asServerJob(async () => {
+    // Jobs added meanwhile are reached too: a Map is walked live.
+    for (const [k, job] of later) {
+      const from = Date.now();
+      do await new Promise((r) => setTimeout(r, RIDER_WAIT_STEP_MS));
+      while (userRequestsInFlight() > 0 && Date.now() - from < RIDER_WAIT_MAX_MS);
+      await job();
+      later.delete(k);
+    }
+    refreshing = false;
+  });
+}
+
+// How old a kept timetable may be to stand in while today's is fetched.
+const STALE_OK_DAYS = 30;
+const daysOld = (ymd: string, today: string) =>
+  Math.round((localMidnightUnixForYmd(today) - localMidnightUnixForYmd(ymd)) / 86_400);
+
+// Block-on-stale: if the cached row isn't today's, fetch fresh and
+// return that. Concurrent readers for the same key share one fetch via
+// the single-flight primitive. Failure-backoff prevents hammering a
+// broken upstream.
+//
+// Returns null only if the cache is cold AND we can't reach info.stb.
+// Otherwise always returns whatever data we managed to assemble, with
+// `degraded` set to true when the row is stale.
+//
+// With `staleOk` (the stop page, which asks for every line at the stop) a
+// row from an earlier day of today's kind is returned at once and today's
+// is fetched afterwards (refreshLater): the next refresh of the page has it.
+export async function getTimetable(
+  lineId: number,
+  stopId: string,
+  direction: 0 | 1,
+  { staleOk = false }: { staleOk?: boolean } = {},
+): Promise<TimetableReadResult | null> {
+  const today = todayLocalYmd();
+  // Today's kind of day; failing a refresh, any kind kept (stale beats
+  // nothing, flagged degraded).
+  const sameKind = await readCached(lineId, stopId, direction, dayTypeOf(today));
+  const cached = sameKind ?? await readCached(lineId, stopId, direction);
+  if (cached && cached.cachedAtDate === today) {
+    return { payload: cached.payload, cachedAtDate: today, degraded: false };
+  }
+
+  if (staleOk && sameKind && daysOld(sameKind.cachedAtDate, today) <= STALE_OK_DAYS) {
+    refreshLater(lineId, stopId, direction);
+    return { payload: sameKind.payload, cachedAtDate: sameKind.cachedAtDate, degraded: true };
+  }
+
+  // Stale or cold — single-flight refresh.
+  const sfResult = await refresh(lineId, stopId, direction);
 
   if (sfResult && !('skipped' in sfResult)) {
     // Shouldn't happen — sf.run always returns {skipped, ...}. Defensive.

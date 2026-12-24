@@ -1,6 +1,6 @@
 // Live vehicle markers that persist across polls. Each vehicle keeps its
-// Leaflet marker (keyed by `keyOf`), glides to its new position (unless
-// turned off in Settings), and only
+// Leaflet marker (keyed by `keyOf`), moves to its new position the way
+// Settings says (vehicleDrive), and only
 // gets a new icon when its look changes (selection, model, facing).
 // Rebuilding every marker on each poll made vehicles jump 100–300 m at
 // once, which reads as teleporting rather than moving.
@@ -12,8 +12,12 @@ import { useMap } from 'react-leaflet';
 import type { LatLon, VehicleClass } from '../types';
 import { facesLeft, leansSideways, offsetMetres } from '../lib/facing';
 import { useSettings } from '../store';
+import { savingPower } from '../lib/powerSave';
 import { markerSize } from './vehicleImages';
 import { vehicleIconHtml, type LineLabel } from './vehicleMarker';
+import {
+  VehicleMarker, countDriving, forgetVehicle, listVehicle, moveVehicle, placeVehicle, unlistVehicle, watchZoom,
+} from './vehicleDrive';
 
 type MarkerVehicle = {
   lat: number;
@@ -23,38 +27,6 @@ type MarkerVehicle = {
   direction: 0 | 1;
   fleet: string;
 };
-
-export const GLIDE_MS = 1200;
-// Further than this between polls is a vehicle reappearing elsewhere,
-// not motion: jump instead of sliding across the map.
-const GLIDE_MAX_M = 1500;
-
-type Glide = { frame: number; to: L.LatLng };
-const glides = new WeakMap<L.Marker, Glide>();
-
-function finishGlide(marker: L.Marker) {
-  const g = glides.get(marker);
-  if (!g) return;
-  cancelAnimationFrame(g.frame);
-  marker.setLatLng(g.to);
-  glides.delete(marker);
-}
-
-function glideTo(marker: L.Marker, to: L.LatLng) {
-  finishGlide(marker);
-  const from = marker.getLatLng();
-  if (from.equals(to)) return;
-  if (from.distanceTo(to) > GLIDE_MAX_M) { marker.setLatLng(to); return; }
-  const start = performance.now();
-  const step = (now: number) => {
-    const k = Math.min(1, (now - start) / GLIDE_MS);
-    const e = 1 - (1 - k) * (1 - k); // ease-out
-    marker.setLatLng([from.lat + (to.lat - from.lat) * e, from.lng + (to.lng - from.lng) * e]);
-    if (k < 1) glides.set(marker, { frame: requestAnimationFrame(step), to });
-    else glides.delete(marker);
-  };
-  glides.set(marker, { frame: requestAnimationFrame(step), to });
-}
 
 function iconFor(v: MarkerVehicle, selected: boolean, mirrored: boolean, label: LineLabel | null): L.DivIcon {
   const { w, h, anchorX, anchorY } = markerSize(v.model, v.class, v.fleet);
@@ -99,14 +71,16 @@ export function useVehicleMarkers<V extends MarkerVehicle>(
   labelOf?: (v: V) => LineLabel | null,
 ) {
   const map = useMap();
-  const glide = useSettings((s) => s.vehicleGlide);
-  const markers = useRef(new Map<string, { marker: L.Marker; look: string; mirrored: boolean }>());
+  const chosen = useSettings((s) => s.vehicleMotion);
+  const markers = useRef(new Map<string, { marker: L.Marker; fleet: string; look: string; mirrored: boolean }>());
   // Latest snapshot per key, so a click reports current data.
   const latest = useRef(new Map<string, V>());
   const onSelectRef = useRef(onSelect);
   onSelectRef.current = onSelect;
 
   useEffect(() => {
+    // Moving all the time costs battery: with battery saver on, the short glide.
+    const motion = chosen === 'route' && savingPower() ? 'glide' : chosen;
     const seen = new Set<string>();
     for (const v of vehicles) {
       if (!Number.isFinite(v.lat) || !Number.isFinite(v.lon)) continue;
@@ -115,17 +89,17 @@ export function useVehicleMarkers<V extends MarkerVehicle>(
       latest.current.set(key, v);
       const selected = key === selectedKey;
       const existing = markers.current.get(key);
+      const shape = shapeOf?.(v) ?? null;
       const mirrored = mirroredFor(
         v,
-        shapeOf?.(v) ?? null,
+        shape,
         existing && { pos: existing.marker.getLatLng(), mirrored: existing.mirrored },
       );
       const label = labelOf?.(v) ?? null;
       const look = `${v.model}|${v.class}|${mirrored}|${v.fleet}|${selected}|${label?.text}|${label?.color}`;
       if (existing) {
         existing.mirrored = mirrored;
-        if (glide) glideTo(existing.marker, L.latLng(v.lat, v.lon));
-        else { finishGlide(existing.marker); existing.marker.setLatLng([v.lat, v.lon]); }
+        moveVehicle(existing.marker, [v.lat, v.lon], shape, motion);
         if (existing.look !== look) {
           existing.marker.setIcon(iconFor(v, selected, mirrored, label));
           existing.marker.setTooltipContent(v.model || v.class);
@@ -134,7 +108,7 @@ export function useVehicleMarkers<V extends MarkerVehicle>(
         existing.marker.setZIndexOffset(zIndexBase + (selected ? 1000 : 0));
         continue;
       }
-      const marker = L.marker([v.lat, v.lon], {
+      const marker = new VehicleMarker(placeVehicle([v.lat, v.lon], shape, motion), {
         icon: iconFor(v, selected, mirrored, label),
         riseOnHover: true,
         keyboard: false,
@@ -151,27 +125,29 @@ export function useVehicleMarkers<V extends MarkerVehicle>(
         if (current) onSelectRef.current(current);
       }));
       marker.addTo(map);
-      markers.current.set(key, { marker, look, mirrored });
+      moveVehicle(marker, [v.lat, v.lon], shape, motion);
+      listVehicle(map, v.fleet, marker);
+      markers.current.set(key, { marker, fleet: v.fleet, look, mirrored });
     }
-    for (const [key, { marker }] of markers.current) {
+    for (const [key, { marker, fleet }] of markers.current) {
       if (seen.has(key)) continue;
-      finishGlide(marker);
+      forgetVehicle(marker);
+      unlistVehicle(map, fleet, marker);
       map.removeLayer(marker);
       markers.current.delete(key);
       latest.current.delete(key);
     }
-  }, [vehicles, selectedKey, keyOf, zIndexBase, map, glide, shapeOf, labelOf]);
+    const n = motion === 'route' ? markers.current.size : 0;
+    countDriving(n);
+    return () => countDriving(-n);
+  }, [vehicles, selectedKey, keyOf, zIndexBase, map, chosen, shapeOf, labelOf]);
 
-  // A glide mid-zoom would fight Leaflet's zoom animation; land it.
-  useEffect(() => {
-    const land = () => { for (const { marker } of markers.current.values()) finishGlide(marker); };
-    map.on('zoomstart', land);
-    return () => { map.off('zoomstart', land); };
-  }, [map]);
+  useEffect(() => watchZoom(map), [map]);
 
   useEffect(() => () => {
-    for (const { marker } of markers.current.values()) {
-      finishGlide(marker);
+    for (const { marker, fleet } of markers.current.values()) {
+      forgetVehicle(marker);
+      unlistVehicle(map, fleet, marker);
       map.removeLayer(marker);
     }
     markers.current.clear();

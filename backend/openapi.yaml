@@ -809,6 +809,49 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/ErrorResponse' }
 
+  /api/v1/motion-ratings:
+    post:
+      tags: [devices]
+      summary: Rate the vehicle movement
+      description: |
+        One score per device (`X-OpenTB-Device`, required), asked once in
+        the app. A second one changes nothing and still answers 200. Kept
+        in local-data/motion-ratings.jsonl; at most 20 a day per network
+        address.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [score]
+              properties:
+                score: { type: integer, minimum: 1, maximum: 5 }
+      responses:
+        '200': { description: This device had already answered. }
+        '201': { description: Saved. }
+        '400':
+          description: "`DEVICE_REQUIRED` or `MALFORMED_REQUEST`."
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '429':
+          description: "`DAILY_LIMIT`: 20 today from this address."
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+  /api/v1/admin/motion-ratings:
+    get:
+      tags: [devices]
+      summary: The ratings of the vehicle movement (admin devices only)
+      responses:
+        '200': { description: "`{total, average, counts: [how many 1s, …, how many 5s], items: [{at, device_id, device_name, app, score}]}`, newest first; `average` is null with no answers." }
+        '403':
+          description: Not an admin device.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+
   /api/v1/admin/api-status:
     get:
       tags: [devices]

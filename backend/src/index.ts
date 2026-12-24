@@ -29,6 +29,7 @@ import { startDeviceCleanup } from './services/deviceCleanup.js';
 import { initThrottleLog } from './services/throttleLog.js';
 import { initPositionLog } from './services/positionLog.js';
 import { initFeedback } from './services/feedback.js';
+import { initMotionRatings } from './services/motionRatings.js';
 import { initDeviceMessages } from './services/deviceMessages.js';
 import { startAcExport } from './services/acExport.js';
 import { startFleetRegistry } from './services/fleetRegistry.js';
@@ -56,6 +57,7 @@ import { adminsRouter } from './routes/admins.js';
 import { initAdmins } from './services/admins.js';
 import { KEY_HEADER, initAccess } from './services/access.js';
 import { accessGate, accessRouter } from './routes/access.js';
+import { motionRatingsRouter } from './routes/motionRatings.js';
 import { namedDevices } from './services/devices.js';
 import { allSeen } from './services/deviceSeen.js';
 import { fromOwnPage } from './services/admin.js';
@@ -188,6 +190,7 @@ app.route('/api/v1', appUpdateRouter);
 app.route('/api/v1', exportsRouter);
 app.route('/api/v1', adminsRouter);
 app.route('/api/v1', accessRouter);
+app.route('/api/v1', motionRatingsRouter);
 
 // The server's version (backend/package.json), shown in Settings → About.
 // package.json sits next to dist/ in the image and next to src/ in dev.
@@ -313,6 +316,7 @@ async function bootstrap() {
   await initThrottleLog();
   await initPositionLog();
   await initFeedback();
+  await initMotionRatings(config.localDataDir);
   await initDeviceMessages();
   // When each device was last seen, and the clean-up of the ones gone for good.
   await initDeviceSeen();
