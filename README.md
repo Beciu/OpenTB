@@ -68,7 +68,8 @@ To install an APK, open the downloaded file on the phone and allow
 runs on Mozilla's browser engine (GeckoView 157) built into it, so it looks
 the same on every phone. Notifications work without Google services: the
 app collects them from your server every 15 minutes and whenever it opens.
-It updates itself from *Settings → App updates* without leaving the app: it
+When there is a new version, a slim bar above the tabs offers it (also in
+*Settings → App updates*). It updates without leaving the app: it
 downloads the new version from your OpenTB server (put the release's APKs,
 named as `android/build.sh` names them, in the server's `local-data/app/`
 folder), or else from the GitHub release, with a progress bar over the page,
@@ -162,7 +163,8 @@ logo*. Building it yourself:
 
   <img src="docs/screenshots/alerts.webp" alt="Service alerts" width="100%">
 
-- **What's new** — after an update, a card lists what changed, once.
+- **What's new** — after an update, a card lists what changed, once. In the
+  Android app it waits until a new APK is installed.
   Devices opening OpenTB for the first time skip it.
 
 - **Faulty AC list** — community-curated, instance-local list of vehicles

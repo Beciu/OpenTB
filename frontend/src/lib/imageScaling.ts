@@ -12,8 +12,8 @@
 // 100% (the consuming feature's default), so dropping an unrelated
 // image into public/ without touching this file is safe.
 //
-// Loaded once at app boot via `loadImageScaling()` before React mounts
-// — see main.tsx. After that, `imageScale()` is a synchronous lookup.
+// Loaded once at app boot via `loadImageScaling()`, see main.tsx. After
+// that, `imageScale()` is a synchronous lookup.
 
 let scale: Record<string, number> = {};
 

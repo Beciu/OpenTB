@@ -88,7 +88,8 @@ export function compareVersions(a: string, b: string): number {
   return 0;
 }
 
-export type AppUpdate = { current: string; latest: string; tag: string; newer: boolean };
+// `sizeMb`: the download, for the phone's data (known from the server only).
+export type AppUpdate = { current: string; latest: string; tag: string; newer: boolean; sizeMb?: number };
 
 // The newest APK on this server, else the latest release on GitHub
 // (tagged "v<version>"), compared with this app.
@@ -96,8 +97,10 @@ export async function checkAppUpdate(): Promise<AppUpdate> {
   const current = appVersion() ?? '0';
   try {
     const res = await fetch(SERVER_LATEST, { headers: { Accept: 'application/json' }, cache: 'no-store' });
-    const v = res.ok ? ((await res.json()) as { version?: string }).version : undefined;
-    if (v) return { current, latest: v, tag: `v${v}`, newer: compareVersions(v, current) > 0 };
+    const s = res.ok ? ((await res.json()) as { version?: string; apks?: { size?: number }[] }) : {};
+    const v = s.version;
+    const size = Math.max(0, ...(s.apks ?? []).map((a) => a.size ?? 0));
+    if (v) return { current, latest: v, tag: `v${v}`, newer: compareVersions(v, current) > 0, sizeMb: Math.round(size / 2 ** 20) || undefined };
   } catch { /* GitHub then */ }
   const res = await fetch(RELEASES, { headers: { Accept: 'application/vnd.github+json' } });
   if (!res.ok) throw new Error(`GitHub ${res.status}`);

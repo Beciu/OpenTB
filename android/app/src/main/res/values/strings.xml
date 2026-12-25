@@ -39,6 +39,7 @@
     <string name="update_installing">Installing the update… OpenTB closes for a moment when it’s done.</string>
     <string name="update_cancelling">Cancelling…</string>
     <string name="update_corrupt">the download is damaged, try again</string>
+    <string name="update_no_space">not enough free space: OpenTB needs about %1$d MB</string>
     <string name="update_failed">Update failed: %1$s</string>
     <string name="update_done">OpenTB updated to %1$s</string>
     <string name="update_done_open">Tap to open it.</string>

@@ -6,7 +6,7 @@ import {
 import { isMapPlace, modeColor } from '../components/stopMarkers';
 import { StopSearch } from '../components/StopSearch';
 import { FavouritesButton } from '../components/FavouriteStops';
-import { buildStations, type Station } from '../lib/stopSearch';
+import { stationsOf, type Station } from '../lib/stopSearch';
 import { EMPTY_ARRIVALS, useStopsArrivals, type StopArrivalsState } from '../lib/stopsArrivals';
 import type { TransitSource } from '../components/DataSourceAttribution';
 import { approachingFor, approachingVehicleKey, type ApproachingVehicle } from '../components/ApproachingVehiclesLayer';
@@ -25,7 +25,7 @@ import { openStopTag } from '../lib/openStops';
 import { CrosshairIcon, LocateError, useMyLocation } from '../components/MyLocation';
 import { useBackCloses } from '../lib/backCloses';
 import { UPDATE_RELOAD_KEY } from '../lib/appUpdate';
-import { fetchStop, fetchStops, fetchTicketOffices } from '../api';
+import { fetchStop, fetchStops, fetchTicketOffices, knownStops, knownTicketOffices } from '../api';
 import { useRouteShapes } from '../lib/routeShapes';
 import { visibleLines } from '../lib/arrivals';
 import { useT, type Translate } from '../lib/i18n';
@@ -89,7 +89,7 @@ export function MapPage() {
   const weatherHours = useSettings((s) => s.weatherHours);
   const weatherFit = useWeatherFit((s) => s.fit);
   const searchCompact = useWeatherFit((s) => s.searchCompact);
-  const [stops, setStops] = useState<Stop[]>([]);
+  const [stops, setStops] = useState<Stop[]>(() => knownStops() ?? []);
   const [vehicleFilter, setVehicleFilter] = useState<VehicleFilter>('all');
   const [selected, setSelected] = useState<Stop | null>(null);
   // The panel folded away by the user (dragged down on phones, into its
@@ -114,7 +114,7 @@ export function MapPage() {
   // Mutually exclusive with the stop arrivals panel — clicking a vehicle
   // replaces the arrivals panel, closing it brings the arrivals back.
   const [selectedVehicle, setSelectedVehicle] = useState<ApproachingVehicle | null>(null);
-  const [ticketOffices, setTicketOffices] = useState<TicketOffice[]>([]);
+  const [ticketOffices, setTicketOffices] = useState<TicketOffice[]>(knownTicketOffices);
   // Mutually exclusive with a selected stop.
   const [selectedOffice, setSelectedOffice] = useState<TicketOffice | null>(null);
   // The ways to buy a ticket (TicketsPanel), from the ticket button on the
@@ -506,11 +506,10 @@ export function MapPage() {
 
   // The rest of the selected stop's station (same name, walking
   // distance; lib/stopSearch), nearest first, for "Other stops here".
-  const stations = useMemo(() => buildStations(stops), [stops]);
   const room = MAX_OPEN_STOPS - openList.length;
   const siblingsToAdd = useMemo(() => {
     if (!selected || room <= 0) return [];
-    const station = stations.find((st) => st.stops.some((s) => s.stop_id === selected.stop_id));
+    const station = stationsOf(stops).find((st) => st.stops.some((s) => s.stop_id === selected.stop_id));
     if (!station) return [];
     const open = new Set(openList.map((s) => s.stop_id));
     const k = Math.cos((selected.stop_lat * Math.PI) / 180);
@@ -520,7 +519,7 @@ export function MapPage() {
       .filter((s) => vehicleFilter === 'all' || (vehicleFilter !== 'tickets' && s.classes?.includes(vehicleFilter)))
       .sort((a, b) => d2(a) - d2(b))
       .slice(0, room);
-  }, [stations, selected, openList, room, vehicleFilter]);
+  }, [stops, selected, openList, room, vehicleFilter]);
   const groupIds = useMemo(
     () => (soloOn ? [] : openList.filter((s) => s.stop_id !== selected?.stop_id).map((s) => s.stop_id)),
     [openList, selected, soloOn],
@@ -884,6 +883,7 @@ export function MapPage() {
               expanded={sheetFull}
               onExpandedChange={setSheetFull}
               stopId={selected?.stop_id}
+              stop={selected}
               stopClasses={selected?.classes}
               regionalBus={selected?.regional_bus_only}
               metroLines={selected?.metro_lines}

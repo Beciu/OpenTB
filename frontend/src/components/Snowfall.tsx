@@ -3,6 +3,7 @@ import { useSettings } from '../store';
 import { snowSeason } from '../lib/snowSeason';
 import { ShakeDetector, type Shake } from '../lib/shake';
 import { savingPower } from '../lib/powerSave';
+import { frameIn } from '../lib/pace';
 
 // Light snow over the whole app while the season lasts (lib/snowSeason),
 // and a snow globe when the phone is shaken: a burst of flakes thrown the
@@ -26,6 +27,9 @@ const MIN_FLAKES = 16;
 const MAX_FLAKES = 60;
 const GLOBE_FLAKES = 170;
 const MAX_GLOBE = 420;
+// The light snow falls 1 or 2 px between two pictures; a globe gets every frame.
+const LIGHT_FRAME_MS = 45;
+const TOUCH_STILL_MS = 300;
 
 const rand = (a: number, b: number) => a + Math.random() * (b - a);
 
@@ -77,12 +81,10 @@ export function Snowfall() {
     let w = 0;
     let h = 0;
     const resize = () => {
-      const dpr = Math.min(2, window.devicePixelRatio || 1);
-      w = window.innerWidth;
-      h = window.innerHeight;
-      canvas.width = Math.round(w * dpr);
-      canvas.height = Math.round(h * dpr);
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      // One dot per CSS pixel: flakes may be soft, and a sharp canvas is
+      // four to nine times as much to draw over the whole screen.
+      w = canvas.width = window.innerWidth;
+      h = canvas.height = window.innerHeight;
     };
     resize();
     const lightCount = () => (savingPower() ? 0
@@ -90,7 +92,8 @@ export function Snowfall() {
     let flakes: Flake[] = Array.from({ length: lightCount() }, () => lightFlake(w, h, true));
     const colour = theme === 'light' ? '148, 163, 184' : '255, 255, 255';
 
-    let raf = 0;
+    let cancel = () => {};
+    let stillUntil = 0;
     let last = performance.now();
     let t = 0;
     const frame = (now: number) => {
@@ -137,15 +140,20 @@ export function Snowfall() {
       }
       for (; light < keep; light++) next.push(lightFlake(w, h, false));
       flakes = next;
-      raf = requestAnimationFrame(frame);
+      wait();
     };
-    raf = requestAnimationFrame(frame);
-
-    // Hidden: no frames. Back: from where it was.
-    const onVisible = () => {
-      cancelAnimationFrame(raf);
-      if (document.visibilityState === 'visible') { last = performance.now(); raf = requestAnimationFrame(frame); }
+    // Hidden, or a finger moving the map or a list: the light snow (all but)
+    // stands still, then goes on from where it was. Not by `touchend`: a row
+    // that a refresh takes away under the finger never sends one.
+    const wait = () => {
+      cancel();
+      const globe = flakes.some((f) => f.life !== Infinity);
+      if (document.hidden) return;
+      cancel = frameIn(globe ? 0 : Math.max(LIGHT_FRAME_MS, stillUntil - performance.now()), frame);
     };
+    const onVisible = () => { last = performance.now(); wait(); };
+    const onTouch = () => { stillUntil = performance.now() + TOUCH_STILL_MS; };
+    wait();
 
     const detector = new ShakeDetector();
     const onMotion = (e: DeviceMotionEvent) => {
@@ -157,13 +165,16 @@ export function Snowfall() {
       // The snow already falling is thrown too.
       for (const f of flakes) if (f.life === Infinity) f.vx += shake.dx * rand(150, 350);
       flakes = [...flakes, ...globeFlakes(w, h, shake)].slice(-(MAX_GLOBE + MAX_FLAKES));
+      wait();
     };
 
     window.addEventListener('resize', resize);
     document.addEventListener('visibilitychange', onVisible);
     window.addEventListener('devicemotion', onMotion);
+    window.addEventListener('touchmove', onTouch, { passive: true, capture: true });
     return () => {
-      cancelAnimationFrame(raf);
+      cancel();
+      window.removeEventListener('touchmove', onTouch, { capture: true });
       window.removeEventListener('resize', resize);
       document.removeEventListener('visibilitychange', onVisible);
       window.removeEventListener('devicemotion', onMotion);

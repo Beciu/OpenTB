@@ -92,10 +92,10 @@ export function ApproachingVehiclesLayer({
         const el = markers.current.get(key)?.marker.getElement();
         const badge = el?.querySelector<HTMLElement>('.opentb-line-badge');
         const sprite = el?.querySelector('img, svg');
-        if (!el || !badge || !sprite) return [];
+        if (!badge || !sprite) return [];
         const p = map.latLngToContainerPoint([v.lat, v.lon]);
         const s = stop ? map.latLngToContainerPoint([stop.lat, stop.lon]) : p;
-        return [{ key, badge, sprite: sprite.getBoundingClientRect(), rank: key === selectedKey ? -1 : Math.hypot(p.x - s.x, p.y - s.y) }];
+        return [{ key, badge, sprite: sprite.getBoundingClientRect(), box: badge.getBoundingClientRect(), rank: key === selectedKey ? -1 : Math.hypot(p.x - s.x, p.y - s.y) }];
       });
       items.sort((a, b) => a.rank - b.rank);
       const box = map.getContainer().getBoundingClientRect();
@@ -105,8 +105,7 @@ export function ApproachingVehiclesLayer({
         a.left < b.right + 1 && b.left < a.right + 1 && a.top < b.bottom + 1 && b.top < a.bottom + 1;
       const shown: DOMRect[] = [];
       for (const it of items) {
-        it.badge.style.visibility = 'visible';
-        const r = it.badge.getBoundingClientRect();
+        const r = it.box;
         const clash = shown.some((o) => hit(r, o))
           || items.some((o) => o !== it && hit(r, o.sprite))
           || (stopRect != null && hit(r, stopRect));

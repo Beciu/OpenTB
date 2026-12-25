@@ -3,10 +3,10 @@
 // buttons, no tabs. Four ways to a stop (my stops, near me, search, a
 // plain map) and the stop's next arrivals, refreshed on their own.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { fetchStops } from '../api';
+import { fetchStops, knownStops } from '../api';
 import { useSettings } from '../store';
 import { useFavourites, findGroup } from '../lib/favourites';
-import { buildStations, searchStations, type Station } from '../lib/stopSearch';
+import { stationsOf, searchStations, type Station } from '../lib/stopSearch';
 import { useStopsArrivals } from '../lib/stopsArrivals';
 import { hasEta, lineKey, visibleLines } from '../lib/arrivals';
 import { groupArrivalLines } from '../lib/lineGroups';
@@ -29,7 +29,7 @@ const NEAR_COUNT = 5;
 
 export function SimpleHome() {
   const t = useT();
-  const [stops, setStops] = useState<StopsState>({ list: [], status: 'loading' });
+  const [stops, setStops] = useState<StopsState>(() => ({ list: knownStops() ?? [], status: 'loading' }));
   const [screen, setScreen] = useState<Screen>('home');
   const [place, setPlace] = useState<Place | null>(null);
   // Kept here, not in the screens, so Back from a stop finds the list as
@@ -46,7 +46,7 @@ export function SimpleHome() {
       .catch(() => setStops((s) => ({ ...s, status: s.list.length ? 'ready' : 'failed' })));
   }, []);
   useEffect(loadStops, [loadStops]);
-  const stations = useMemo(() => buildStations(stops.list), [stops.list]);
+  const stations = stationsOf(stops.list);
 
   // The phone's back button closes the stop, then the list, as the
   // on-screen Back does; on the home screen it leaves the app as usual.

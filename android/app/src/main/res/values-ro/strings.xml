@@ -37,6 +37,7 @@
     <string name="update_installing">Se instalează actualizarea… OpenTB se închide pentru o clipă la final.</string>
     <string name="update_cancelling">Se anulează…</string>
     <string name="update_corrupt">descărcarea e deteriorată, încearcă din nou</string>
+    <string name="update_no_space">spațiu liber insuficient: OpenTB are nevoie de circa %1$d MB</string>
     <string name="update_failed">Actualizarea a eșuat: %1$s</string>
     <string name="update_done">OpenTB a fost actualizată la %1$s</string>
     <string name="update_done_open">Atinge ca s-o deschizi.</string>

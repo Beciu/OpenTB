@@ -30,6 +30,8 @@ type Point = { x: number; y: number };
 const RADIUS_PX = 50;
 const DISC = 18;
 const HALO = 3;
+// Room for the shadow around a bubble.
+const SHADOW = 10;
 // Leaflet's zoom animation: `transform 0.25s cubic-bezier(0, 0, 0.25, 1)`.
 const ZOOM_MS = 250;
 // Bubbles are worked out and painted this far past each edge of the view
@@ -49,6 +51,11 @@ function ease(k: number): number {
   return 3 * (1 - t) * t * t + t * t * t;
 }
 
+// A finished bubble for each number shown so far, in the current theme.
+// Kept when the map closes, so coming back to it draws none again.
+const sprites = new Map<string, HTMLCanvasElement>();
+let look = { dpr: 0, green: '', ink: '', font: '' };
+
 const label = (n: number) => (n > 99 ? '99+' : String(n));
 
 export class ClusterCanvasLayer extends L.Layer {
@@ -65,9 +72,6 @@ export class ClusterCanvasLayer extends L.Layer {
   private dpr = 1;
   private shown: Drawn[] = [];
   private frame = 0;
-  private sprite: { canvas: HTMLCanvasElement; key: string } | null = null;
-  private font = '700 13px sans-serif';
-  private ink = '#1c2027';
   private onTop: OnTop[] = [];
   private onTopShown: Point[] = [];
   private drawOnTop: ((ctx: CanvasRenderingContext2D, x: number, y: number) => void) | null = null;
@@ -188,7 +192,8 @@ export class ClusterCanvasLayer extends L.Layer {
     this.origin = L.point(-size.x * PAD, -size.y * PAD).round();
     const w = Math.round(size.x * (1 + 2 * PAD));
     const h = Math.round(size.y * (1 + 2 * PAD));
-    this.dpr = Math.min(window.devicePixelRatio || 1, MAX_DPR);
+    const dpr = Math.min(window.devicePixelRatio || 1, MAX_DPR);
+    this.dpr = dpr;
     if (this.canvas.width !== Math.round(w * this.dpr) || this.canvas.height !== Math.round(h * this.dpr)) {
       this.canvas.width = Math.round(w * this.dpr);
       this.canvas.height = Math.round(h * this.dpr);
@@ -196,7 +201,8 @@ export class ClusterCanvasLayer extends L.Layer {
       this.canvas.style.height = `${h}px`;
     }
     L.DomUtil.setPosition(this.canvas, map.containerPointToLayerPoint(this.origin));
-    this.readTheme();
+    // Not on every step of a flight: reading styles makes the page work them out.
+    if (handOver || look.dpr !== dpr) this.readTheme();
 
     this.shown = bubbles.map((b) => {
       const p = map.latLngToContainerPoint([b.lat, b.lon]);
@@ -210,29 +216,45 @@ export class ClusterCanvasLayer extends L.Layer {
   private readTheme(): void {
     const root = getComputedStyle(document.documentElement);
     const green = root.getPropertyValue('--color-primary').trim() || '#33AA44';
-    this.ink = root.getPropertyValue('--color-primary-ink').trim() || '#1c2027';
-    const family = getComputedStyle(this._map!.getContainer()).fontFamily || 'sans-serif';
-    this.font = `700 13px ${family}`;
-    const key = `${green}|${this.dpr}`;
-    if (this.sprite?.key === key) return;
-    // One bubble drawn once: soft shadow, a ring of the same green at a
-    // quarter strength, the disc. Every bubble is then a single copy.
+    const ink = root.getPropertyValue('--color-primary-ink').trim() || '#1c2027';
+    const font = `700 13px ${getComputedStyle(this._map!.getContainer()).fontFamily || 'sans-serif'}`;
+    if (look.dpr !== this.dpr || look.green !== green || look.ink !== ink || look.font !== font) sprites.clear();
+    look = { dpr: this.dpr, green, ink, font };
+  }
+
+  // One bubble drawn once: soft shadow, a ring of the same green at a
+  // quarter strength, the disc, the number. On the map it is a single copy.
+  // Its shadow is the slow part, so the others start from the empty one ('').
+  private spriteFor(text: string): HTMLCanvasElement {
+    const made = sprites.get(text);
+    if (made) return made;
     const r = DISC + HALO;
-    const s = (r + 10) * 2;
+    const s = (r + SHADOW) * 2;
     const c = document.createElement('canvas');
     c.width = c.height = Math.ceil(s * this.dpr);
     const g = c.getContext('2d')!;
+    sprites.set(text, c);
+    if (text) {
+      g.drawImage(this.spriteFor(''), 0, 0);
+      g.scale(this.dpr, this.dpr);
+      g.font = look.font;
+      g.fillStyle = look.ink;
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      g.fillText(text, s / 2, s / 2 + 0.5);
+      return c;
+    }
     g.scale(this.dpr, this.dpr);
     g.shadowColor = 'rgb(0 0 0 / 0.4)';
     g.shadowBlur = 8;
     g.shadowOffsetY = 2;
-    g.fillStyle = green;
+    g.fillStyle = look.green;
     g.globalAlpha = 0.25;
     g.beginPath(); g.arc(s / 2, s / 2, r, 0, Math.PI * 2); g.fill();
     g.globalAlpha = 1;
     g.shadowColor = 'transparent';
     g.beginPath(); g.arc(s / 2, s / 2, DISC, 0, Math.PI * 2); g.fill();
-    this.sprite = { canvas: c, key };
+    return c;
   }
 
   // Bubbles, then the places on top, at container points.
@@ -241,22 +263,14 @@ export class ClusterCanvasLayer extends L.Layer {
     const canvas = this.canvas!;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, canvas.width, canvas.height);
-    if (!this.sprite || (items.length === 0 && tops.length === 0)) return;
+    if (items.length === 0 && tops.length === 0) return;
     ctx.setTransform(this.dpr, 0, 0, this.dpr, -this.origin.x * this.dpr, -this.origin.y * this.dpr);
-    this.paintBubbles(ctx, this.sprite.canvas, items);
-    if (this.drawOnTop) for (const p of tops) this.drawOnTop(ctx, p.x, p.y);
-  }
-
-  private paintBubbles(ctx: CanvasRenderingContext2D, sprite: HTMLCanvasElement, items: Array<{ count: number; x: number; y: number }>): void {
-    const s = sprite.width / this.dpr;
-    ctx.font = this.font;
-    ctx.fillStyle = this.ink;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
     for (const b of items) {
+      const sprite = this.spriteFor(label(b.count));
+      const s = sprite.width / this.dpr;
       ctx.drawImage(sprite, b.x - s / 2, b.y - s / 2, s, s);
-      ctx.fillText(label(b.count), b.x, b.y + 0.5);
     }
+    if (this.drawOnTop) for (const p of tops) this.drawOnTop(ctx, p.x, p.y);
   }
 
   // A zoom is starting: move (and with `animate`, fly) the bubbles over
@@ -313,6 +327,12 @@ export class ClusterCanvasLayer extends L.Layer {
     const tops = target > this.maxZoom ? [] : this.onTop.map((o) => ({
       from: map.latLngToContainerPoint([o.lat, o.lon]), to: to(o.lat, o.lon),
     }));
+    // The map can't be dragged meanwhile: only what is in view is painted.
+    const view = map.getSize();
+    const inView = (p: Point) => {
+      const r = DISC + HALO + SHADOW;
+      return p.x > -r && p.y > -r && p.x < view.x + r && p.y < view.y + r;
+    };
     const start = performance.now();
     const step = (now: number) => {
       const k = Math.min(1, (now - start) / ZOOM_MS);
@@ -321,7 +341,7 @@ export class ClusterCanvasLayer extends L.Layer {
         count: f.count,
         x: f.from.x + (f.to.x - f.from.x) * t,
         y: f.from.y + (f.to.y - f.from.y) * t,
-      })), tops.map((f) => ({ x: f.from.x + (f.to.x - f.from.x) * t, y: f.from.y + (f.to.y - f.from.y) * t })));
+      })).filter(inView), tops.map((f) => ({ x: f.from.x + (f.to.x - f.from.x) * t, y: f.from.y + (f.to.y - f.from.y) * t })));
       if (k < 1) this.frame = requestAnimationFrame(step);
     };
     this.frame = requestAnimationFrame(step);

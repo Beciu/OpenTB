@@ -7,6 +7,11 @@
 // on the next change of tab, which loads the new tab instead. Typed text
 // or a file being picked holds the background reload back. After the
 // reload the "what's new" card (WhatsNew) shows by itself.
+//
+// In the Android app with a newer APK waiting (lib/apkUpdate), the page
+// stays as it is: the app starts afresh once that is installed.
+import { apkWaiting } from './apkUpdate';
+
 const CHECK_EVERY_MS = 30 * 60_000;
 const MIN_GAP_MS = 60_000;
 
@@ -40,7 +45,7 @@ function reloadNow(): void {
 
 /** True once a new version has taken over and the page should reload into it. */
 export function updateReady(): boolean {
-  return ready;
+  return ready && !apkWaiting();
 }
 
 export function startAppUpdates(): void {
@@ -51,20 +56,20 @@ export function startAppUpdates(): void {
   sw.addEventListener('controllerchange', () => {
     if (controlled) {
       ready = true;
-      if (document.visibilityState === 'hidden' && !busy()) reloadNow();
+      if (document.visibilityState === 'hidden' && updateReady() && !busy()) reloadNow();
     }
     controlled = true;
   });
   document.addEventListener('input', (e) => { typedIn = e.target; }, true);
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') check();
-    else if (ready && !busy()) reloadNow();
+    else if (updateReady() && !busy()) reloadNow();
   });
   setInterval(() => { if (document.visibilityState === 'visible') check(); }, CHECK_EVERY_MS);
   // A tap on a link while an update waits becomes a plain page load, so
   // the new tab opens in the new version (the app's router never sees it).
   document.addEventListener('click', (e) => {
-    if (!ready || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    if (!updateReady() || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
     const a = (e.target as Element | null)?.closest?.('a[href]') as HTMLAnchorElement | null;
     if (!a || a.target || a.origin !== location.origin || a.pathname === location.pathname) return;
     e.stopPropagation();

@@ -1,16 +1,20 @@
 import { tapThenAct } from '../lib/mapTap';
 import { useBackCloses } from '../lib/backCloses';
 import { saveLastLine, saveLastWatch } from '../lib/acGuess';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import L from 'leaflet';
 import { MapContainer, TileLayer, Polyline, useMap, useMapEvents } from 'react-leaflet';
+import { AfterPaint } from '../components/AfterPaint';
 import DOMPurify from 'dompurify';
 import {
   fetchAlerts,
   fetchRoute,
   fetchRouteShape,
   fetchRouteStopsByDirection,
+  knownRoute,
+  knownRouteShape,
+  knownRouteStops,
   fetchRouteVehicles,
   fetchStopArrivals,
 } from '../api';
@@ -34,6 +38,7 @@ import { startRefreshCycle } from '../lib/refreshCycle';
 import { alertText } from '../lib/alertText';
 import { ArrivalsPanel } from '../components/ArrivalsPanel';
 import { useVehicleMarkers } from '../components/useVehicleMarkers';
+import { frameIn } from '../lib/pace';
 import { Wordmark } from '../components/Wordmark';
 import { LineTag } from '../components/LineTag';
 import { DeviationTag } from '../components/DeviationTag';
@@ -56,6 +61,8 @@ const REFRESH_MS = 10_000;
 // length, then rests TRACE_PAUSE_MS before starting over.
 const TRACE_MS = 3_500;
 const TRACE_PAUSE_MS = 1_200;
+// Between two pictures of the trace, about 30 a second.
+const TRACE_FRAME_MS = 24;
 
 // A split line (M5, lib/lineGroups) also has 'hub' (every branch towards
 // the end they share) and 'to-<branch route_id>' (one branch away from it).
@@ -91,6 +98,9 @@ export function LineDetailPage() {
   // instance per mounted page — passing a fresh renderer each render
   // would leave the previous one bound to the map without a refcount.
   const mapRenderer = useMemo(() => L.svg({ padding: 2 }), []);
+  // The trace changes 30 times a second, and for each change Firefox draws
+  // a whole SVG again: on a canvas of its own it takes half the work.
+  const traceRenderer = useMemo(() => L.canvas({ padding: 0.1 }), []);
 
   const [route, setRoute] = useState<Route | null>(null);
   const [shape, setShape] = useState<RouteShapeResponse | null>(null);
@@ -139,11 +149,16 @@ export function LineDetailPage() {
 
   // Initial route + shape + stops + alerts fetch. Shape and stops are
   // asked for alongside the route; a split line's (M5) come from its
-  // branches instead, once the route says it is one.
-  useEffect(() => {
+  // branches instead, once the route says it is one. What is known of the
+  // line already (the list of lines, an earlier visit) shows from the first
+  // picture, hence the layout effect.
+  useLayoutEffect(() => {
     if (!routeId) return;
     let cancelled = false;
-    setRoute(null); setShape(null); setRouteStopsByDir(null); setBranches(null); setError(null);
+    setRoute(knownRoute(routeId) ?? null);
+    setShape(knownRouteShape(routeId) ?? null);
+    setRouteStopsByDir(knownRouteStops(routeId) ?? null);
+    setVehicles(null); setBranches(null); setError(null);
     const shapeP = fetchRouteShape(routeId);
     const stopsP = fetchRouteStopsByDirection(routeId);
     shapeP.catch(() => undefined);
@@ -157,10 +172,10 @@ export function LineDetailPage() {
         if (!members) {
           shapeP
             .then((sh) => !cancelled && setShape(sh))
-            .catch((e: Error) => !cancelled && setError(e.message));
+            .catch((e: Error) => !cancelled && !knownRouteShape(routeId) && setError(e.message));
           stopsP
             .then((d) => !cancelled && setRouteStopsByDir(d))
-            .catch(() => !cancelled && setRouteStopsByDir(noStops));
+            .catch(() => !cancelled && setRouteStopsByDir(knownRouteStops(routeId) ?? noStops));
           return;
         }
         const parts = await Promise.all(members.map(async (m) => {
@@ -183,7 +198,7 @@ export function LineDetailPage() {
           { routeId: m.route_id, terminus: m.terminus, dir: 1 as const, shape: sh.retour, stops: st.retour },
         ]));
       })
-      .catch((e: Error) => !cancelled && setError(e.message));
+      .catch((e: Error) => !cancelled && !knownRouteShape(routeId) && setError(e.message));
     // Fetch all alerts here; the per-line + age filter happens once we
     // know the route's short name (see filteredAlerts below).
     fetchAlerts()
@@ -235,11 +250,11 @@ export function LineDetailPage() {
   // both are fetched right away and the next refresh lands REFRESH_MS
   // after that response. Vehicles are skipped when the class has no live
   // data (metro/rail).
+  // A split line's vehicles stay per branch; only M5 is split and
+  // metro has no live positions, so its page has none.
+  const liveVehicles = route && route.capabilities.live_vehicles && !route.group?.members;
   useEffect(() => {
-    if (!routeId || !route) return;
-    // A split line's vehicles stay per branch; only M5 is split and
-    // metro has no live positions, so its page has none.
-    const liveVehicles = route.capabilities.live_vehicles && !route.group?.members;
+    if (!routeId || liveVehicles == null) return;
     if (!liveVehicles) {
       setVehicles(null);
       setVehiclesSource(null);
@@ -286,7 +301,7 @@ export function LineDetailPage() {
         }
       },
     });
-  }, [routeId, route, selectedStop, arrivalsSource, arrivalsHorizonSec]);
+  }, [routeId, liveVehicles, selectedStop, arrivalsSource, arrivalsHorizonSec]);
 
   // What the AC tab uses to guess which vehicle you boarded (lib/acGuess),
   // as on the map: the live vehicles coming to the open stop, and this
@@ -669,6 +684,7 @@ export function LineDetailPage() {
           )}
           <FloatingWordmark />
           <DebugIsland facts={debugFacts} />
+          <AfterPaint>
           <MapContainer
             center={BUCHAREST_CENTER}
             zoom={12}
@@ -705,7 +721,7 @@ export function LineDetailPage() {
              * `vector-effect: non-scaling-stroke` (via the className) keeps
              * stroke width constant through zoom. */}
             {group && (
-              <GroupLines branches={visibleBranches} all={direction === 'both'} hubDirection={group.hub_direction} renderer={mapRenderer} />
+              <GroupLines branches={visibleBranches} all={direction === 'both'} hubDirection={group.hub_direction} renderer={mapRenderer} traceRenderer={traceRenderer} />
             )}
             {!group && showTour && tourShape.length > 0 && (
               <Polyline
@@ -736,16 +752,16 @@ export function LineDetailPage() {
                 <CombinedAnimatedPolyline
                   tour={tourShape}
                   retour={retourShape}
-                  renderer={mapRenderer}
+                  renderer={traceRenderer}
                 />
               )
             ) : (
               <>
                 {direction === 'tour' && tourShape.length > 0 && (
-                  <AnimatedPolyline shape={tourShape} direction="tour" renderer={mapRenderer} />
+                  <AnimatedPolyline shape={tourShape} direction="tour" renderer={traceRenderer} />
                 )}
                 {direction === 'retour' && retourShape.length > 0 && (
-                  <AnimatedPolyline shape={retourShape} direction="retour" renderer={mapRenderer} />
+                  <AnimatedPolyline shape={retourShape} direction="retour" renderer={traceRenderer} />
                 )}
               </>
             )}
@@ -772,6 +788,7 @@ export function LineDetailPage() {
             <FlyToUser version={userVersion} tapVersion={tapVersion} />
             {focusVehicle && <FocusVehicle target={focusVehicle} sheetFolded={sheetMin} />}
           </MapContainer>
+          </AfterPaint>
           <LocateError error={locateError} />
           {missingVehicle && (
             <div
@@ -1048,12 +1065,13 @@ function GroupDirectionToggle({
 // out and back in the combined colour; otherwise out in the outbound
 // colour, towards the hub in the inbound one.
 function GroupLines({
-  branches, all, hubDirection, renderer,
+  branches, all, hubDirection, renderer, traceRenderer,
 }: {
   branches: Branch[];
   all: boolean;
   hubDirection: 0 | 1;
   renderer: L.Renderer;
+  traceRenderer: L.Renderer;
 }) {
   const pairs = useMemo(() => {
     const ids = [...new Set(branches.map((b) => b.routeId))];
@@ -1074,14 +1092,14 @@ function GroupLines({
       ))}
       {all
         ? pairs.map((p) => (
-            <CombinedAnimatedPolyline key={`trace-${p.id}`} tour={p.out} retour={p.back} renderer={renderer} />
+            <CombinedAnimatedPolyline key={`trace-${p.id}`} tour={p.out} retour={p.back} renderer={traceRenderer} />
           ))
         : branches.filter((b) => b.shape.length > 1).map((b) => (
             <AnimatedPolyline
               key={`trace-${b.routeId}-${b.dir}`}
               shape={b.shape}
               direction={b.dir === hubDirection ? 'retour' : 'tour'}
-              renderer={renderer}
+              renderer={traceRenderer}
             />
           ))}
     </>
@@ -1091,7 +1109,7 @@ function GroupLines({
 /* ---------- Animated trace polyline ---------- */
 
 // Imperative, bypassing react-leaflet: one L.polyline whose points are
-// replaced with `setLatLngs` on every animation frame, in step with
+// replaced with `setLatLngs` as it grows, in step with
 // Leaflet's own update cycle. Driving it through React state let a
 // commit land between Leaflet's zoom-start CSS transform and its
 // post-zoom reprojection ("wrong place, then snap").
@@ -1117,11 +1135,6 @@ function AnimatedPolyline({
       weight: 4,
       opacity: 1,
       renderer,
-      // Match the same pane as the static gray polyline (overlayPane).
-      // The stops live in their own pane above this. Same non-scaling
-      // stroke class so the trace keeps a constant pixel width through
-      // zoom (no width pump from the CSS scale).
-      className: 'opentb-route-line',
     }).addTo(map);
 
     const cum = arcLengths(shape);
@@ -1167,7 +1180,6 @@ function CombinedAnimatedPolyline({
       weight: 4,
       opacity: 1,
       renderer,
-      className: 'opentb-route-line',
     };
     // Each half in its own direction's colour, as when shown alone.
     const tourPoly = L.polyline([], { ...opts, color: TOUR_TRACE }).addTo(map);
@@ -1201,45 +1213,48 @@ function CombinedAnimatedPolyline({
   return null;
 }
 
-// Drives a trace: `draw(ms)` runs every animation frame with the time
+// Drives a trace: `draw(ms)` runs every TRACE_FRAME_MS with the time
 // since the cycle began and returns false once the cycle is drawn; then,
 // after TRACE_PAUSE_MS, `reset()` clears it and the cycle starts over.
-// The clock stands still during a zoom (Leaflet reprojects at zoomend)
-// and while the tab is hidden, so the trace picks up where it was.
+// The clock stands still during a zoom (Leaflet reprojects at zoomend),
+// while the map is dragged (the drag gets the phone to itself) and while
+// the tab is hidden, so the trace picks up where it was.
 // Returns the stop function.
 function runTrace(map: L.Map, draw: (ms: number) => boolean, reset: () => void): () => void {
   let elapsed = 0;
   let last: number | null = null;
-  let zooming = false;
-  let raf = 0;
-  let pause: ReturnType<typeof setTimeout> | null = null;
-  const onZoomStart = () => { zooming = true; };
-  const onZoomEnd = () => { zooming = false; };
+  let busy = false;
+  let cancel = () => {};
+  // Off the map while it zooms: Leaflet stretches a canvas then, and the
+  // trace would swell. `moveend` comes after a zoom too.
+  const onZoomStart = () => { busy = true; reset(); };
+  const onMoveStart = () => { busy = true; };
+  const onMoveEnd = () => { busy = false; };
   map.on('zoomstart', onZoomStart);
-  map.on('zoomend', onZoomEnd);
+  map.on('movestart', onMoveStart);
+  map.on('moveend', onMoveEnd);
 
   const frame = (now: number) => {
     // Cap the step so a frame after a hidden tab doesn't jump ahead.
     const dt = last == null ? 0 : Math.min(now - last, 100);
     last = now;
-    if (zooming) { raf = requestAnimationFrame(frame); return; }
+    if (busy) { cancel = frameIn(TRACE_FRAME_MS, frame); return; }
     elapsed += dt;
-    if (draw(elapsed)) { raf = requestAnimationFrame(frame); return; }
-    pause = setTimeout(() => {
-      pause = null;
+    if (draw(elapsed)) { cancel = frameIn(TRACE_FRAME_MS, frame); return; }
+    cancel = frameIn(TRACE_PAUSE_MS, (at) => {
       reset();
       elapsed = 0;
       last = null;
-      raf = requestAnimationFrame(frame);
-    }, TRACE_PAUSE_MS);
+      frame(at);
+    });
   };
-  raf = requestAnimationFrame(frame);
+  cancel = frameIn(0, frame);
 
   return () => {
     map.off('zoomstart', onZoomStart);
-    map.off('zoomend', onZoomEnd);
-    cancelAnimationFrame(raf);
-    if (pause) clearTimeout(pause);
+    map.off('movestart', onMoveStart);
+    map.off('moveend', onMoveEnd);
+    cancel();
   };
 }
 
@@ -1283,7 +1298,9 @@ function FitBounds({ shape }: { shape: LatLon[] }) {
     if (hasFitted.current) return;
     if (shape.length < 2) return;
     map.fitBounds(L.latLngBounds(shape.map(([la, lo]) => L.latLng(la, lo))), {
-      padding: [40, 40], animate: true,
+      // No flight: the map was covered until now, and flying loaded the
+      // whole city's tiles first.
+      padding: [40, 40], animate: false,
     });
     hasFitted.current = true;
   }, [shape, map]);

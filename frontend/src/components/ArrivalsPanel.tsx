@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { createContext, memo, useContext, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { inkOn } from '../lib/ink';
 import { Link } from 'react-router-dom';
@@ -9,7 +9,7 @@ import { fetchAlerts, postPlate } from '../api';
 import { hasEta, lineKey, visibleLines } from '../lib/arrivals';
 import { groupArrivalLines, lineHref } from '../lib/lineGroups';
 import { alertText } from '../lib/alertText';
-import { etaMinutes, formatDistance, formatEta, formatRelativeDate } from '../format';
+import { clockTime, etaMinutes, formatDistance, formatEta, formatRelativeDate } from '../format';
 import { useT, vehicleClassLabel, useLang, useLocale, type Translate } from '../lib/i18n';
 import { useSettings } from '../store';
 import { VehicleGlyph } from './VehicleGlyph';
@@ -85,6 +85,8 @@ const GLYPH_SLOT = spriteSlot(GLYPH_BODY_PX);
 type Props = {
   // The selected stop; its star in the header saves it as a favourite.
   stopId?: string;
+  // The stop as the map knows it: its name shows before any answer.
+  stop?: Stop | null;
   // Modes serving the stop, for the split ring beside its name.
   stopClasses?: string[];
   regionalBus?: boolean;
@@ -242,16 +244,17 @@ function useLineNotices(): Map<string, LineNotice> {
 }
 
 export function ArrivalsPanel({
-  stopId, stopClasses, regionalBus, metroLines, loading, error, data, timetableOnly = false, onClose, dataUpdatedAt, refreshMs, mode, modeColor,
+  stopId, stop, stopClasses, regionalBus, metroLines, loading, error, data, timetableOnly = false, onClose, dataUpdatedAt, refreshMs, mode, modeColor,
   onClearMode, minimized = false, onMinimizedChange, expanded = false, onExpandedChange,
   sections, activeId, soloId = null, onActivate, onPickVehicle, canPickVehicle, onRemove, onAddStop, siblings = 0, onAddSiblings, full = false, maxStops = 4,
 }: Props) {
   const t = useT();
   const noticeByLine = useLineNotices();
   const group = sections && sections.length >= 2 ? sections : null;
+  const at = data?.stop ?? stop;
   const stopName = group
     ? stopGroupTitle(group.map((g) => g.stop.stop_name))
-    : data?.stop.stop_name || (loading ? t('Loading…') : t('Pick a stop'));
+    : at?.stop_name || (loading ? t('Loading…') : t('Pick a stop'));
   // The stops' timetable (StopTimetable): the active one first shown,
   // the other open stops a pick away.
   const [timetableOpen, setTimetableOpen] = useState(false);
@@ -290,9 +293,9 @@ export function ArrivalsPanel({
             <p className="mt-0.5 text-[13px] desktop:text-[12px] text-[color:var(--color-text-2)] truncate">
               {t('{n} stops open together', { n: group.length })}
             </p>
-          ) : data && (
+          ) : at && (
             <p className="mt-0.5 text-[13px] desktop:text-[12px] text-[color:var(--color-text-2)] truncate">
-              {[data.stop.stop_desc, t('Stop {id}', { id: data.stop.stop_id })].filter(Boolean).join(' · ')}
+              {[at.stop_desc, t('Stop {id}', { id: at.stop_id })].filter(Boolean).join(' · ')}
             </p>
           )}
           {mode && !group && <ModeChip mode={mode} modeColor={modeColor} onClearMode={onClearMode} t={t} />}
@@ -440,6 +443,9 @@ function StopBand({ stop, tag, lines, active, t }: {
   );
 }
 
+// About a phone screen of lines.
+const FIRST_LINES = 5;
+
 // One stop's arrivals: its lines, or why there are none yet.
 function StopLines({ data, loading, error, timetableOnly, mode, notices, t }: {
   data: StopArrivalsResponse | null;
@@ -451,6 +457,10 @@ function StopLines({ data, loading, error, timetableOnly, mode, notices, t }: {
   t: Translate;
 }) {
   const lines = useStableLines(data, timetableOnly);
+  // The first lines show at once; the rest, and every refresh after, are
+  // drawn when the phone has a moment, so they never hold up a finger.
+  const calm = useDeferredValue(lines);
+  const shown = calm.length > 0 ? calm : lines.slice(0, FIRST_LINES);
   // One failed refresh keeps the last arrivals; the error shows only with none.
   const failed = error && (!data || (timetableOnly && lines.length === 0));
   return (
@@ -475,7 +485,7 @@ function StopLines({ data, loading, error, timetableOnly, mode, notices, t }: {
         </div>
       )}
       {!failed && data &&
-        lines.map((L) => <LineBlock key={lineKey(L)} line={L} notice={notices.get(L.name) ?? null} t={t} />)}
+        shown.map((L) => <LineBlock key={lineKey(L)} line={L} notice={notices.get(L.name) ?? null} t={t} />)}
     </>
   );
 }
@@ -612,7 +622,7 @@ function PlusIcon() {
   );
 }
 
-function LineBlock({ line, notice, t }: { line: ArrivalLine; notice: LineNotice | null; t: Translate }) {
+const LineBlock = memo(function LineBlock({ line, notice, t }: { line: ArrivalLine; notice: LineNotice | null; t: Translate }) {
   const lang = useLang();
   const limit = useSettings((s) => s.vehiclesPerLine);
   const items = line.vehicles_upcoming.filter(hasEta).slice(0, limit);
@@ -636,7 +646,10 @@ function LineBlock({ line, notice, t }: { line: ArrivalLine; notice: LineNotice 
   const firstLive = items[0]?.is_live ?? false;
 
   return (
-    <section>
+    <section className="flow-root">
+      {/* The browser skips lines scrolled out of sight (content-visibility);
+          the padding leaves room for the cards' shadows, which it cuts. */}
+      <div className="-m-3 p-3 [content-visibility:auto] [contain-intrinsic-size:auto_240px]">
       <div className="flex items-center gap-1">
         <Link
           to={href}
@@ -699,9 +712,10 @@ function LineBlock({ line, notice, t }: { line: ArrivalLine; notice: LineNotice 
               : <ScheduledRow key={`s-${i}-${u.arriving_unix ?? u.arriving_time}`} entry={u} cls={line.class} t={t} />))}
         </ul>
       )}
+      </div>
     </section>
   );
-}
+});
 
 // The line's number on a pill in its colour, with the mode's icon. Light
 // colours (M1 yellow, M5 orange) get dark text and icon so they stay
@@ -1139,9 +1153,7 @@ export function Plate({ text, t }: { text: string; t: Translate }) {
 
 function ClockTime({ unix }: { unix: number | null | undefined }) {
   if (unix == null) return null;
-  const d = new Date(unix * 1000);
-  const hhmm = d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Bucharest' });
-  return <span className="text-[12px] tabular-nums text-[color:var(--color-text-3)]">{hhmm}</span>;
+  return <span className="text-[12px] tabular-nums text-[color:var(--color-text-3)]">{clockTime(unix)}</span>;
 }
 
 function LiveDot({ t }: { t: Translate }) {

@@ -16,6 +16,7 @@ import { MapAutoInvalidate } from './MapAutoInvalidate';
 import { DataSourceAttribution, WeatherAttribution, type TransitSource } from './DataSourceAttribution';
 import type { RouteShapeResponse } from '../types';
 import { ApproachingVehiclesLayer, type ApproachingVehicle } from './ApproachingVehiclesLayer';
+import { AfterPaint } from './AfterPaint';
 import { StopApproachPolylines, approachSlices } from './StopApproachPolylines';
 import { ApproachLineLabels } from './ApproachLineLabels';
 import { shadeLines } from '../lib/lineShades';
@@ -695,6 +696,7 @@ export const MapView = memo(function MapView({
     return stops.filter((st) => want.has(st.stop_id)).map((st) => ({ lat: st.stop_lat, lon: st.stop_lon }));
   }, [stops, groupIds]);
   return (
+    <AfterPaint>
     <MapContainer
       center={BUCHAREST_CENTER}
       zoom={13}
@@ -716,17 +718,20 @@ export const MapView = memo(function MapView({
       <FastZoom />
       <OneFingerZoom />
       <MapClick onClick={onMapClick} />
-      <PlaceCluster
-        stops={stops}
-        selectedId={selectedId}
-        groupIds={groupIds}
-        pickingMore={pickingMore}
-        onSelect={onSelect}
-        ticketOffices={ticketOffices}
-        selectedOfficeId={selectedOfficeId}
-        onSelectOffice={onSelectOffice}
-        drawn={drawn}
-      />
+      {/* The map first, then its bubbles. */}
+      <AfterPaint>
+        <PlaceCluster
+          stops={stops}
+          selectedId={selectedId}
+          groupIds={groupIds}
+          pickingMore={pickingMore}
+          onSelect={onSelect}
+          ticketOffices={ticketOffices}
+          selectedOfficeId={selectedOfficeId}
+          onSelectOffice={onSelectOffice}
+          drawn={drawn}
+        />
+      </AfterPaint>
       {openTags && openTags.length >= 2 && <OpenStopTags tags={openTags} />}
       <UserMarker />
       <TrackSize />
@@ -800,5 +805,6 @@ export const MapView = memo(function MapView({
       )}
       {weatherCredit && <WeatherAttribution />}
     </MapContainer>
+    </AfterPaint>
   );
 });

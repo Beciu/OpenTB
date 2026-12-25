@@ -7,6 +7,9 @@ import type { ArrivalLine, RouteShapeResponse } from '../types';
 // How soon an incomplete route shape (failed, degraded, a direction
 // missing) is asked for again. See the shape cache below.
 const SHAPE_RETRY_MS = 60_000;
+// A busy stop's shapes land one after another, and each redraws every
+// path: those landing this close together are drawn at once.
+const SHAPES_TOGETHER_MS = 80;
 
 function shapeComplete(s: RouteShapeResponse | null): boolean {
   return !!s && !s.degraded && s.tour.length > 1 && s.retour.length > 1;
@@ -33,6 +36,7 @@ export function useRouteShapes(lines: ArrivalLine[], enabled = true) {
   const shapeCacheRef = useRef<Map<string, { shape: RouteShapeResponse | null; at: number }>>(new Map());
   const shapeInflightRef = useRef<Set<string>>(new Set());
   const shapeAbortRef = useRef<AbortController | null>(null);
+  const tickRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [shapesVersion, setShapesVersion] = useState(0);
   useEffect(() => {
     const ctrl = new AbortController();
@@ -58,7 +62,10 @@ export function useRouteShapes(lines: ArrivalLine[], enabled = true) {
         })
         .finally(() => {
           shapeInflightRef.current.delete(id);
-          if (!shapeAbortRef.current?.signal.aborted) setShapesVersion((v) => v + 1);
+          tickRef.current ??= setTimeout(() => {
+            tickRef.current = null;
+            if (!shapeAbortRef.current?.signal.aborted) setShapesVersion((v) => v + 1);
+          }, SHAPES_TOGETHER_MS);
         });
     }
   }, [lines, enabled]);

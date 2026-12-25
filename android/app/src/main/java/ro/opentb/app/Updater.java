@@ -35,23 +35,20 @@ import org.json.JSONObject;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
-import java.io.FileOutputStream;
-import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
 import java.util.Locale;
 
 /**
- * Updates the app without leaving it (Settings > App updates, in the web
- * app, finds the newer version and asks for it). The APK for this phone's
+ * Updates the app without leaving it (the bar above the tabs or Settings >
+ * App updates, in the web app, finds the newer version and asks for it). The APK for this phone's
  * processor type (BuildConfig.ABI) comes from the OpenTB server the app
  * uses (backend routes/appUpdate), else from the GitHub release. It
- * downloads under a small card over the page, which stays usable, resumes
- * after a dropped connection, is checked against its SHA-256, then goes to
+ * downloads under a small card over the page, which stays usable (ApkDownload:
+ * it resumes, and is checked against its SHA-256), then goes to
  * Android's installer, which on Android 12+ installs an app's update of
  * itself without asking (UPDATE_PACKAGES_WITHOUT_USER_ACTION; older
  * Android asks once, over the app). Android closes the app to install it, then a
@@ -62,7 +59,6 @@ final class Updater {
     static final String REPO = "Beciu/OpenTB-APK";
     private static final String TAG = "OpenTB";
     private static final String APK = "opentb-update.apk";
-    private static final int TRIES = 6;   // about 40 s of no connection
     private static final Handler main = new Handler(Looper.getMainLooper());
     private static volatile boolean busy, cancelled;
     static final int REQ_NOTIFY = 4;
@@ -136,20 +132,22 @@ final class Updater {
                     try { src = fromServer(base, version); } catch (Exception e) { Log.i(TAG, "update: server has none (" + e.getMessage() + "), trying GitHub"); }
                 }
                 if (src == null) src = fromGitHub(tag);
-                download(src, apk, card);
-                if (src.sha256 != null && !src.sha256.equalsIgnoreCase(sha256(apk))) {
-                    throw new Exception(a.getString(R.string.update_corrupt));
-                }
+                ApkDownload.fetch(src.url, src.size, src.sha256,
+                        version + " " + BuildConfig.ABI + " " + (src.sha256 != null ? src.sha256 : src.size), apk, card);
                 if (cancelled) throw new Exception("cancelled");
                 main.post(() -> card.installing(a.getString(R.string.update_installing)));
                 startInstall(a, apk);
                 handedOver = true;
+            } catch (ApkDownload.Corrupt e) {
+                error = a.getString(R.string.update_corrupt);
+            } catch (ApkDownload.NoSpace e) {
+                error = a.getString(R.string.update_no_space, (int) (e.needed >> 20));
             } catch (Exception e) {
                 if (!cancelled) Log.w(TAG, "update failed", e);
                 error = cancelled ? null : e.getMessage();
-            } finally {
-                apk.delete();   // the installer has its own copy by now
             }
+            // The file stays: Update again picks it up where it is, whole if
+            // only the install was refused. Updated deletes it once installed.
             String err = error;
             boolean installing = handedOver;
             main.post(() -> {
@@ -223,60 +221,6 @@ final class Updater {
         }
     }
 
-    /** Downloads to `to`; a dropped connection picks up where it broke off (a few times). */
-    private static void download(Source src, File to, Card card) throws Exception {
-        to.delete();
-        long total = src.size;
-        for (int attempt = 1; ; attempt++) {
-            long have = to.length();
-            HttpURLConnection c = (HttpURLConnection) new URL(src.url).openConnection();
-            c.setRequestProperty("User-Agent", "OpenTB-Android");
-            c.setInstanceFollowRedirects(true);
-            c.setConnectTimeout(15000);
-            c.setReadTimeout(30000);
-            if (have > 0) c.setRequestProperty("Range", "bytes=" + have + "-");
-            try {
-                int code = c.getResponseCode();
-                boolean resumed = have > 0 && code == 206;
-                if (code != 200 && !resumed) throw new IOException("HTTP " + code);
-                if (!resumed) have = 0;   // the server sent it all again
-                if (total <= 0) total = have + c.getContentLengthLong();
-                try (InputStream in = c.getInputStream(); OutputStream out = new FileOutputStream(to, resumed)) {
-                    byte[] buf = new byte[65536];
-                    int n;
-                    long got = have, shown = -1;
-                    while ((n = in.read(buf)) > 0) {
-                        if (cancelled) throw new Exception("cancelled");
-                        out.write(buf, 0, n);
-                        got += n;
-                        if (got - shown >= 256 * 1024) { shown = got; card.progress(got, total); }
-                    }
-                }
-                if (total > 0 && to.length() < total) throw new IOException("connection dropped");
-                break;
-            } catch (IOException e) {
-                if (cancelled || attempt >= TRIES) throw e;
-                Log.i(TAG, "update download: " + e.getMessage() + ", resuming at " + to.length());
-                Thread.sleep(2000L * attempt);
-            } finally {
-                c.disconnect();
-            }
-        }
-        if (to.length() < 1_000_000) throw new Exception("download too small");
-    }
-
-    private static String sha256(File f) throws Exception {
-        MessageDigest md = MessageDigest.getInstance("SHA-256");
-        try (InputStream in = new FileInputStream(f)) {
-            byte[] buf = new byte[65536];
-            int n;
-            while ((n = in.read(buf)) > 0) md.update(buf, 0, n);
-        }
-        StringBuilder sb = new StringBuilder();
-        for (byte b : md.digest()) sb.append(String.format("%02x", b));
-        return sb.toString();
-    }
-
     /**
      * Hands the APK to Android's installer. On Android 12+ an app updating
      * itself needs no confirmation; older Android asks the user.
@@ -298,11 +242,14 @@ final class Updater {
             PendingIntent pending = PendingIntent.getBroadcast(c, id, result,
                     PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_MUTABLE);
             s.commit(pending.getIntentSender());
+        } catch (Exception e) {
+            try { pi.abandonSession(id); } catch (Exception ignored) { }   // its copy of the APK goes too
+            throw e;
         }
     }
 
     /** The card over the page while the update downloads: progress and Cancel. */
-    private static final class Card {
+    private static final class Card implements ApkDownload.Progress {
         private final LinearLayout view;
         private final TextView text;
         private final ProgressBar bar;
@@ -322,6 +269,7 @@ final class Updater {
             view.setBackground(bg);
             view.setElevation(8 * dp);
             view.setClickable(true);   // touches on the card stay on it
+            view.setKeepScreenOn(true);   // a phone asleep stops the download
 
             LinearLayout row = new LinearLayout(a);
             row.setGravity(Gravity.CENTER_VERTICAL);
@@ -354,10 +302,14 @@ final class Updater {
             a.addContentView(view, lp);
         }
 
+        @Override
+        public boolean cancelled() { return Updater.cancelled; }
+
         /** From the download thread. */
-        void progress(long got, long total) {
+        @Override
+        public void at(long got, long total) {
             main.post(() -> {
-                if (cancelled) return;
+                if (Updater.cancelled) return;
                 if (total > 0) {
                     bar.setIndeterminate(false);
                     bar.setProgress((int) (got * 1000 / total));
@@ -404,7 +356,7 @@ final class Updater {
     public static class Updated extends BroadcastReceiver {
         @Override
         public void onReceive(Context c, Intent i) {
-            new File(c.getCacheDir(), APK).delete();
+            ApkDownload.forget(new File(c.getCacheDir(), APK));
             Intent open = c.getPackageManager().getLaunchIntentForPackage(c.getPackageName());
             if (open == null) return;
             open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);

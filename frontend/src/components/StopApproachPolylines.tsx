@@ -86,8 +86,7 @@ export function StopApproachPolylines({ stop, vehicles, getShape, shapesVersion 
     // they share a street (two dashed paths of one line too), as on a
     // transit map, instead of one hiding the other.
     const dashed: { line: L.Polyline; points: LatLon[] }[] = [];
-    // From where each vehicle is shown, so none drives ahead of its path's start.
-    for (const r of layAll(stop, vehicles.map((v) => asShown(map, v)), getShape)) {
+    for (const r of layApproach(map, stop, vehicles, getShape, shapesVersion)) {
       const line = new RibbonLine(r.points, {
         color: r.color,
         weight: SLICE_WEIGHT,
@@ -181,14 +180,24 @@ export type ApproachSlice = { path: LatLon[]; color: string; modeColor: string; 
 
 // The approach paths laid out as ribbon stripes, each with the line
 // number it carries (the line labels write it on the stripe). Stripes on
-// a shared street go in mode-colour order, then by shade.
+// a shared street go in mode-colour order, then by shade. Each starts
+// where its vehicle is shown, so none drives ahead of it. The paths and
+// their labels ask for the same layout one after the other, and it is
+// slow at a busy stop: worked out once.
+type Laid = ReturnType<typeof layAll>;
+const laidFor = new WeakMap<ApproachingVehicle[], { stop: { lat: number; lon: number }; version: number; laid: Laid }>();
 export function layApproach(
+  map: L.Map,
   stop: { lat: number; lon: number },
   vehicles: ApproachingVehicle[],
   getShape: (routeId: string) => RouteShapeResponse | null,
-): (RibbonLaid & { routeName: string })[] {
-  // Dashed paths carry their line number too, like the solid ones.
-  return layAll(stop, vehicles, getShape);
+  version: number,
+): Laid {
+  const had = laidFor.get(vehicles);
+  if (had && had.stop === stop && had.version === version) return had.laid;
+  const laid = layAll(stop, vehicles.map((v) => asShown(map, v)), getShape);
+  laidFor.set(vehicles, { stop, version, laid });
+  return laid;
 }
 
 // Solid approach paths and dashed turning-round paths in one layout.

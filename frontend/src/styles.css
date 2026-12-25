@@ -434,8 +434,8 @@ body,
  * scales with the transform and then snaps back at zoomend, which
  * reads as the line "popping" against the smoothly-animated stops and
  * vehicles. `non-scaling-stroke` is an SVG attribute exposed as a CSS
- * property; canvas-rendered lines ignore it (the line-detail map uses
- * SVG for polylines specifically so this applies). */
+ * property; canvas-rendered lines ignore it, so the route is SVG and
+ * the trace over it, a canvas, is off the map during a zoom. */
 .opentb-route-line {
   vector-effect: non-scaling-stroke;
 }

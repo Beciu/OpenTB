@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
-  buildStations, normalise, searchStations, streetOf,
+  stationsOf, normalise, searchStations, streetOf,
   type Station, type StationMatch,
 } from '../lib/stopSearch';
 import { useLang, useT, vehicleClassLabel, type Translate } from '../lib/i18n';
@@ -110,7 +110,7 @@ export function StopSearch({ stops, near, onPickStop, onPreviewStation, onOpenCh
     [fleet, vehicleList, station],
   );
 
-  const stations = useMemo(() => buildStations(stops), [stops]);
+  const stations = useMemo(() => (open ? stationsOf(stops) : []), [open, stops]);
   const stationOfStop = useMemo(() => {
     const m = new Map<string, Station>();
     for (const st of stations) for (const s of st.stops) m.set(s.stop_id, st);

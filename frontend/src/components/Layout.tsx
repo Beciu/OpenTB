@@ -2,6 +2,7 @@ import { NavLink, Outlet } from 'react-router-dom';
 import { useT } from '../lib/i18n';
 import { DeviceNameGate } from './DeviceNameDialog';
 import { WhatsNew } from './WhatsNew';
+import { ApkUpdateBar } from './ApkUpdateBar';
 import { MotionRating } from './MotionRating';
 import { DeviceMessageShow } from './DeviceMessages';
 import { PageLoad } from './PageLoad';
@@ -33,8 +34,11 @@ export function Layout() {
   const simpleMode = useSettings((s) => s.simpleMode);
   if (simpleMode) {
     return (
-      <div className="h-full w-full">
-        <SimpleHome />
+      <div className="flex flex-col h-full w-full bg-[color:var(--color-canvas)]">
+        <div className="flex-1 min-h-0">
+          <SimpleHome />
+        </div>
+        <ApkUpdateBar />
         <DeviceNameGate />
         <DeviceMessageShow />
         <AccessGate />
@@ -62,6 +66,8 @@ export function Layout() {
       <AccessGate />
       {/* Winter: light snow, and a snow globe when the phone is shaken. */}
       <Snowfall />
+      {/* The Android app: a newer APK to install. */}
+      <ApkUpdateBar />
       <nav
         aria-label={t('Primary navigation')}
         className="

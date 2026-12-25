@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
+import { startTransition, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { fetchRoutes } from '../api';
+import { fetchRoutes, knownRoutes } from '../api';
 import type { Route, VehicleClass } from '../types';
 import { PageHeader } from '../components/PageHeader';
 import { LineBell } from '../components/LineBell';
@@ -28,9 +28,13 @@ const TYPE_LABEL: Record<VehicleClass, string> = {
 // Render order — metro first, then surface modes, "other" last.
 const TYPE_ORDER: VehicleClass[] = ['metro', 'rail', 'tram', 'trolleybus', 'bus', 'unknown'];
 
+// More than a tall phone shows.
+const FIRST_TILES = 60;
+
 export function LinesPage() {
   const t = useT();
-  const [routes, setRoutes] = useState<Route[] | null>(null);
+  const [all, setAll] = useState<Route[] | null>(() => knownRoutes() ?? null);
+  const routes = useMemo(() => all && oneEntryPerLine(all), [all]);
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState('');
   // Why a bell tap couldn't follow a line (notifications blocked).
@@ -45,10 +49,14 @@ export function LinesPage() {
   useEffect(() => {
     let cancelled = false;
     fetchRoutes()
-      .then((d) => !cancelled && setRoutes(oneEntryPerLine(d)))
-      .catch((e: Error) => !cancelled && setError(e.message));
+      .then((d) => !cancelled && setAll(d))
+      .catch((e: Error) => !cancelled && !knownRoutes() && setError(e.message));
     return () => { cancelled = true; };
   }, []);
+
+  // The first screenful is drawn at once, the other tiles right after it.
+  const [whole, setWhole] = useState(false);
+  useEffect(() => { if (routes) startTransition(() => setWhole(true)); }, [routes]);
 
   const filtered = useMemo(() => {
     if (!routes) return [] as Route[];
@@ -64,8 +72,14 @@ export function LinesPage() {
       metro: [], rail: [], tram: [], trolleybus: [], bus: [], unknown: [],
     };
     for (const r of filtered) g[r.class].push(r);
-    return g;
-  }, [filtered]);
+    let room = whole ? Infinity : FIRST_TILES;
+    const shown = TYPE_ORDER.map((cls) => {
+      const entries = g[cls].slice(0, Math.max(0, room));
+      room -= g[cls].length;
+      return { cls, entries, count: g[cls].length };
+    });
+    return shown.filter((s) => s.entries.length > 0);
+  }, [filtered, whole]);
 
   return (
     <div className="opentb-scroll h-full overflow-y-auto pb-6">
@@ -101,9 +115,7 @@ export function LinesPage() {
           </div>
         )}
 
-        {TYPE_ORDER.map((cls) => {
-          const entries = grouped[cls];
-          if (!entries || entries.length === 0) return null;
+        {grouped.map(({ cls, entries, count }) => {
           return (
             <section key={cls} className="mt-6">
               <header className="flex items-center gap-3 mb-2">
@@ -111,7 +123,7 @@ export function LinesPage() {
                   {t(TYPE_LABEL[cls])}
                 </h2>
                 <span className="text-[12px] text-[color:var(--color-text-3)]">
-                  {entries.length}
+                  {count}
                 </span>
               </header>
               {/* flex-wrap rather than grid so tiles auto-size to content.

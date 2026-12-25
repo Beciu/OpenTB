@@ -4,6 +4,7 @@ import { useBackCloses } from '../lib/backCloses';
 import { useLocale, useT } from '../lib/i18n';
 import { compareVersions } from '../lib/androidApp';
 import { useIsAdmin } from '../lib/admin';
+import { useApkUpdate } from '../lib/apkUpdate';
 
 // What changed since the last version, shown once after an update, in
 // the app and in the browser alike. One tap on the button puts it away
@@ -16,6 +17,9 @@ import { useIsAdmin } from '../lib/admin';
 // the top, and stand out in their own colour wherever this device had seen
 // that version's earlier list. A device that missed several versions gets
 // all of them in one card, newest first, each under its version.
+//
+// In the Android app it waits while a newer APK is there to install
+// (lib/apkUpdate), and opens once that runs.
 //
 // `admin: true` marks a change only administrators notice: the card after
 // an update shows it to admin devices only; Settings > Changelog lists it
@@ -30,6 +34,12 @@ type Release = { version: string; date: string; before?: boolean; changes: Chang
 
 // English is the key; the Romanian is in lib/i18n.
 const RELEASES: Release[] = [
+{ version: '0.6.5', date: '2026-12-25', changes: [
+  { icon: 'pin', text: 'The app is faster, especially on phones. It starts sooner, busy stops show their first lines sooner, and Map and Lines don’t load again when you come back to them. The falling snow also takes less work.' },
+  { icon: 'phone', text: 'In the Android app, a slim bar above the tabs tells you when there is an update. Tap Update to install it, or Later to be asked again tomorrow.' },
+  { icon: 'phone', text: 'In the Android app, this list of changes now opens after you install the update. Before, it could open while you still had the old version.' },
+  { icon: 'phone', text: 'In the Android app, an update that stopped halfway, or that you cancelled, picks up where it left off.' },
+]},
 { version: '0.6.4', date: '2026-12-24', changes: [
   { icon: 'bus', text: 'Between two updates, live vehicles now drive along their line. Before, they slid for a second and then stood still. To get the old movement back, open Settings, Map and choose Glide under Smooth vehicle movement.' },
   { icon: 'bus', admin: true, text: 'After 20 minutes of use, OpenTB asks people who used it before this update to rate the new vehicle movement from 1 to 5. Admins are not asked. The scores are in Settings, Vehicle movement ratings.' },
@@ -334,8 +344,9 @@ export function WhatsNew() {
   const shown = missed
     .map((r) => ({ ...r, changes: r.changes.filter((c) => admin || !c.admin) }))
     .filter((r) => r.changes.length > 0);
+  const apkDone = useApkUpdate((s) => s.checked && !s.offer);
   // Nothing left for this device (only admin changes): no card.
-  const showing = open && nameDone && shown.length > 0;
+  const showing = open && nameDone && apkDone && shown.length > 0;
   useBackCloses(showing, close, true);
   if (!showing) return null;
 

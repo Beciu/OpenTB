@@ -19,9 +19,12 @@ shell changes (name, icon, permissions, engine version).
   "opentb-app:<uuid>" endpoint; the server keeps matching notifications in
   `push_inbox`, which `PushCheck` collects every 15 minutes (WorkManager)
   and when the app opens, and shows as Android notifications.
-- **Updates** (*Settings → App updates*): the web app finds a newer GitHub
-  release (tag `v<version>`); `Updater` downloads the APK for this
-  processor type, checks its SHA-256 and hands it to Android's installer.
+- **Updates** (a bar above the tabs, or *Settings → App updates*): the web
+  app finds a newer APK on the OpenTB server, or else a newer GitHub release
+  (tag `v<version>`). `ApkDownload` downloads the APK for this processor
+  type, carries on from where an earlier try stopped, and checks its
+  SHA-256; `Updater` hands it to Android's installer. What's new stays shut
+  until the new version is installed.
 - **Home-screen icon** follows *Settings → App logo* (activity-alias
   IconA…IconD, switched by `AppIcon` when the user leaves the app).
 - **Device name** for AC reports: the phone's own name, passed to the page

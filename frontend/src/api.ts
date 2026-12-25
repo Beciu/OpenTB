@@ -18,6 +18,7 @@ import type {
 } from './types';
 import { MAX_WEATHER_HOURS, useSettings } from './store';
 import { DEVICE_HEADER, deviceId } from './lib/deviceId';
+import { keep, known } from './lib/kept';
 import { metroColorOf } from './components/mapConfig';
 
 export class HttpError extends Error {
@@ -48,7 +49,7 @@ const ACCESS_ERRORS = new Set(['INVITE_REQUIRED', 'RENAME_REQUIRED']);
 let onAccessRefused: ((code: string) => void) | null = null;
 export const watchAccessRefusals = (fn: (code: string) => void) => { onAccessRefused = fn; };
 
-async function getJSON<T>(url: string, init?: RequestInit & { timeoutMs?: number }): Promise<T> {
+async function request(url: string, init?: RequestInit & { timeoutMs?: number }): Promise<Response> {
   const { timeoutMs, ...rest } = init ?? {};
   const res = await fetch(url, {
     ...rest,
@@ -72,15 +73,26 @@ async function getJSON<T>(url: string, init?: RequestInit & { timeoutMs?: number
     if (res.status === 403 && code && ACCESS_ERRORS.has(code)) onAccessRefused?.(code);
     throw new HttpError(res.status, code, `${url} → ${message}`);
   }
+  return res;
+}
+
+async function getJSON<T>(url: string, init?: RequestInit & { timeoutMs?: number }): Promise<T> {
+  const res = await request(url, init);
   if (res.status === 204) return undefined as T;   // done, nothing to say
   return res.json() as Promise<T>;
+}
+
+// For answers that seldom change: what the last one was, see lib/kept.
+async function getKept<T>(url: string, signal?: AbortSignal, adapt?: (raw: T) => T): Promise<T> {
+  return keep(url, await (await request(url, { signal })).text(), adapt);
 }
 
 /* ---------- Stops ---------- */
 
 export function fetchStops(signal?: AbortSignal): Promise<Stop[]> {
-  return getJSON<Stop[]>('/api/v1/stops', { signal });
+  return getKept<Stop[]>('/api/v1/stops', signal);
 }
+export const knownStops = () => known<Stop[]>('/api/v1/stops');
 
 // Old GTFS stop ids → the info.stb stop that replaced each (lib/stopMoves).
 export function fetchMovedStops(signal?: AbortSignal): Promise<Record<string, string>> {
@@ -133,30 +145,30 @@ function metroHex(name: string, feed: string): string {
 const metroRoute = (r: Route): Route =>
   (r.class === 'metro' ? { ...r, route_color: metroHex(r.route_short_name, r.route_color) } : r);
 
+const routeUrl = (routeId: string, part = '') => `/api/v1/routes/${encodeURIComponent(routeId)}${part}`;
+
 export function fetchRoutes(signal?: AbortSignal): Promise<Route[]> {
-  return getJSON<Route[]>('/api/v1/routes', { signal }).then((all) => all.map(metroRoute));
+  return getKept<Route[]>('/api/v1/routes', signal, (all) => all.map(metroRoute));
 }
+export const knownRoutes = () => known<Route[]>('/api/v1/routes');
 
 export function fetchRoute(routeId: string, signal?: AbortSignal): Promise<Route> {
-  return getJSON<Route>(`/api/v1/routes/${encodeURIComponent(routeId)}`, { signal }).then(metroRoute);
+  return getKept<Route>(routeUrl(routeId), signal, metroRoute);
 }
+// A line opened before, or else as the list of lines has it.
+export const knownRoute = (routeId: string) =>
+  known<Route>(routeUrl(routeId)) ?? knownRoutes()?.find((r) => r.route_id === routeId);
 
 export function fetchRouteShape(routeId: string, signal?: AbortSignal): Promise<RouteShapeResponse> {
-  return getJSON<RouteShapeResponse>(
-    `/api/v1/routes/${encodeURIComponent(routeId)}/shape`,
-    { signal },
-  );
+  return getKept<RouteShapeResponse>(routeUrl(routeId, '/shape'), signal);
 }
+export const knownRouteShape = (routeId: string) => known<RouteShapeResponse>(routeUrl(routeId, '/shape'));
 
-export function fetchRouteStopsByDirection(
-  routeId: string,
-  signal?: AbortSignal,
-): Promise<{ source: 'gtfs' | 'info_stb'; tour: Stop[]; retour: Stop[] }> {
-  return getJSON<{ source: 'gtfs' | 'info_stb'; tour: Stop[]; retour: Stop[] }>(
-    `/api/v1/routes/${encodeURIComponent(routeId)}/stops`,
-    { signal },
-  );
+export type RouteStops = { source: 'gtfs' | 'info_stb'; tour: Stop[]; retour: Stop[] };
+export function fetchRouteStopsByDirection(routeId: string, signal?: AbortSignal): Promise<RouteStops> {
+  return getKept<RouteStops>(routeUrl(routeId, '/stops'), signal);
 }
+export const knownRouteStops = (routeId: string) => known<RouteStops>(routeUrl(routeId, '/stops'));
 
 // Today's departures of a line at one stop, by hour (service-day order:
 // a night line's 23 comes before its 0).
@@ -202,9 +214,11 @@ export function fetchAlerts(signal?: AbortSignal): Promise<AlertsResponse> {
 /* ---------- Ticket offices ---------- */
 
 export async function fetchTicketOffices(signal?: AbortSignal): Promise<TicketOffice[]> {
-  const res = await getJSON<TicketOfficesResponse>('/api/v1/ticket-offices', { signal });
-  return res.ticket_offices ?? [];
+  const res = await getKept<TicketOfficesResponse>('/api/v1/ticket-offices', signal);
+  return res.ticket_offices ?? NO_OFFICES;
 }
+const NO_OFFICES: TicketOffice[] = [];
+export const knownTicketOffices = () => known<TicketOfficesResponse>('/api/v1/ticket-offices')?.ticket_offices ?? NO_OFFICES;
 
 /* ---------- Weather ---------- */
 

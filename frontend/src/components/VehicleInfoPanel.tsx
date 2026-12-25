@@ -14,7 +14,7 @@ import { useClimate, type ClimateKind } from '../lib/climate';
 import { Sheet, type SheetFold } from './Sheet';
 import { Plate } from './ArrivalsPanel';
 import { Link } from 'react-router-dom';
-import { formatDistance, formatEta } from '../format';
+import { clockTime, formatDistance, formatEta } from '../format';
 
 // When and how far the vehicle is from the stop it was opened for: the
 // same details as its card in the arrivals. Absent on the Lines tab.
@@ -127,9 +127,7 @@ export function VehicleInfoPanel({
           {(() => {
             // Every card states the same things; '—' where this view has no stop.
             const a = vehicle.arrival;
-            const clock = a?.arriving_unix != null
-              ? new Date(a.arriving_unix * 1000).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Bucharest' })
-              : null;
+            const clock = a?.arriving_unix != null ? clockTime(a.arriving_unix) : null;
             const tag = a?.eta_source === 'estimate' ? ` · ${t(a.returning ? 'on its way back' : 'estimated')}` : '';
             const when = a?.waiting ? t('Waiting at the terminus') : a && a.arriving_time != null ? `${t(formatEta(a.arriving_time, { compact: true }))}${clock ? ` (${clock})` : ''}${tag}` : '—';
             const dist = a?.distance_m != null

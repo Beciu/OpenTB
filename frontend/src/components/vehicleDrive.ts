@@ -4,6 +4,7 @@
 
 import L from 'leaflet';
 import type { LatLon } from '../types';
+import { frameIn } from '../lib/pace';
 import { locate, nextMove, pointAt, travel, type VehicleMotion } from '../lib/vehicleMotion';
 
 const GLIDE_MS = 1200;
@@ -33,8 +34,7 @@ type State = {
 
 const states = new WeakMap<L.Marker, State>();
 const moving = new Set<L.Marker>();
-let frame = 0;
-let lastFrame = 0;
+let waiting = false;
 
 // A marker placed between whole pixels, so a slow vehicle doesn't step
 // from pixel to pixel. Leaflet rounds; its zoom animation still does.
@@ -69,12 +69,16 @@ const sameShape = (a: LatLon[] | null, b: LatLon[] | null): boolean => a === b
   || (!!a && !!b && a.length === b.length && String(a[0]) === String(b[0]) && String(a.at(-1)) === String(b.at(-1)));
 
 function step(now: number) {
-  frame = 0;
-  if (now - lastFrame >= FRAME_MS - 2) {
-    lastFrame = now;
-    for (const marker of moving) advance(marker, now);
-  }
-  if (moving.size) frame = requestAnimationFrame(step);
+  waiting = false;
+  for (const marker of moving) advance(marker, now);
+  next();
+}
+
+function next() {
+  if (waiting || !moving.size) return;
+  waiting = true;
+  // Up to a frame (8 or 16 ms) goes by after the wait.
+  frameIn(FRAME_MS - 8, step);
 }
 
 function advance(marker: L.Marker, now: number) {
@@ -103,7 +107,7 @@ function advance(marker: L.Marker, now: number) {
 function start(marker: L.Marker, s: State, run: Run) {
   s.run = run;
   moving.add(marker);
-  if (!frame) frame = requestAnimationFrame(step);
+  next();
 }
 
 /** Where a vehicle first appears: on its route when it is close to it. */

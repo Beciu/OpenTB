@@ -757,6 +757,18 @@ const RO: Record<string, string> = {
   'App version {v}': 'Versiunea aplicației {v}',
   'Updates download and install inside the app.': 'Actualizările se descarcă și se instalează în aplicație.',
   'Check for updates': 'Caută actualizări',
+  'Update available': 'Actualizare disponibilă',
+  'OpenTB {v}, about {mb} MB': 'OpenTB {v}, circa {mb} MB',
+  'Update': 'Actualizează',
+  'Later': 'Mai târziu',
+  'The app is faster, especially on phones. It starts sooner, busy stops show their first lines sooner, and Map and Lines don’t load again when you come back to them. The falling snow also takes less work.':
+    'Aplicația e mai rapidă, mai ales pe telefon. Pornește mai repede, stațiile cu multe linii își arată mai devreme primele linii, iar Harta și Liniile nu se mai încarcă din nou când revii la ele. Și ninsoarea solicită mai puțin telefonul.',
+  'In the Android app, a slim bar above the tabs tells you when there is an update. Tap Update to install it, or Later to be asked again tomorrow.':
+    'În aplicația Android, o bară subțire deasupra filelor îți spune când există o actualizare. Atinge „Actualizează” ca s-o instalezi. Dacă atingi „Mai târziu”, bara apare din nou mâine.',
+  'In the Android app, this list of changes now opens after you install the update. Before, it could open while you still had the old version.':
+    'În aplicația Android, lista de noutăți se deschide acum după ce instalezi actualizarea. Înainte se putea deschide când aveai încă versiunea veche.',
+  'In the Android app, an update that stopped halfway, or that you cancelled, picks up where it left off.':
+    'În aplicația Android, o actualizare întreruptă sau anulată continuă de unde a rămas.',
   'Update to {v}': 'Actualizează la {v}',
   'Checking…': 'Se verifică…',
   'Couldn’t check for updates. Check your connection and try again.': 'Nu am putut căuta actualizări. Verifică conexiunea și încearcă din nou.',

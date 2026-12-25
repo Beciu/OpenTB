@@ -72,10 +72,7 @@ export function normalise(text: string): string[] {
   // NFD splits ă, â, î, ș, ț (and the cedilla ş, ţ) into a base letter
   // plus a combining mark; dropping the marks (U+0300 to U+036F) leaves
   // the plain letter.
-  const plain = Array.from(text.normalize('NFD'))
-    .filter((c) => { const n = c.charCodeAt(0); return n < 0x300 || n > 0x36f; })
-    .join('')
-    .toLowerCase();
+  const plain = text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
   const out: string[] = [];
   let initials = '';
   for (const w of plain.split(/[^a-z0-9]+/)) {
@@ -120,7 +117,17 @@ function localityOf(stop: Stop): string {
 
 const CLASS_ORDER: VehicleClass[] = ['metro', 'rail', 'tram', 'trolleybus', 'bus'];
 
-export function buildStations(stops: Stop[]): Station[] {
+// The map page and its search both ask, for the same list of stops: about
+// a tenth of a second of work on a phone, so it is done once and only when
+// the first of them needs it.
+const built = new WeakMap<Stop[], Station[]>();
+export function stationsOf(stops: Stop[]): Station[] {
+  let s = built.get(stops);
+  if (!s) built.set(stops, (s = buildStations(stops)));
+  return s;
+}
+
+function buildStations(stops: Stop[]): Station[] {
   const byName = new Map<string, Stop[]>();
   for (const s of stops) {
     // Metro entrances and lifts ("Lift Piața Romană (A)") aren't places

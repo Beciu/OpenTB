@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { SEEN_ID } from './seenId';
+import { catchAppMessages } from './fakeApp';
 
 // In the Android app the rider can have OpenTB's SMS dialog remember Send
 // or Messages app (android SmsTicket). The Tickets panel then says what a
@@ -9,6 +10,7 @@ import { SEEN_ID } from './seenId';
 test.use({ userAgent: 'Mozilla/5.0 (Android 16) OpenTBAndroid/0.6.3' });
 
 async function openSms(page: Page, remembered: string) {
+  await catchAppMessages(page);
   await page.addInitScript(([v, r]) => {
     localStorage.setItem('opentb-whats-new-seen', v);
     const w = window as unknown as { __remembered: string };

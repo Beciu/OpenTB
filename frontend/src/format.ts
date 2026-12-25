@@ -21,6 +21,11 @@ export function formatEta(seconds: number | null | undefined, opts?: { compact?:
 export const etaMinutes = (seconds: number, metro = false): number =>
   Math.max(0, Math.round(seconds / 60) - (metro ? 0 : 1));
 
+// "13:50" in Bucharest. One formatter for all: making one takes far
+// longer than using it, and a busy stop shows over a hundred times.
+const clock = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Bucharest' });
+export const clockTime = (unix: number): string => clock.format(unix * 1000);
+
 export function formatDistance(d: number | undefined | null): string {
   if (d == null || !Number.isFinite(d)) return '';
   if (d < 1000) return `${Math.round(d)} m`;

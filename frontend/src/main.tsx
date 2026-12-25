@@ -26,17 +26,17 @@ import { resolveLang } from './lib/i18n';
 import { useSettings } from './store';
 import { startPushSync } from './lib/push';
 import { startAppUpdates } from './lib/appUpdate';
+import { startApkUpdates } from './lib/apkUpdate';
+import { fetchRoutes } from './api';
 import { syncAppIcon, takeDeviceNameFromApp } from './lib/androidApp';
 import { startDeviceNameSync } from './components/DeviceNameDialog';
 import './styles.css';
 import { startAccessWatch } from './lib/access';
 
-// Pull /image-scaling.json before mounting React so the first render
-// of any vehicle marker (or other future scaled image) reads the
-// configured percentages. Top-level await blocks initial paint by one
-// fetch round-trip against the same origin — typically ~10 ms, much
-// less than the cost of a markers-resize flash on first hit.
-await loadImageScaling();
+// Asked for first, so it is in before the first vehicles, which need
+// answers of their own. Not waited for: that held up the first paint by a
+// round trip to the server.
+void loadImageScaling();
 
 // Tab icon, touch icon and manifest follow the logo chosen in Settings;
 // <html lang> follows the chosen language and data-theme the palette.
@@ -60,6 +60,7 @@ startAccessWatch();
 window.addEventListener('languagechange', () => applySettings(useSettings.getState()));
 startPushSync();
 startAppUpdates();
+startApkUpdates();
 
 // Code-splitting. MapPage is the landing route (`/`) so it stays
 // eager — pre-loading it lets the map render without a flicker on
@@ -70,14 +71,24 @@ startAppUpdates();
 // previously bundled into the initial payload even for users who
 // never opened a line detail.
 // A tab that fails to load after an update reloads once (PageLoad).
-const LinesPage = lazy(loadPage(() => import('./pages/LinesPage').then((m) => ({ default: m.LinesPage }))));
-const LineDetailPage = lazy(loadPage(() => import('./pages/LineDetailPage').then((m) => ({ default: m.LineDetailPage }))));
-const AlertsPage = lazy(loadPage(() => import('./pages/AlertsPage').then((m) => ({ default: m.AlertsPage }))));
-const FaultyPage = lazy(loadPage(() => import('./pages/FaultyPage').then((m) => ({ default: m.FaultyPage }))));
-const SettingsPage = lazy(loadPage(() => import('./pages/SettingsPage').then((m) => ({ default: m.SettingsPage }))));
+// The tabs people tap most are loaded once the map is up, along with the
+// list of lines, so a tap finds them ready.
+const loadLines = () => import('./pages/LinesPage').then((m) => ({ default: m.LinesPage }));
+const LinesPage = lazy(loadPage(loadLines));
+const loadLineDetail = () => import('./pages/LineDetailPage').then((m) => ({ default: m.LineDetailPage }));
+const LineDetailPage = lazy(loadPage(loadLineDetail));
+const loadAlerts = () => import('./pages/AlertsPage').then((m) => ({ default: m.AlertsPage }));
+const AlertsPage = lazy(loadPage(loadAlerts));
+const loadFaulty = () => import('./pages/FaultyPage').then((m) => ({ default: m.FaultyPage }));
+const FaultyPage = lazy(loadPage(loadFaulty));
+const loadSettings = () => import('./pages/SettingsPage').then((m) => ({ default: m.SettingsPage }));
+const SettingsPage = lazy(loadPage(loadSettings));
 const PlatesPage = lazy(loadPage(() => import('./pages/PlatesPage').then((m) => ({ default: m.PlatesPage }))));
 const GuidePage = lazy(loadPage(() => import('./pages/GuidePage').then((m) => ({ default: m.GuidePage }))));
 const NotFoundPage = lazy(loadPage(() => import('./pages/NotFoundPage').then((m) => ({ default: m.NotFoundPage }))));
+setTimeout(() => {
+  for (const load of [loadLines, loadLineDetail, fetchRoutes, loadAlerts, loadFaulty, loadSettings]) load().catch(() => undefined);
+}, 3000);
 
 // Touch-device detection. Tablets have viewport widths in the same
 // range as desktop browsers (≥ 768 px), so the `md:` breakpoint alone
@@ -106,7 +117,9 @@ document.addEventListener('touchstart', () => {}, { passive: true });
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <BrowserRouter>
+    {/* A tap answers at once. As a transition (the default) the new page is
+      * built in spare moments, and on a phone nothing moved for a second. */}
+    <BrowserRouter useTransitions={false}>
       <Suspense fallback={null}>
         <Routes>
           <Route element={<Layout />}>
