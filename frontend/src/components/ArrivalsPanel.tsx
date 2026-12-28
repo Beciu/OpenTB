@@ -6,7 +6,7 @@ import DOMPurify from 'dompurify';
 import type { Alert, AlertsResponse, ArrivalLine, Stop, StopArrivalsResponse, UpcomingEntry } from '../types';
 import type { StopArrivalsState } from '../lib/stopsArrivals';
 import { fetchAlerts, postPlate } from '../api';
-import { hasEta, lineKey, visibleLines } from '../lib/arrivals';
+import { hasEta, lineKey, shownVehicles, visibleLines } from '../lib/arrivals';
 import { groupArrivalLines, lineHref } from '../lib/lineGroups';
 import { alertText } from '../lib/alertText';
 import { clockTime, etaMinutes, formatDistance, formatEta, formatRelativeDate } from '../format';
@@ -625,7 +625,8 @@ function PlusIcon() {
 const LineBlock = memo(function LineBlock({ line, notice, t }: { line: ArrivalLine; notice: LineNotice | null; t: Translate }) {
   const lang = useLang();
   const limit = useSettings((s) => s.vehiclesPerLine);
-  const items = line.vehicles_upcoming.filter(hasEta).slice(0, limit);
+  const items = shownVehicles(line, limit);
+  const times = items.filter(hasEta);
   const [open, setOpen] = useState(true);
   // Metro lines wear their own colours, as on the Lines tab (M1 yellow,
   // M2 blue, M3 red...); surface lines their mode colour.
@@ -641,9 +642,10 @@ const LineBlock = memo(function LineBlock({ line, notice, t }: { line: ArrivalLi
   // "4, 12, 17 min": the next three, as NexTB lists them.
   // Under 30 s it says "Now", as the card does (in Romanian that is "0 min").
   const now = t('Now');
-  const mins = items.slice(0, 3).map((u) => (u.arriving_time ?? 0) < 30 && !/\d/.test(now) ? now : String(etaMinutes(u.arriving_time ?? 0, line.class === 'metro')));
+  const mins = times.slice(0, 3).map((u) => (u.arriving_time ?? 0) < 30 && !/\d/.test(now) ? now : String(etaMinutes(u.arriving_time ?? 0, line.class === 'metro')));
   const summary = mins.length ? `${mins.join(', ')}${/\d$/.test(mins[mins.length - 1]) ? ' min' : ''}` : '-';
-  const firstLive = items[0]?.is_live ?? false;
+  // A waiting vehicle is tracked, but its time is the timetable's.
+  const firstLive = !!times[0]?.is_live && !times[0].waiting;
 
   return (
     <section className="flow-root">
@@ -780,6 +782,7 @@ function VehicleCard({ entry, line, t }: { entry: UpcomingEntry; line: ArrivalLi
   const distance = entry.distance_m != null && entry.distance_m > 30 ? localNumber(formatDistance(entry.distance_m), lang) : null;
   // Within 30 m the vehicle is at the stop: said in words, not as a distance.
   const atStop = entry.distance_m != null && entry.distance_m <= 30;
+  const timetabled = entry.waiting && entry.arriving_time != null;
   const model = entry.model && entry.model !== 'Unknown' ? entry.model : null;
   const acKnown = acTone(entry.ac) !== 'unknown';
   // Each vehicle's own step-free flag (info.stb tells it per vehicle,
@@ -799,7 +802,7 @@ function VehicleCard({ entry, line, t }: { entry: UpcomingEntry; line: ArrivalLi
   if (entry.fleet && entry.plate) seenPlates.set(entry.fleet, entry.plate);
   const plate = entry.plate ?? (entry.fleet ? seenPlates.get(entry.fleet) : undefined);
   // Close to the stop with no plate on record: the rider can read it off.
-  const askPlate = !!entry.fleet && !plate && !entry.returning
+  const askPlate = !!entry.fleet && !plate && !entry.returning && !entry.waiting
     && entry.arriving_time != null && entry.arriving_time <= PLATE_ASK_S;
   return (
     <>
@@ -815,11 +818,21 @@ function VehicleCard({ entry, line, t }: { entry: UpcomingEntry; line: ArrivalLi
     >
       <div className="min-w-0 flex flex-col gap-1">
         <div className="h-[30px] flex items-center gap-2 whitespace-nowrap">
-          <span className="text-[18px] desktop:text-[17px] font-bold tabular-nums leading-none text-[color:var(--color-text-1)]">
-            {t(formatEta(entry.arriving_time, { compact: true }))}
-          </span>
-          <LiveDot t={t} />
+          {entry.arriving_time == null ? (
+            <span className="whitespace-normal text-[13px] font-bold leading-tight text-[color:var(--color-text-1)]">
+              {t('Waiting at the terminus')}
+            </span>
+          ) : (
+            <span className="text-[18px] desktop:text-[17px] font-bold tabular-nums leading-none text-[color:var(--color-text-1)]">
+              {t(formatEta(entry.arriving_time, { compact: true }))}
+            </span>
+          )}
+          {/* A waiting vehicle's time is the timetable's, not a live one. */}
+          {!timetabled && <LiveDot t={t} />}
           <ClockTime unix={entry.arriving_unix} />
+          {timetabled && (
+            <span className="text-[11px] font-medium px-1.5 py-px rounded-md bg-[color:var(--color-surface-2)] text-[color:var(--color-text-2)]">{t('Scheduled')}</span>
+          )}
         </div>
         {/* Every vehicle can say where it stands on AC, "Unknown" included.
             Wheelchair access sits after it; when the AC row is hidden it
@@ -836,7 +849,7 @@ function VehicleCard({ entry, line, t }: { entry: UpcomingEntry; line: ArrivalLi
             <span className={acKnown ? 'hidden' : allDetails ? 'inline-flex @min-[22rem]:hidden' : 'inline-flex'}>{wheelchair}</span>
           )}
           <span className={`${shown(!distance && !atStop, 'inline')} whitespace-nowrap`}>
-            {atStop ? t('At the stop') : distance ? t('{distance} away', { distance }) : '—'}
+            {timetabled ? t('Waiting at the terminus') : atStop ? t('At the stop') : distance ? t('{distance} away', { distance }) : '—'}
           </span>
           {entry.eta_source === 'estimate' && (
             <span

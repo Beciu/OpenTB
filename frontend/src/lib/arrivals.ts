@@ -12,6 +12,27 @@ import type { ArrivalLine, StopArrivalsResponse, UpcomingEntry } from '../types'
 // would otherwise push out a scheduled time that does have one.
 export const hasEta = (u: UpcomingEntry) => u.arriving_time != null;
 
+// A vehicle standing at this stop, the start of its line, waiting to leave.
+// Further along the line (backend: up to 5 km) the departure's note is enough.
+const AT_START_M = 300;
+const waitsHere = (u: UpcomingEntry) => u.waiting === true && !hasEta(u) && (u.distance_m ?? 0) <= AT_START_M;
+
+// What a line lists at a stop: the next `limit` times, and every vehicle
+// waiting there. A waiting vehicle carries the time it is due to leave and
+// stands in for that trip's timetable row, so no trip is listed twice.
+export function shownVehicles(L: ArrivalLine, limit: number): UpcomingEntry[] {
+  const waiting = L.vehicles_upcoming.filter(waitsHere).map((u) => (u.departing_unix == null ? u
+    : { ...u, arriving_time: Math.max(0, u.departing_time ?? 0), arriving_unix: u.departing_unix }));
+  const leaving = new Set(waiting.filter(hasEta).map((u) => u.fleet));
+  const others = L.vehicles_upcoming.filter((u) => hasEta(u) && !(u.waiting_fleet && leaving.has(u.waiting_fleet)));
+  // One with no known departure leaves after the ones that have it.
+  const latest = Math.max(0, ...waiting.map((u) => u.arriving_time ?? 0));
+  let times = 0;
+  return [...waiting, ...others]
+    .sort((a, b) => (a.arriving_time ?? latest) - (b.arriving_time ?? latest))
+    .filter((u) => (hasEta(u) && times++ < limit) || u.waiting);
+}
+
 export const lineKey = (L: ArrivalLine) => `${L.id}|${L.direction}`;
 
 // A line earns a card once it has something upcoming. Night lines used
@@ -19,7 +40,7 @@ export const lineKey = (L: ArrivalLine) => `${L.id}|${L.direction}`;
 // Settings now governs how far ahead anything may surface, night lines
 // included, so there is nothing special-cased here.
 export function showLine(L: ArrivalLine): boolean {
-  return L.vehicles_upcoming.some(hasEta);
+  return L.vehicles_upcoming.some((u) => hasEta(u) || u.departing_unix != null);
 }
 
 // The lines the stop panel shows, in the backend's order.

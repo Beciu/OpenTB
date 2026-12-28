@@ -19,6 +19,9 @@ import { fetchStopArrivals, type StopArrivalsRaw } from '../services/stbInfo.js'
 import { getGtfsArrivalsForStop, getGtfsScheduleTimes } from '../services/gtfsArrivals.js';
 import {
   computeUpcomingForLine,
+  comingInAtEnd,
+  LOOK_BACK_S,
+  timesAtEnd,
   waitingAtStart,
   ctxFromInfoStbLine,
   getRouteByInfoStbId,
@@ -672,8 +675,11 @@ stopsRouter.get('/stops/:stopId/arrivals', async (c) => {
     // platforms (each has its own (line, stop, dir) timetable). Skipped
     // entirely when caller asked for live-only.
     const istbScheduleEntries: UpcomingEntry[] = [];
+    // The times just gone by too: a vehicle still waiting may be late for one.
+    const past: number[] = [];
+    const readFrom = Math.min(windowMin, nowUnix - LOOK_BACK_S);
     if (wantsGtfs) {
-      const allTimes: number[] = [];
+      let allTimes: number[] = [];
       // Empty grid on every platform = info.stb has no schedule to give
       // for a stop its own route_stops list says this line serves. Only
       // then does the local GTFS timetable stand in: at the same stop, or
@@ -691,17 +697,21 @@ stopsRouter.get('/stops/:stopId/arrivals', async (c) => {
           }
           return out;
         };
-        allTimes.push(...await timetableTimesInWindow(g.info_stb_line_id, psid, g.direction_id, tt, windowMin, windowMax, gtfsFor));
+        allTimes.push(...await timetableTimesInWindow(g.info_stb_line_id, psid, g.direction_id, tt, readFrom, windowMax, gtfsFor));
       }
-      if (!gridPresent) {
+      if (gridPresent) {
+        allTimes = await timesAtEnd(allTimes, stopPos, stbStopIdList[0], g.info_stb_line_id, g.direction_id, g.route_id, readFrom, windowMax);
+      } else {
         for (const psid of onInfoStb ? await gtfsStandIns(stop.stop_id) : gtfsStopIds) {
           allTimes.push(
-            ...await getGtfsScheduleTimes(psid, g.route_id, g.direction_id, windowMin, windowMax),
+            ...await getGtfsScheduleTimes(psid, g.route_id, g.direction_id, readFrom, windowMax),
           );
         }
       }
       allTimes.sort((a, b) => a - b);
       for (const t of allTimes) {
+        if (t < nowUnix) past.push(t);
+        if (t < windowMin) continue;
         istbScheduleEntries.push({
           arriving_time: t - nowUnix,
           arriving_unix: t,
@@ -710,20 +720,22 @@ stopsRouter.get('/stops/:stopId/arrivals', async (c) => {
       }
     }
 
-    // No timed live vehicles here. info.stb doesn't list these lines at
-    // this stop, so it gives no ETA to pair with their vehicles, and
-    // without one no vehicle may be timed (see canEstimate in
-    // stopUpcoming): the /vehicles call came back with nothing the app
-    // could show. Across 119 stops every such line either starts or ends
-    // at the stop, and the vehicles seen heading in with no ETA were buses
-    // running out of service to their terminus. So these lines list their
-    // timetable, plus the vehicles waiting at the start of the line to
-    // make it (waitingAtStart): 627 at M Nicolae Teclu, where a bus stood
-    // for minutes and the stop showed none.
-    let vehiclesUpcoming: UpcomingEntry[] = wantsInfoStb
-      ? await waitingAtStart(istbScheduleEntries, stopPos, { infoStbId: g.info_stb_line_id, cls: g.class, direction: g.direction_id }, g.route_id, { wantsPositions, datasetByThId })
-        .catch(() => istbScheduleEntries)
-      : istbScheduleEntries;
+    // info.stb doesn't list these lines at this stop, so it gives no ETA
+    // to pair with their vehicles. Across 119 stops every such line either
+    // starts or ends at the stop. So they list their timetable, plus the
+    // vehicles waiting at the start of the line to make it
+    // (waitingAtStart) and those coming in to its end (comingInAtEnd):
+    // 627 at M Nicolae Teclu, where the stop showed neither.
+    let vehiclesUpcoming: UpcomingEntry[] = istbScheduleEntries;
+    if (wantsInfoStb) {
+      const ctx = { infoStbId: g.info_stb_line_id, cls: g.class, direction: g.direction_id };
+      const timeOpts = tm.mode === 'window'
+        ? { mode: 'window' as const, fromUnix: tm.fromUnix, toUnix: tm.toUnix }
+        : { horizonSeconds: tm.horizonSeconds };
+      vehiclesUpcoming = await waitingAtStart(vehiclesUpcoming, stopPos, ctx, g.route_id, { wantsPositions, datasetByThId }, past)
+        .then((rows) => comingInAtEnd(rows, stopPos, stbStopIdList[0] ?? stop.stop_id, ctx, g.route_id, { wantsLive: true, wantsSchedule: false, wantsPositions, datasetByThId, ...timeOpts }, past))
+        .catch(() => istbScheduleEntries);
+    }
 
     // Drop empty mode-A lines. Unlike mode-B (where the group exists
     // only if GTFS had an upcoming arrival), route_stops-driven mode-A

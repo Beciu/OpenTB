@@ -761,6 +761,8 @@ const RO: Record<string, string> = {
   'OpenTB {v}, about {mb} MB': 'OpenTB {v}, circa {mb} MB',
   'Update': 'Actualizează',
   'Later': 'Mai târziu',
+  'Fixed: when several vehicles wait at the end of their line, the stop now shows each one on its own card, with the time it is due to leave. That trip no longer appears a second time in the list. Vehicles coming in to the end of their line show an arrival time again.':
+    'Reparat: când mai multe vehicule așteaptă la capătul liniei, stația arată acum fiecare vehicul separat, cu ora la care trebuie să plece. Cursa lui nu mai apare încă o dată în listă. Vehiculele care se apropie de capătul liniei au din nou o oră de sosire.',
   'The app is faster, especially on phones. It starts sooner, busy stops show their first lines sooner, and Map and Lines don’t load again when you come back to them. The falling snow also takes less work.':
     'Aplicația e mai rapidă, mai ales pe telefon. Pornește mai repede, stațiile cu multe linii își arată mai devreme primele linii, iar Harta și Liniile nu se mai încarcă din nou când revii la ele. Și ninsoarea solicită mai puțin telefonul.',
   'In the Android app, a slim bar above the tabs tells you when there is an update. Tap Update to install it, or Later to be asked again tomorrow.':

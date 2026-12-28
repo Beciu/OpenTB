@@ -1,5 +1,6 @@
 import { config } from '../config.js';
 import * as upstreamHealth from './upstreamHealth.js';
+import { haversine } from './geo.js';
 import { Throttle } from './throttle.js';
 import { asServerJob, requestClient } from '../middleware/rateLimit.js';
 
@@ -181,13 +182,14 @@ function cached<T>(c: Cache<T>, ttlMs: number, load: () => Promise<T>, wait = fa
   return c.settled && !wait ? Promise.resolve(c.value) : c.inflight;
 }
 
-// Each vehicle's positions over the last few minutes, by mo-bi's internal
-// id: which way it is going, for the backup (services/mobiBackup) where
-// both directions share a road. sourceWatch downloads busData every
+// Each vehicle's positions over the last hour, by mo-bi's internal
+// id: which way it is going, for the backup (services/mobiBackup)
+// where both directions share a road, and its stay at a terminus (stayAt). sourceWatch downloads busData every
 // minute, riders' line pages more often.
-const TRAIL_MS = 5 * 60_000;
+const TRAIL_MS = 60 * 60_000;
+const EARLIER_MS = 5 * 60_000;
 const trails = new Map<string, Array<{ at: number; p: readonly [number, number] }>>();
-function noteTrails(list: MobiBusVehicle[]): void {
+export function noteTrails(list: MobiBusVehicle[]): void {
   const cut = Date.now() - TRAIL_MS;
   for (const e of list) {
     const id = e.vehicle?.vehicle?.id, pos = e.vehicle?.position, ts = e.vehicle?.timestamp;
@@ -204,8 +206,31 @@ export function earlierPosition(id: string, agoMs: number): readonly [number, nu
   const t = trails.get(id);
   if (!t?.length) return null;
   const before = t[t.length - 1].at - agoMs;
-  for (let i = t.length - 1; i >= 0; i--) if (t[i].at <= before) return t[i].p;
+  for (let i = t.length - 1; i >= 0; i--) if (t[i].at <= before) return t[i].at >= Date.now() - EARLIER_MS ? t[i].p : null;
   return null;
+}
+// A vehicle's stay at a terminus (within HERE_M of `place`), by its trail:
+// which of the vehicles waiting there came first, and which trips are made
+// (stopUpcoming). Times in ms. `here`: since when it is there, 0 = longer than
+// the trail goes back, null = it is not. `gone`: its first stay that ended
+// lately; a line may pass its first stop again right after leaving it.
+const HERE_M = 250;
+const GONE_MS = 15 * 60_000;
+export type Stay = { here: number | null; gone: { came: number; left: number } | null };
+export function stayAt(id: string, place: readonly [number, number]): Stay | null {
+  const t = trails.get(id);
+  if (!t?.length) return null;
+  let came: number | null = null;
+  let gone: Stay['gone'] = null;
+  for (const [i, x] of t.entries()) {
+    if (haversine(x.p, place) <= HERE_M) came ??= i === 0 ? 0 : x.at;
+    else if (came != null) {
+      const left = t[i - 1].at;
+      if (left >= Date.now() - GONE_MS) gone ??= { came, left };
+      came = null;
+    }
+  }
+  return { here: came, gone };
 }
 
 // Each fresh download is also noted in the fleet register (weekly fleet

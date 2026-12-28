@@ -40,7 +40,7 @@ export function approachingFor(lines: ArrivalLine[], perLine: number): Approachi
         on_board: e.on_board,
         plate: e.plate,
         ac: e.ac,
-        arrival: { arriving_time: e.arriving_time, arriving_unix: e.arriving_unix ?? null, distance_m: e.distance_m ?? null, eta_source: e.eta_source, returning: e.returning === true, waiting: e.waiting === true },
+        arrival: { arriving_time: e.arriving_time, arriving_unix: e.arriving_unix ?? null, distance_m: e.distance_m ?? null, eta_source: e.eta_source, returning: e.returning === true, waiting: e.waiting === true, departing_unix: e.departing_unix },
         step_free: e.step_free,
       });
     }

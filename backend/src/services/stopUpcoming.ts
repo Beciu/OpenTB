@@ -28,7 +28,7 @@ import {
   type VehicleClass,
   classifyInfoStbType,
 } from './dataPolicy.js';
-import { getOnBoard, getPlate, type MobiDatasetEntry } from './mobi.js';
+import { getOnBoard, getPlate, stayAt, type MobiDatasetEntry } from './mobi.js';
 import { registryPlate as knownPlate } from './fleetRegistry.js';
 import * as leadTracker from './leadTracker.js';
 import * as vehicleApproach from './vehicleApproach.js';
@@ -88,6 +88,11 @@ export type UpcomingEntry = {
   // Live entries with no time: the vehicle stands at the start of the
   // route, waiting out its layover (see markWaitingAtTerminus).
   waiting?: true;
+  // Waiting entries at the stop the route starts from: the timetable's time
+  // for the trip this vehicle makes, and seconds from now to it (below 0
+  // when it is late to leave). Absent when not known.
+  departing_time?: number;
+  departing_unix?: number;
   // Vehicle position. Only present on live entries when the caller
   // requested positions via `?with_positions=true`. Schedule entries
   // never have these. Coordinate convention matches `Stop.stop_lat` /
@@ -156,6 +161,7 @@ export async function waitingAtStart(
   ctx: Pick<LineCtx, 'infoStbId' | 'cls' | 'direction'>,
   routeId: string,
   options: Pick<UpcomingOptions, 'wantsPositions' | 'datasetByThId'>,
+  past: number[] = [], // the timetable's latest times gone by (LOOK_BACK_S)
 ): Promise<UpcomingEntry[]> {
   if (!upstreamHealth.isHealthy('info_stb') || (ctx.direction !== 0 && ctx.direction !== 1)) return upcoming;
   const dir = ctx.direction as 0 | 1;
@@ -164,8 +170,61 @@ export async function waitingAtStart(
   const vehicles = await fetchVehicles(ctx.infoStbId, dir).catch(() => null);
   if (!vehicles) return upcoming;
   const out = [...upcoming];
-  await markWaitingAtTerminus(out, shape, vehicles, null, stopPos, { ...ctx, upstreamLiveEtas: null }, options);
+  await markWaitingAtTerminus(out, shape, vehicles, null, stopPos, { ...ctx, upstreamLiveEtas: null }, options, past);
   return out;
+}
+
+// info.stb's timetable at the last stop of a direction can be the departures
+// again (627, M Nicolae Teclu: 20:40 and 21:00 where buses are due in at
+// 20:42 and 21:04), which lists every trip twice. GTFS has the arrivals then.
+export async function timesAtEnd(
+  times: number[],
+  stopPos: LatLon,
+  stopId: string,
+  infoStbId: number,
+  dir: 0 | 1,
+  routeId: string,
+  fromUnix: number,
+  toUnix: number,
+): Promise<number[]> {
+  const shape = await lineShape(routeId, dir);
+  if (!shape?.length || haversine(shape[shape.length - 1], stopPos) > WAIT_AT_START_M) return times;
+  const [mine, back] = await Promise.all([dir, 1 - dir].map((d) => getTimetable(infoStbId, stopId, d as 0 | 1, { staleOk: true })));
+  if (!mine?.payload.hours.length || JSON.stringify(mine.payload.hours) !== JSON.stringify(back?.payload.hours)) return times;
+  const own: number[] = [];
+  for (const id of await gtfsStandIns(stopId)) own.push(...await getGtfsScheduleTimes(id, routeId, dir, fromUnix, toUnix));
+  return own.length > 0 ? own : times;
+}
+
+// The same lines in the direction that ends at the stop: the vehicles coming
+// in, timed by OpenTB's estimate (see atLineEnd), then the timetable after
+// them. One that has pulled in is listed as waiting to leave instead, or it
+// would read "now" for its whole layover, and its trip leaves the timetable
+// if it is in early.
+export async function comingInAtEnd(
+  rows: UpcomingEntry[],
+  stopPos: LatLon,
+  stopId: string,
+  ctx: Pick<LineCtx, 'infoStbId' | 'cls' | 'direction'>,
+  routeId: string,
+  options: UpcomingOptions,
+  past: number[] = [],
+): Promise<UpcomingEntry[]> {
+  const dir = ctx.direction as 0 | 1;
+  const shape = await lineShape(routeId, dir);
+  if (!shape?.length || haversine(shape[shape.length - 1], stopPos) > WAIT_AT_START_M) return rows;
+  for (const v of await fetchVehicles(ctx.infoStbId, dir).catch(() => [])) {
+    const since = haversine([v.lat, v.lon], stopPos) <= WAIT_AT_START_M ? stayAt(String(v.id), stopPos)?.here : null;
+    if (!since) continue;
+    const off = (t: number | null) => Math.abs((t ?? 0) - since / 1000);
+    const nearest = Math.min(...past.map(off), ...rows.map((r) => off(r.arriving_unix)));
+    rows = rows.filter((r) => off(r.arriving_unix) !== nearest);
+  }
+  const live = (await computeUpcomingForLine(stopPos, stopId, { ...ctx, upstreamLiveEtas: null }, { ...options, wantsLive: true, wantsSchedule: false }))
+    .filter((u) => u.arriving_time != null && (u.distance_m ?? 0) > WAIT_AT_START_M);
+  if (live.length === 0) return rows;
+  const last = live[live.length - 1].arriving_time!;
+  return [...live, ...rows.filter((r) => r.arriving_time == null || r.arriving_time > last + 30)];
 }
 
 // What every live entry says about its vehicle, whatever its time.
@@ -213,6 +272,7 @@ export async function computeUpcomingForLine(
   let liveVehicles: StbVehicle[] | null = null;
   let liveProfile: etaEstimate.RunProfile | null = null;
   let returning: UpcomingEntry[] = [];
+  let past: number[] = [];
 
   // ---- LIVE ----
   // Gate on info.stb health: vehicle fetches are the dominant cost
@@ -282,6 +342,8 @@ export async function computeUpcomingForLine(
     const windowEnd = windowed
       ? options.toUnix
       : nowUnix + options.horizonSeconds;
+    // For the vehicles waiting at the start, also the times just gone by.
+    const readFrom = liveShape ? Math.min(windowStart, nowUnix - LOOK_BACK_S) : windowStart;
 
     // info.stb's hour-grid endpoint is keyed by direction; the rare
     // unknown-direction case fans out to both and merges.
@@ -290,7 +352,7 @@ export async function computeUpcomingForLine(
         ? [ctx.direction as 0 | 1]
         : [0, 1];
 
-    const allTimes: number[] = [];
+    let allTimes: number[] = [];
     // info.stb occasionally publishes an empty grid for one platform of
     // a line it still lists as serving that stop. Then, and only then,
     // the local GTFS timetable fills in — see getGtfsScheduleTimes — at
@@ -306,18 +368,23 @@ export async function computeUpcomingForLine(
         for (const gtfsId of await gtfsStandIns(stopId)) out.push(...await getGtfsScheduleTimes(gtfsId, route.routeId, dir, from, to));
         return out;
       };
-      allTimes.push(...await timetableTimesInWindow(ctx.infoStbId, stopId, dir, tt, windowStart, windowEnd, gtfsFor));
+      allTimes.push(...await timetableTimesInWindow(ctx.infoStbId, stopId, dir, tt, readFrom, windowEnd, gtfsFor));
     }
     if (!gridPresent) {
       for (const gtfsId of await gtfsStandIns(stopId)) {
         for (const dir of directions) {
           allTimes.push(
-            ...await getGtfsScheduleTimes(gtfsId, route.routeId, dir, windowStart, windowEnd),
+            ...await getGtfsScheduleTimes(gtfsId, route.routeId, dir, readFrom, windowEnd),
           );
         }
       }
     }
+    if (gridPresent && directions.length === 1) {
+      allTimes = await timesAtEnd(allTimes, stopPos, stopId, ctx.infoStbId, directions[0], route.routeId, readFrom, windowEnd);
+    }
     allTimes.sort((a, b) => a - b);
+    past = allTimes.filter((t) => t < nowUnix);
+    allTimes = allTimes.filter((t) => t >= windowStart);
 
     // A vehicle on its way back counts only when the timetable has a trip
     // for it: one finishing its last run goes to the depot instead.
@@ -351,7 +418,7 @@ export async function computeUpcomingForLine(
   }
 
   if (liveShape && liveVehicles) {
-    await markWaitingAtTerminus(upcoming, liveShape, liveVehicles, liveProfile, stopPos, ctx, options);
+    await markWaitingAtTerminus(upcoming, liveShape, liveVehicles, liveProfile, stopPos, ctx, options, past);
     markUnseen(upcoming, liveShape, liveProfile, stopPos);
   }
 
@@ -548,13 +615,29 @@ function markUnseen(
 // the other direction is still listed there, so both lists are read.
 const WAIT_NEAR_M = 5_000;
 const WAIT_AT_START_M = 250;
-const WAIT_ROW_MAX_S = 30 * 60;
+const WAIT_ROW_MAX_S = 45 * 60;
+// How late a vehicle still leaves for a departure gone by, how early one
+// leaves, how many later comers go first before one counts as parked, and
+// how near one that just left still is. These gave the most right trips over
+// 180 termini on 2026-12-28.
+const WAIT_LATE_S = 4 * 60;
+const WAIT_AHEAD_S = 150;
+const WAIT_OVERTAKEN_MS = 30_000;
+const WAIT_OVERTAKEN_BY = 2;
+const JUST_LEFT_M = 1_500;
+// The timetable read back from now, to tell which trips are already made.
+export const LOOK_BACK_S = 45 * 60;
 const WAIT_FORGET_MS = 5 * 60_000;
+const WAIT_BACK_MS = 2 * 60_000;
 const WAIT_RUN_SLACK_S = 120;
 // Metres a second, when the line has no planned running times here.
 const WAIT_FALLBACK_MS = 10;
 // When each vehicle was first and last seen waiting, per line + direction + fleet.
 const waitingSince = new Map<string, { since: number; last: number }>();
+// When each vehicle that had waited was last seen clear of the start. A line may
+// turn back past its first stop (627, M Nicolae Teclu): such a vehicle is
+// not waiting there again until it has run the other direction.
+const leftStart = new Map<string, number>();
 
 async function markWaitingAtTerminus(
   upcoming: UpcomingEntry[],
@@ -564,6 +647,7 @@ async function markWaitingAtTerminus(
   stopPos: LatLon,
   ctx: LineCtx,
   options: Pick<UpcomingOptions, 'wantsPositions' | 'datasetByThId'>,
+  past: number[] = [],
 ): Promise<void> {
   const fromStart = distanceAlongShape(shape[0], stopPos, shape);
   if (typeof fromStart !== 'number' || fromStart > WAIT_NEAR_M) return;
@@ -572,19 +656,47 @@ async function markWaitingAtTerminus(
   const timed = new Set(upcoming.filter((u) => u.is_live && u.arriving_time != null).map((u) => u.fleet));
   const now = Date.now();
   const seen = new Set<string>();
-  const waiting: Array<{ v: StbVehicle; fleet: string; since: number }> = [];
+  const waiting: Array<{ v: StbVehicle; fleet: string; since: number; here: number }> = [];
+  for (const [k, last] of leftStart) if (now - last > WAIT_FORGET_MS) leftStart.delete(k);
+  for (const v of other) leftStart.delete(`${ctx.infoStbId}:${dir}:${v.fleet}`);
   for (const v of [...vehicles, ...other]) {
-    if (!v.fleet || timed.has(v.fleet) || seen.has(v.fleet)) continue;
-    if (haversine([v.lat, v.lon], shape[0]) > WAIT_AT_START_M) continue;
-    seen.add(v.fleet);
+    if (!v.fleet || seen.has(v.fleet)) continue;
     const key = `${ctx.infoStbId}:${dir}:${v.fleet}`;
-    const since = waitingSince.get(key)?.since ?? now;
+    const p: LatLon = [v.lat, v.lon];
+    const stood = waitingSince.get(key);
+    const thisWay = vehicles.includes(v);
+    const away = haversine(p, shape[0]) > WAIT_AT_START_M;
+    const stay = stayAt(String(v.id), shape[0]);
+    // Back and standing for a while: waiting again, not driving by.
+    if (stay?.here != null && now - stay.here > WAIT_BACK_MS) leftStart.delete(key);
+    else if (thisWay && (leftStart.has(key) || (stood ? away : stay?.gone))) leftStart.set(key, now);
+    if (away || timed.has(v.fleet) || leftStart.has(key)) continue;
+    seen.add(v.fleet);
+    const since = stood?.since ?? now;
     waitingSince.set(key, { since, last: now });
-    waiting.push({ v, fleet: v.fleet, since });
+    waiting.push({ v, fleet: v.fleet, since, here: stay?.here ?? since });
   }
   // Forget vehicles not seen waiting for a while (they left, or went to the depot).
   for (const [k, w] of waitingSince) if (now - w.last > WAIT_FORGET_MS) waitingSince.delete(k);
-  waiting.sort((a, b) => a.since - b.since);
+  // The first to come is the first to leave, for the first departure after
+  // the ones made: a trip older than the last vehicle to leave did not run.
+  // They leave up to a few minutes late. A time at
+  // this stop is a departure `run` seconds earlier.
+  const run = fromStart <= FIRST_STOP_M ? 0
+    : (profile ? etaEstimate.plannedRun(profile, fromStart) : null) ?? fromStart / WAIT_FALLBACK_MS;
+  const nowUnix = Math.floor(now / 1000);
+  const rowAt = new Map(upcoming.filter((u) => !u.is_live && u.arriving_unix != null).map((u) => [u.arriving_unix!, u]));
+  const times = [...past, ...rowAt.keys()].filter((t) => t - run >= nowUnix - WAIT_LATE_S && t - run <= nowUnix + WAIT_ROW_MAX_S);
+  const gone = vehicles.flatMap((v) => {
+    const stay = stayAt(String(v.id), shape[0]);
+    if (stay) return stay.gone ?? [];
+    return !seen.has(v.fleet) && haversine([v.lat, v.lon], shape[0]) <= JUST_LEFT_M ? { came: 0, left: now } : [];
+  }).sort((a, b) => a.left - b.left);
+  for (const g of gone) times.splice(0, times.filter((t) => t - run <= g.left / 1000 + WAIT_AHEAD_S).length);
+  // One that let later comers go first is parked, or so late that it skips
+  // its trip: it goes after the others.
+  const last = (w: { here: number }) => Number(gone.filter((g) => g.came > w.here + WAIT_OVERTAKEN_MS).length >= WAIT_OVERTAKEN_BY);
+  waiting.sort((a, b) => last(a) - last(b) || a.here - b.here || a.since - b.since);
   // Each waiting vehicle is also listed as itself, with no time, so the map
   // can draw it where it stands. Without this it vanished for its whole
   // layover (627, M Nicolae Teclu, 2026-12-20: bus 6241 stood there for
@@ -592,25 +704,23 @@ async function markWaitingAtTerminus(
   // entries, so the per-line cut never drops it.
   let at = upcoming.findIndex((u) => !u.is_live);
   if (at < 0) at = upcoming.length;
-  for (const { v } of waiting) {
+  for (const [i, { v }] of waiting.entries()) {
+    const row = i < times.length ? rowAt.get(times[i]) : undefined;
+    if (row) row.waiting_fleet = v.fleet;
+    const departs = run === 0 && i < times.length
+      ? { departing_time: times[i] - nowUnix, departing_unix: times[i] } : {};
     const listed = upcoming.find((u) => u.is_live && u.fleet === v.fleet);
-    if (listed) { listed.waiting = true; continue; }
+    if (listed) { Object.assign(listed, { waiting: true }, departs); continue; }
     upcoming.splice(at++, 0, {
       arriving_time: null,
       arriving_unix: null,
       is_live: true,
       waiting: true,
+      ...departs,
       ...await vehicleFields(v, options),
       distance_m: Math.round(fromStart),
     });
   }
-  // A row sooner than the drive from the terminus can't be the waiting
-  // vehicle's trip: it belongs to one already on its way (or late). Two
-  // minutes' slack for a driver who goes faster than planned.
-  const run = (profile ? etaEstimate.plannedRun(profile, fromStart) : null) ?? fromStart / WAIT_FALLBACK_MS;
-  const rows = upcoming.filter((u) => !u.is_live && u.arriving_time != null
-    && u.arriving_time >= run - WAIT_RUN_SLACK_S && u.arriving_time <= WAIT_ROW_MAX_S);
-  for (let i = 0; i < Math.min(rows.length, waiting.length); i++) rows[i].waiting_fleet = waiting[i].fleet;
 }
 
 // info.stb keeps reporting a vehicle as "0 min" for a while after it has

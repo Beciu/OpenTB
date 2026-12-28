@@ -18,8 +18,10 @@ test('a bus waiting at the terminus shows on the stop’s map', async ({ page },
       has_disability: true, operator: 'stbsa', group: null,
       capabilities: { live_vehicles: true, live_eta: true, passenger_count: true, ac_tracking: true },
       vehicles_upcoming: [
-        { arriving_time: null, arriving_unix: null, is_live: true, waiting: true, fleet: '6241', model: 'M-Benz Citaro EURO 4',
+        { arriving_time: null, arriving_unix: null, is_live: true, waiting: true, fleet: '6241', model: 'M-Benz Citaro EURO 4', departing_time: 600, departing_unix: now + 600,
           passenger_sensor: 'equipped', on_board: null, ac: 'equipped', plate: 'B-04-LJX', step_free: true, distance_m: 0, lat: 44.40694, lon: 26.19625 },
+        { arriving_time: null, arriving_unix: null, is_live: true, waiting: true, fleet: '4854', model: 'M-Benz Citaro EURO 4',
+          passenger_sensor: 'equipped', on_board: null, ac: 'equipped', plate: 'B-90-FTU', step_free: true, distance_m: 0, lat: 44.40691, lon: 26.19655 },
         { arriving_time: 600, arriving_unix: now + 600, is_live: false, waiting_fleet: '6241' },
         { arriving_time: 1800, arriving_unix: now + 1800, is_live: false },
       ],
@@ -30,12 +32,21 @@ test('a bus waiting at the terminus shows on the stop’s map', async ({ page },
   await name.waitFor({ timeout: 5000 }).catch(() => {});
   if (await name.isVisible().catch(() => false)) { await name.fill('Test'); await page.getByRole('button', { name: 'Save' }).click(); }
 
-  await expect(page.getByText('A bus is waiting at the terminus')).toBeVisible({ timeout: 15000 });
+  await expect(page.getByText('#6241')).toBeVisible({ timeout: 15000 });
   const marker = page.locator('.opentb-bus-wrapper');
-  await expect(marker).toHaveCount(1);
+  await expect(marker).toHaveCount(2);
+  // Each has its card, with its departure when known, and no trip is there twice.
+  const cards = page.getByRole('listitem').or(page.locator('li[role=button]')).filter({ hasText: /Waiting at the terminus/ });
+  await expect(cards).toHaveCount(2);
+  await expect(cards.first()).toContainText('#6241');
+  await expect(cards.first()).toContainText('9 min');
+  await expect(cards.last()).toContainText('#4854');
+  await expect(page.getByText('9 min', { exact: true })).toHaveCount(1);
+  await expect(page.getByText('A bus is waiting at the terminus')).toHaveCount(0);
   await page.screenshot({ path: `e2e/screenshots/${info.project.name}/terminus-map.png` });
   // On a phone the bottom sheet may cover the marker; the click goes to it directly.
-  await marker.dispatchEvent('click');
-  await expect(page.getByText('Waiting at the terminus', { exact: true })).toBeVisible();
+  await marker.first().dispatchEvent('click');
+  await expect(page.getByRole('heading', { name: 'M-Benz Citaro EURO 4' })).toBeVisible();
+  await expect(page.getByText(/Waiting at the terminus · Scheduled \d\d:\d\d/)).toBeVisible();
   await page.screenshot({ path: `e2e/screenshots/${info.project.name}/terminus-card.png` });
 });

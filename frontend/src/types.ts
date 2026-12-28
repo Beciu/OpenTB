@@ -167,6 +167,10 @@ export type UpcomingEntry = {
   // Live entries with no time: the vehicle stands at the start of the
   // route, waiting out its layover. The map draws it where it stands.
   waiting?: true;
+  // Waiting entries at the stop the line starts from: the timetable's time
+  // for the trip this vehicle makes, and seconds to it (below 0 when late).
+  departing_time?: number;
+  departing_unix?: number;
   // Live entries: a vehicle finishing the other direction, due here once it
   // turns round (OpenTB's estimate, the soonest it can come).
   returning?: true;
