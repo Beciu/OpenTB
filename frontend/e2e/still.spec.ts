@@ -100,6 +100,21 @@ test('the route trace steps aside for a zoom and comes back', async ({ page }) =
   await expect.poll(ink, { timeout: 15_000 }).toBeGreaterThan(200);
   await page.waitForTimeout(1200); // past the flight to the route
   await expect.poll(ink).toBeGreaterThan(200);
+  // On screen in its own green, so above the grey route, not under it.
+  const green = async () => {
+    const png = (await page.locator('.leaflet-container').screenshot()).toString('base64');
+    return page.evaluate(async (b64) => {
+      const img = await createImageBitmap(await (await fetch(`data:image/png;base64,${b64}`)).blob());
+      const c = Object.assign(document.createElement('canvas'), { width: img.width, height: img.height }).getContext('2d')!;
+      c.drawImage(img, 0, 0);
+      // The middle of the map, away from the logo.
+      const d = c.getImageData(img.width * 0.2, img.height * 0.2, img.width * 0.6, img.height * 0.6).data;
+      let n = 0;
+      for (let i = 0; i < d.length; i += 4) if (Math.abs(d[i] - 51) < 12 && Math.abs(d[i + 1] - 170) < 12 && Math.abs(d[i + 2] - 68) < 12) n++;
+      return n;
+    }, png);
+  };
+  await expect.poll(green, { timeout: 9000 }).toBeGreaterThan(100);
   // Every state of the canvas from the wheel to well after the zoom.
   const seen = page.evaluate(async () => {
     const c = document.querySelector<HTMLCanvasElement>('.leaflet-overlay-pane canvas')!;
@@ -123,3 +138,16 @@ test('the route trace steps aside for a zoom and comes back', async ({ page }) =
   expect(during.slice(2)).not.toContain(true);
   await expect.poll(ink, { timeout: 9000 }).toBeGreaterThan(100);
 });
+
+for (const from of ['/', '/lines/942']) {
+  test(`the OpenTB logo on ${from} opens the guide`, async ({ page }) => {
+    await page.addInitScript((v) => {
+      localStorage.setItem('opentb-whats-new-seen', v);
+      localStorage.setItem('opentb-settings', JSON.stringify({ state: { deviceName: 'Test', deviceNameConfirmed: true }, version: 2 }));
+    }, SEEN_ID);
+    await page.goto(from);
+    await page.getByRole('link', { name: /^OpenTB/ }).click();
+    await expect(page).toHaveURL(/\/guide$/);
+    await expect(page.getByRole('heading', { name: 'Beyond InfoTB' })).toBeVisible();
+  });
+}

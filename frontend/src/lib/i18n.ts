@@ -1340,6 +1340,10 @@ const RO: Record<string, string> = {
   'OpenTB sends the SMS as soon as you tap a code, and starts the timer. It never reads your messages.':
     'OpenTB trimite SMS-ul imediat ce atingi un cod și pornește cronometrul. Nu îți citește niciodată mesajele.',
   'Ask me first each time': 'Întreabă-mă de fiecare dată',
+  'Fixed: on a line’s page, the coloured line that runs along the route was dark and hard to see. It is bright again.':
+    'Reparat: pe pagina unei linii, linia colorată care se mișcă pe traseu era întunecată și greu de văzut. Acum se vede din nou clar.',
+  'Tap the OpenTB logo, on the map or on a line’s page, to open the guide to what OpenTB can do.':
+    'Atinge logo-ul OpenTB, pe hartă sau pe pagina unei linii, ca să deschizi ghidul despre ce poate face OpenTB.',
   'Stops with many lines open faster the first time each day. Until now, OpenTB waited for the timetable of every line before it showed the stop.':
     'Stațiile cu multe linii apar mai repede când le deschizi prima dată într-o zi. Până acum, OpenTB aștepta orarul fiecărei linii și abia apoi afișa stația.',
   'Fixed: with a stop open, the times and the map could stand still for a few seconds after the green bar ran out. They now change every 10 seconds, just as the bar runs out.':

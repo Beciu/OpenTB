@@ -1,3 +1,5 @@
+import { Link } from 'react-router-dom';
+import { useT } from '../lib/i18n';
 import { useSettings } from '../store';
 import { logoUrl } from '../lib/brand';
 
@@ -31,5 +33,26 @@ export function Wordmark({ size = 'md' }: Props) {
         <span className="text-[color:var(--color-text-1)]">TB</span>
       </span>
     </span>
+  );
+}
+
+// The wordmark over a map: opens the guide to what OpenTB does.
+// `className` sets its display (flex, hidden) and place.
+export function WordmarkLink({ className }: { className: string }) {
+  const t = useT();
+  const about = t('A tour of what only OpenTB does, with pictures');
+  return (
+    <Link
+      to="/guide"
+      title={about}
+      aria-label={`OpenTB: ${about}`}
+      className={`${className}
+        pointer-events-auto shrink-0 items-center min-h-[40px] pl-3 pr-4
+        bg-[color:var(--color-canvas-2)] hover:bg-[color:var(--color-surface-2)] active:bg-[color:var(--color-surface-2)]
+        border border-[color:var(--color-line)] rounded-full shadow-[var(--shadow-pop)]
+      `}
+    >
+      <Wordmark size="sm" />
+    </Link>
   );
 }

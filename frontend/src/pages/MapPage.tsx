@@ -16,7 +16,7 @@ import { TicketOfficePanel } from '../components/TicketOfficePanel';
 import { TicketIcon, TicketsPanel, type TicketsView } from '../components/TicketsPanel';
 import { shortLeft, useActiveTickets, useNow, useSmsQuestion } from '../components/SmsTickets';
 import { useSmsTickets, watchSmsVisits } from '../lib/smsTicket';
-import { Wordmark } from '../components/Wordmark';
+import { WordmarkLink } from '../components/Wordmark';
 import { WeatherStrip } from '../components/WeatherStrip';
 import { useMeasureTopBar, useWeatherFit } from '../lib/weatherFit';
 import { saveLastWatch } from '../lib/acGuess';
@@ -1076,18 +1076,7 @@ function TopBar({ hideWordmark, hideOnPhone = false, children }: {
       className={`pointer-events-none absolute left-3 right-3 z-20 ${hideOnPhone ? 'hidden md:flex' : 'flex'} items-start gap-2`}
       style={{ top: 'max(env(safe-area-inset-top), 0.75rem)' }}
     >
-      <div className={`
-        pointer-events-auto shrink-0
-        ${hideWordmark === 'always' ? 'hidden' : hideWordmark === 'phone' ? 'hidden md:flex' : 'flex'} items-center gap-3
-        min-h-[40px]
-        bg-[color:var(--color-canvas-2)]
-        border border-[color:var(--color-line)]
-        rounded-full
-        pl-3 pr-4
-        shadow-[var(--shadow-pop)]
-      `}>
-        <Wordmark size="sm" />
-      </div>
+      <WordmarkLink className={hideWordmark === 'always' ? 'hidden' : hideWordmark === 'phone' ? 'hidden md:flex' : 'flex'} />
       {children}
     </div>
   );

@@ -439,6 +439,9 @@ body,
 .opentb-route-line {
   vector-effect: non-scaling-stroke;
 }
+/* The moving trace is a canvas, which Leaflet puts under every SVG: here
+ * it goes over the grey route. */
+.opentb-trace-map .leaflet-overlay-pane canvas { z-index: 201; }
 
 /* Stop marker — HTML divIcon used on the line-detail map. The
  * marker's <div> sits inside a Leaflet wrapper; we strip the wrapper's

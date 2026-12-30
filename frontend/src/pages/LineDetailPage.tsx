@@ -39,7 +39,7 @@ import { alertText } from '../lib/alertText';
 import { ArrivalsPanel } from '../components/ArrivalsPanel';
 import { useVehicleMarkers } from '../components/useVehicleMarkers';
 import { frameIn } from '../lib/pace';
-import { Wordmark } from '../components/Wordmark';
+import { WordmarkLink } from '../components/Wordmark';
 import { LineTag } from '../components/LineTag';
 import { DeviationTag } from '../components/DeviationTag';
 import { VehicleInfoPanel } from '../components/VehicleInfoPanel';
@@ -682,7 +682,7 @@ export function LineDetailPage() {
               <p className="text-[13px] text-[color:var(--color-text-2)]">{t('Fetching route shape…')}</p>
             </div>
           )}
-          <FloatingWordmark />
+          <WordmarkLink className="flex absolute left-3 top-3 z-[1000]" />
           <DebugIsland facts={debugFacts} />
           <AfterPaint>
           <MapContainer
@@ -692,7 +692,7 @@ export function LineDetailPage() {
             maxZoom={18}
             maxBounds={BUCHAREST_MAX_BOUNDS}
             maxBoundsViscosity={1.0}
-            className="absolute inset-0 z-0"
+            className="absolute inset-0 z-0 opentb-trace-map"
             zoomControl={false}
             /* SVG renderer with extra padding. Leaflet's default
              * renderers (both SVG and Canvas) only pre-paint the
@@ -902,29 +902,6 @@ export function LineDetailPage() {
           )}
         </div>
       )}
-    </div>
-  );
-}
-
-/* ---------- Map-corner wordmark (matches MapPage) ---------- */
-
-function FloatingWordmark() {
-  return (
-    <div
-      className="pointer-events-none absolute left-3 z-[1000]"
-      style={{ top: '0.75rem' }}
-    >
-      <div className="
-        pointer-events-auto
-        flex items-center gap-3
-        bg-[color:var(--color-canvas-2)]
-        border border-[color:var(--color-line)]
-        rounded-full
-        pl-3 pr-4 py-1.5
-        shadow-[var(--shadow-pop)]
-      ">
-        <Wordmark size="sm" />
-      </div>
     </div>
   );
 }
