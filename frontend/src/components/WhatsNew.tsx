@@ -35,6 +35,7 @@ type Release = { version: string; date: string; before?: boolean; changes: Chang
 // English is the key; the Romanian is in lib/i18n.
 const RELEASES: Release[] = [
 { version: '0.6.5', date: '2026-12-25', changes: [
+  { icon: 'bus', added: 3, text: 'The coloured line that runs along the route on a line’s page now moves more smoothly.' },
   { icon: 'bus', added: 2, text: 'Fixed: on a line’s page, the coloured line that runs along the route was dark and hard to see. It is bright again.' },
   { icon: 'phone', added: 2, text: 'Tap the OpenTB logo, on the map or on a line’s page, to open the guide to what OpenTB can do.' },
   { icon: 'bus', added: 1, text: 'Fixed: when several vehicles wait at the end of their line, the stop now shows each one on its own card, with the time it is due to leave. That trip no longer appears a second time in the list. Vehicles coming in to the end of their line show an arrival time again.' },

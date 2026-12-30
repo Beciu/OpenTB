@@ -61,8 +61,9 @@ const REFRESH_MS = 10_000;
 // length, then rests TRACE_PAUSE_MS before starting over.
 const TRACE_MS = 3_500;
 const TRACE_PAUSE_MS = 1_200;
-// Between two pictures of the trace, about 30 a second.
-const TRACE_FRAME_MS = 24;
+// At least this long between two pictures of the trace: every one of a
+// 60 Hz screen's, every other one of a 120 Hz screen's, so 60 a second.
+const TRACE_FRAME_MS = 10;
 
 // A split line (M5, lib/lineGroups) also has 'hub' (every branch towards
 // the end they share) and 'to-<branch route_id>' (one branch away from it).
@@ -98,7 +99,7 @@ export function LineDetailPage() {
   // instance per mounted page — passing a fresh renderer each render
   // would leave the previous one bound to the map without a refcount.
   const mapRenderer = useMemo(() => L.svg({ padding: 2 }), []);
-  // The trace changes 30 times a second, and for each change Firefox draws
+  // The trace changes 60 times a second, and for each change Firefox draws
   // a whole SVG again: on a canvas of its own it takes half the work.
   const traceRenderer = useMemo(() => L.canvas({ padding: 0.1 }), []);
 
@@ -1190,7 +1191,7 @@ function CombinedAnimatedPolyline({
   return null;
 }
 
-// Drives a trace: `draw(ms)` runs every TRACE_FRAME_MS with the time
+// Drives a trace: `draw(ms)` runs 60 times a second with the time
 // since the cycle began and returns false once the cycle is drawn; then,
 // after TRACE_PAUSE_MS, `reset()` clears it and the cycle starts over.
 // The clock stands still during a zoom (Leaflet reprojects at zoomend),
@@ -1211,13 +1212,18 @@ function runTrace(map: L.Map, draw: (ms: number) => boolean, reset: () => void):
   map.on('movestart', onMoveStart);
   map.on('moveend', onMoveEnd);
 
+  const next = () => {
+    const raf = requestAnimationFrame(frame);
+    cancel = () => cancelAnimationFrame(raf);
+  };
   const frame = (now: number) => {
+    if (last != null && now - last < TRACE_FRAME_MS) { next(); return; }
     // Cap the step so a frame after a hidden tab doesn't jump ahead.
     const dt = last == null ? 0 : Math.min(now - last, 100);
     last = now;
-    if (busy) { cancel = frameIn(TRACE_FRAME_MS, frame); return; }
+    if (busy) { next(); return; }
     elapsed += dt;
-    if (draw(elapsed)) { cancel = frameIn(TRACE_FRAME_MS, frame); return; }
+    if (draw(elapsed)) { next(); return; }
     cancel = frameIn(TRACE_PAUSE_MS, (at) => {
       reset();
       elapsed = 0;
@@ -1225,7 +1231,7 @@ function runTrace(map: L.Map, draw: (ms: number) => boolean, reset: () => void):
       frame(at);
     });
   };
-  cancel = frameIn(0, frame);
+  next();
 
   return () => {
     map.off('zoomstart', onZoomStart);
